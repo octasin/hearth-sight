@@ -314,65 +314,77 @@ public partial class AlphaTool : MonoBehaviour
 		base.StartCoroutine(this.RenderAndSaveImpl(cardId, premiumType, width, height, bgs, isHero, outName, folder, checkpointPath));
 	}
 
+	private static void _CleanupCheckpoint(string checkpointPath)
+	{
+		if (!string.IsNullOrEmpty(checkpointPath))
+		{
+			try { if (File.Exists(checkpointPath)) File.Delete(checkpointPath); }
+			catch (Exception ex) { UnityEngine.Debug.LogWarning("[inject] _CleanupCheckpoint - failed to delete " + checkpointPath + ": " + ex.Message); }
+		}
+	}
+
 	private IEnumerator RenderAndSaveImpl(string cardId, TAG_PREMIUM premiumType, int width = 512, int height = 707, bool bgs = false, bool isHero = false, string outName = "", string folder = "", string checkpointPath = null)
 	{
 		UnityEngine.Debug.Log("[inject] RenderAndSaveImpl entry, cardID=" + cardId + " premium=" + premiumType + " bgs=" + bgs + " isHero=" + isHero);
-		SnapshotCamera snapshotCamera = SnapshotCamera.MakeSnapshotCamera(5, "Snapshot Camera");
-		GameObject gameObject = null;
-		try
+		float actorWait = isHero ? 0.3f : 0.1f;
+		for (int attempt = 0; attempt < 2; attempt++)
 		{
-			gameObject = AlphaTool.CreateActor(cardId, premiumType, bgs, isHero);
-		}
-		catch (Exception ex)
-		{
-			UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - CreateActor EXCEPTION for cardID=" + cardId + ": " + ex.Message + "\n" + ex.StackTrace);
-			UnityEngine.Object.Destroy(snapshotCamera.gameObject);
-			yield break;
-		}
-		if (gameObject == null)
-		{
-			UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - CreateActor returned null for cardID=" + cardId);
-			UnityEngine.Object.Destroy(snapshotCamera.gameObject);
-			yield break;
-		}
-		yield return null;
-		yield return new WaitForSecondsRealtime(0.1f);
-		// Apply custom frame after initialization
-		Actor actor = gameObject.GetComponent<Actor>();
-		if (actor != null)
-		{
-			this.ApplyCustomFrame(actor);
-		}
-		yield return new WaitForSecondsRealtime(0.1f);
-		Texture2D texture2D = null;
-		try
-		{
-			texture2D = snapshotCamera.TakeObjectSnapshot(gameObject, width, height);
-		}
-		catch (Exception ex)
-		{
-			UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - TakeObjectSnapshot EXCEPTION for cardID=" + cardId + ": " + ex.Message + "\n" + ex.StackTrace);
+			if (attempt > 0)
+			{
+				UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - retry attempt " + (attempt + 1) + " for cardID=" + cardId);
+				yield return new WaitForSecondsRealtime(1f);
+			}
+			SnapshotCamera snapshotCamera = SnapshotCamera.MakeSnapshotCamera(5, "Snapshot Camera");
+			GameObject gameObject = null;
+			try
+			{
+				gameObject = AlphaTool.CreateActor(cardId, premiumType, bgs, isHero);
+			}
+			catch (Exception ex)
+			{
+				UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - CreateActor EXCEPTION for cardID=" + cardId + " (attempt " + (attempt+1) + "/2): " + ex.Message + "\n" + ex.StackTrace);
+				UnityEngine.Object.Destroy(snapshotCamera.gameObject);
+				continue;
+			}
+			if (gameObject == null)
+			{
+				UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - CreateActor returned null for cardID=" + cardId);
+				UnityEngine.Object.Destroy(snapshotCamera.gameObject);
+				continue;
+			}
+			yield return null;
+			yield return new WaitForSecondsRealtime(actorWait);
+			Actor actor = gameObject.GetComponent<Actor>();
+			if (actor != null)
+			{
+				this.ApplyCustomFrame(actor);
+			}
+			yield return new WaitForSecondsRealtime(actorWait);
+			Texture2D texture2D = null;
+			try
+			{
+				texture2D = snapshotCamera.TakeObjectSnapshot(gameObject, width, height);
+			}
+			catch (Exception ex)
+			{
+				UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - TakeObjectSnapshot EXCEPTION for cardID=" + cardId + " (attempt " + (attempt+1) + "/2): " + ex.Message + "\n" + ex.StackTrace);
+				UnityEngine.Object.Destroy(gameObject);
+				continue;
+			}
+			if (texture2D != null)
+			{
+				try { SnapshotCamera.SavePNG(texture2D, (outName != "") ? outName : cardId, folder); }
+				finally { UnityEngine.Object.Destroy(texture2D); }
+				_CleanupCheckpoint(checkpointPath);
+				UnityEngine.Object.Destroy(gameObject);
+				UnityEngine.Object.Destroy(snapshotCamera.gameObject);
+				yield break;
+			}
+			UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - TakeObjectSnapshot returned null for cardID=" + cardId);
 			UnityEngine.Object.Destroy(gameObject);
 			UnityEngine.Object.Destroy(snapshotCamera.gameObject);
-			yield break;
 		}
-		if (texture2D != null)
-		{
-			try { SnapshotCamera.SavePNG(texture2D, (outName != "") ? outName : cardId, folder); }
-			finally { UnityEngine.Object.Destroy(texture2D); }
-			// 渲染成功后删除 checkpoint
-			if (!string.IsNullOrEmpty(checkpointPath))
-			{
-				try { File.Delete(checkpointPath); } catch (Exception ex) { UnityEngine.Debug.LogWarning($"[inject] RenderAndSaveImpl — failed to delete checkpoint {checkpointPath}: {ex.Message}"); }
-			}
-		}
-		else
-		{
-			UnityEngine.Debug.Log("[inject] RenderAndSaveImpl - TakeObjectSnapshot returned null for cardID=" + cardId);
-		}
-		UnityEngine.Object.Destroy(gameObject);
-		UnityEngine.Object.Destroy(snapshotCamera.gameObject);
-		yield break;
+		_CleanupCheckpoint(checkpointPath);
 	}
 
 	private void RenderDynamicAndSave(string cardId, TAG_PREMIUM premiumType, int width, int height, bool bgs, bool isHero, string outName, float sec = 0.8f, float duration = 0f)

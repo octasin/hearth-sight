@@ -14,12 +14,35 @@ injector.exe (Cecil, ~1200 行)
 不再从 reference.dll 克隆 IL。不克隆任何类型。AlphaToolRuntime.dll 单独编译（编译目标：游戏 mscorlib）。
 ## 运行时诊断
 
-游戏日志位置：
+游戏日志分布在两个位置：
+
+### Unity 引擎日志（`%LocalAppData%Low\Blizzard Entertainment\Hearthstone\`）
+
+即 `C:\Users\<用户名>\AppData\LocalLow\Blizzard Entertainment\Hearthstone\`
+
+| 文件 | 用途 |
+|------|------|
+| `Player.log` | 当前/最近一次运行的完整引擎日志。包含所有 Unity 输出——C# 异常、资源加载错误、崩溃栈、`[inject]` 追踪日志。**排查 crash 的首选文件** |
+| `Player-prev.log` | 上一次运行的引擎日志（Unity 启动时自动将旧的 Player.log 重命名为此） |
+
+### 游戏日志目录（`D:\game\Hearthstone\Logs\`）
+
+每次启动在 `Logs\Hearthstone_YYYY_MM_DD_HH_MM_SS\` 下生成独立子目录：
+
+| 文件 | 用途 |
+|------|------|
+| `Hearthstone.log` | 游戏主日志，含 `[inject]` 前缀的 AlphaTool 详细日志（比 AlphaTool.log 更详细，包含每条 cardID、RenderAndSaveImpl 参数、错误信息） |
+| `AlphaTool.log` | AlphaTool 简化日志（仅进度计数 + cardID） |
+| `ExceptionReporter.log` | 报告 **上一次** 运行的崩溃（来自 Player-prev.log），非当前运行 |
+
+### 诊断操作
+
+搜索 `[inject]` 查看 AlphaTool 追踪日志：
 ```
-%AppData%\..\LocalLow\Blizzard Entertainment\Hearthstone\Player.log
+grep "\[inject\]" Player.log
 ```
 
-搜索 `[inject]` 查看 AlphaTool 追踪日志。
+如果游戏 crash 后重启，`Player.log` 被覆盖为新的空日志，crash 信息已移到 `Player-prev.log`。排查 crash 时两者都要看。
 
 ## 目录结构
 

@@ -206,7 +206,7 @@ public partial class AlphaTool : MonoBehaviour
 				if (string.IsNullOrEmpty(path))
 					yield break;
 			}
-		
+
 		List<object> jsonList = ReadJsonList(path);
 		if (jsonList == null)
 		{
@@ -283,17 +283,17 @@ public partial class AlphaTool : MonoBehaviour
 
 			bool changed = false;
 			bool doExport = true;
+			string renderCkPath = null;
+			bool needRender = false;
 
 			try
 			{
 				if (GetBool(entry, "noChange", false))
 				{
-					// 写入 per-card checkpoint（渲染前），RenderAndSaveImpl 成功后删除
-					string ckPath = Path.Combine(ckDir, outName);
-					File.WriteAllText(ckPath, cardId);
-					// 不修改任何内容，直接渲染
-					this.RenderAndSave(cardId, premiumType, width, height, bgs, isHero, outName, folder, ckPath);
+					renderCkPath = Path.Combine(ckDir, outName);
+					File.WriteAllText(renderCkPath, cardId);
 					changed = true;
+					needRender = true;
 				}
 				else
 				{
@@ -346,17 +346,22 @@ public partial class AlphaTool : MonoBehaviour
 
 					// 导出图片（除非 export == "0"）
 					doExport = GetBool(entry, "export", true);
-					if (doExport && changed)
+					if (doExport)
 					{
-						string ckPath = Path.Combine(ckDir, outName);
-						File.WriteAllText(ckPath, cardId);
-						this.RenderAndSave(cardId, premiumType, width, height, bgs, isHero, outName, folder, ckPath);
+						renderCkPath = Path.Combine(ckDir, outName);
+						File.WriteAllText(renderCkPath, cardId);
+						needRender = true;
 					}
 				}
 			}
 			catch (Exception ex)
 			{
 				UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun - EXCEPTION for cardID=" + cardId + ": " + ex.Message);
+			}
+
+			if (needRender)
+			{
+				yield return this.StartCoroutine(this.RenderAndSaveImpl(cardId, premiumType, width, height, bgs, isHero, outName, folder, renderCkPath));
 			}
 
 			UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun - card " + cardId + " processed, export=" + doExport + " changed=" + changed);
