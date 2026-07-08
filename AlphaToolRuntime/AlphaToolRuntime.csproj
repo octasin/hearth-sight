@@ -15,7 +15,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <GameManagedDir>D:\game\Hearthstone\Hearthstone_Data\Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(HEARTHSTONE_MANAGED_DIR)' == ''">D:\game\Hearthstone\Hearthstone_Data\Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(HEARTHSTONE_MANAGED_DIR)' != ''">$(HEARTHSTONE_MANAGED_DIR)</GameManagedDir>
   </PropertyGroup>
 
   <ItemGroup>

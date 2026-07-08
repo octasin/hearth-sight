@@ -181,6 +181,7 @@ def main() -> None:
         restore_dlls(get_latest_backup_dir(), managed_dir)
 
     if not args.skip_build:
+        os.environ["HEARTHSTONE_MANAGED_DIR"] = str(managed_dir)
         build_runtime()
         build_injector()
     deploy(game_dir)

@@ -1,13 +1,38 @@
-"""AlphaTool 冒烟测试 —— 固定 9 张卡，每次跑独立时间戳目录，生成 HTML 审查页并打开。"""
-import json, os, subprocess, sys, time, webbrowser
-from datetime import datetime
+"""AlphaTool smoke test — 9 fixed cards, timestamped output dir, auto-open HTML review.
 
-GAME_DIR = r"D:\game\Hearthstone"
-EXPORT_BASE = os.path.join(GAME_DIR, "export")
-LOG_PATH = os.path.join(
-    os.environ["USERPROFILE"],
-    "AppData", "LocalLow", "Blizzard Entertainment", "Hearthstone", "Player.log",
-)
+Game directory resolution (priority order):
+  1. --game-dir CLI argument
+  2. HEARTHSTONE_DIR environment variable
+  3. Default: D:/game/Hearthstone (prints warning if missing)
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+LOG_PATH = Path(os.environ["USERPROFILE"]) / "AppData" / "LocalLow" / "Blizzard Entertainment" / "Hearthstone" / "Player.log"
+
+
+def get_game_dir(args_game_dir: str | None) -> Path:
+    """Resolve game directory from args, env, or default."""
+    if args_game_dir:
+        return Path(args_game_dir)
+    env_dir = os.environ.get("HEARTHSTONE_DIR")
+    if env_dir:
+        return Path(env_dir)
+    default = Path(r"D:\game\Hearthstone")
+    if default.exists():
+        return default
+    print("FAILED: Game directory not found.")
+    print("  Specify with --game-dir <path> or set HEARTHSTONE_DIR environment variable.")
+    print(f"  Default {default} does not exist.")
+    sys.exit(1)
 
 CARDS = [
     # BG minion (tech>0) — NORMAL + BGS
@@ -40,9 +65,9 @@ CARDS = [
 BADGE_COLORS = {"NORMAL": "334155", "BGS": "8b5cf6", "HERO": "f59e0b", "BGS+HERO": "06b6d4"}
 
 
-def build_json(run_dir: str):
-    """写入 change_card.json，每张卡 folder 指向本次运行目录。"""
-    folder_rel = os.path.relpath(run_dir, GAME_DIR).replace("\\", "/")
+def build_json(run_dir: Path, game_dir: Path) -> Path:
+    """Write change_card.json, each card's folder points to the run directory."""
+    folder_rel = os.path.relpath(str(run_dir), str(game_dir)).replace("\\", "/")
     entries = []
     for c in CARDS:
         entry = {
@@ -56,7 +81,7 @@ def build_json(run_dir: str):
         if c.get("useHeroStyle"):
             entry["useHeroStyle"] = True
         entries.append(entry)
-    path = os.path.join(GAME_DIR, "change_card.json")
+    path = game_dir / "change_card.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(entries, f, ensure_ascii=False)
     return path
@@ -75,25 +100,26 @@ def wait_game():
     print(" exited.")
 
 
-def check(run_dir: str):
+def check(run_dir: Path, game_dir: Path):
     """Return (pngs, errors, batch_start_clean)."""
-    pngs = sorted(f for f in os.listdir(run_dir) if f.endswith(".png"))
+    pngs = sorted(f for f in run_dir.iterdir() if f.suffix == ".png")
+    png_names = [p.name for p in pngs]
     errors = []
-    if os.path.exists(LOG_PATH):
+    if LOG_PATH.exists():
         with open(LOG_PATH, "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 if "[inject]" in line.lower() and any(
                     w in line.lower() for w in ("exception", "error", "fail")
                 ):
                     errors.append(line.strip())
-    ck_dir = os.path.join(GAME_DIR, "export", "checkpoints")
-    batch_start = os.path.join(ck_dir, ".batch_start")
-    clean_ck = not os.path.exists(batch_start) if os.path.isdir(ck_dir) else True
-    return pngs, errors, clean_ck
+    ck_dir = game_dir / "export" / "checkpoints"
+    batch_start = ck_dir / ".batch_start"
+    clean_ck = not batch_start.exists() if ck_dir.is_dir() else True
+    return png_names, errors, clean_ck
 
 
-def generate_html(run_dir: str, pngs: list[str]):
-    """在 run_dir 中生成 review.html，返回路径。"""
+def generate_html(run_dir: Path, pngs: list[str]):
+    """Generate review.html in run_dir, return path."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     cards_html = ""
     for c in CARDS:
@@ -143,40 +169,48 @@ def generate_html(run_dir: str, pngs: list[str]):
 </style></head>
 <body>
 <h1>AlphaTool Smoke Test</h1>
-<p class="sub">{now} &middot; {len(pngs)}/{len(CARDS)} rendered &middot; {os.path.basename(run_dir)}</p>
+<p class="sub">{now} &middot; {len(pngs)}/{len(CARDS)} rendered &middot; {run_dir.name}</p>
 <div class="grid">{cards_html}</div>
 </body></html>"""
-    path = os.path.join(run_dir, "review.html")
+    path = run_dir / "review.html"
     with open(path, "w", encoding="utf-8") as f:
         f.write(html)
-    return path
+    return str(path)
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="AlphaTool smoke test — launch game, render 9 cards, open review HTML")
+    parser.add_argument("--game-dir", metavar="PATH",
+                        help="Game root directory (or set HEARTHSTONE_DIR env var)")
+    args = parser.parse_args()
+
+    game_dir = get_game_dir(args.game_dir)
+    export_base = game_dir / "export"
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = os.path.join(EXPORT_BASE, f"smoke_test_{ts}")
-    os.makedirs(run_dir)
+    run_dir = export_base / f"smoke_test_{ts}"
+    run_dir.mkdir(parents=True)
 
     print("=== AlphaTool Smoke Test ===")
     print(f"  Run dir: {run_dir}")
     print(f"  9 cards, 4 mode combinations, 3 crash survivors\n")
 
     # 1. Write test JSON
-    json_path = build_json(run_dir)
+    json_path = build_json(run_dir, game_dir)
     print(f"[1/4] Test JSON: {json_path}")
 
     # 2. Launch game
     print("[2/4] Launching Hearthstone...")
     subprocess.Popen(
-        [os.path.join(GAME_DIR, "Hearthstone.exe"),
+        [str(game_dir / "Hearthstone.exe"),
          "-offline", "-launch", "-autoexport", "-export-delay", "2"],
-        cwd=GAME_DIR,
+        cwd=str(game_dir),
     )
     wait_game()
 
     # 3. Check
     print("[3/4] Checking results...")
-    pngs, errors, ck_clean = check(run_dir)
+    pngs, errors, ck_clean = check(run_dir, game_dir)
     print(f"      PNGs: {len(pngs)}/{len(CARDS)}")
     print(f"      Errors in log: {len(errors)}")
     print(f"      .batch_start cleaned: {ck_clean}")
