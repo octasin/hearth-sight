@@ -12,6 +12,11 @@ injector.exe (Cecil, ~1200 行)
 ```
 
 不再从 reference.dll 克隆 IL。不克隆任何类型。AlphaToolRuntime.dll 单独编译（编译目标：游戏 mscorlib）。
+
+## 故障排查
+
+常见失败模式速查表见 `troubleshooting.md`。遇到渲染/注入问题时先扫一遍。
+
 ## 运行时诊断
 
 游戏日志分布在两个位置：
