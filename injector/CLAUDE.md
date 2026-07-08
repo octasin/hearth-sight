@@ -77,17 +77,20 @@ tools/src/injector/
 ### 一键测试管线
 
 ```bash
-# 完整流程：构建 → 部署 → 注入 → 冒烟测试
+# 默认：读取 .last_backup.toml 还原最新备份 → 构建 → 部署 → 注入
 uv run python tools/src/injector/test.py
 
-# 从备份还原 DLL 再走全流程
+# 跳过还原（对当前游戏 DLL 直接注入）
+uv run python tools/src/injector/test.py --no-restore
+
+# 指定备份目录
 uv run python tools/src/injector/test.py --restore store/backups/36.0.3.49395_2026-07-07
+```
 
-# 仅冒烟测试（跳过构建/部署/注入）
-uv run python tools/src/injector/test.py --smoke-only
+注入完成后跑冒烟测试：
 
-# 仅构建/部署/注入（不跑冒烟测试）
-uv run python tools/src/injector/test.py --inject-only
+```bash
+uv run python tools/src/injected/smoke_test.py
 ```
 
 ### 手动步骤
@@ -118,13 +121,11 @@ tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembl
 **每次修改注入链（Bootstrap、injected/、injector/）后必须跑冒烟测试**。
 
 ```bash
-# 一键全流程（推荐）
+# 1. 注入测试（还原 → 构建 → 部署 → 注入）
 uv run python tools/src/injector/test.py
 
-# 或单独跑冒烟测试
+# 2. 冒烟测试（启动游戏 → 截图 → 审查）
 uv run python tools/src/injected/smoke_test.py
 ```
-
-脚本自动：编译 AlphaToolRuntime.dll → 部署到游戏目录 → 注入 → 启动游戏 → 等待退出 → 检查 9 张 PNG + Player.log + .batch_start → 生成 HTML 审查页 → 打开浏览器。
 
 详细测试卡牌列表和判定标准见 `tools/src/injected/CLAUDE.md`。

@@ -1,9 +1,14 @@
-"""Injector 测试管线 —— 构建 → 部署 → 注入 → 冒烟测试."""
+"""Injector 测试管线 —— 还原备份 DLL → 构建 → 部署 → 注入."""
 import argparse
 import os
 import shutil
 import subprocess
 import sys
+
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib  # Python < 3.11 fallback
 
 GAME_DIR = r"D:\game\Hearthstone"
 MANAGED_DIR = os.path.join(GAME_DIR, "Hearthstone_Data", "Managed")
@@ -13,8 +18,13 @@ TARGET_DLL = os.path.join(MANAGED_DIR, "Assembly-CSharp.dll")
 INJECTOR_DIR = os.path.dirname(os.path.abspath(__file__))
 TOOLS_SRC_DIR = os.path.dirname(INJECTOR_DIR)             # tools/src/
 RUNTIME_DIR = os.path.join(TOOLS_SRC_DIR, "AlphaToolRuntime")
-INJECTED_DIR = os.path.join(TOOLS_SRC_DIR, "injected")
 BIN_DIR = os.path.join(os.path.dirname(TOOLS_SRC_DIR), "bin")  # tools/bin/
+
+# Latest backup tracker
+LAST_BACKUP_TOML = os.path.join(
+    os.path.dirname(os.path.dirname(TOOLS_SRC_DIR)),  # tools/src → tools → project root
+    "store", "backups", ".last_backup.toml",
+)
 
 
 def step(msg: str):
@@ -29,6 +39,23 @@ def run(cmd: list[str], *, cwd: str | None = None) -> None:
         sys.exit(result.returncode)
 
 
+def get_latest_backup_dir() -> str:
+    """Read .last_backup.toml and resolve to the backup directory path."""
+    if not os.path.exists(LAST_BACKUP_TOML):
+        print(f"FAILED: {LAST_BACKUP_TOML} not found")
+        sys.exit(1)
+    with open(LAST_BACKUP_TOML, "rb") as f:
+        data = tomllib.load(f)
+    version_name = data["version_name"]
+    backup_date = data["backup_date"]
+    backup_dir = os.path.join(os.path.dirname(LAST_BACKUP_TOML),
+                              f"{version_name}_{backup_date}")
+    if not os.path.isdir(backup_dir):
+        print(f"FAILED: backup dir not found: {backup_dir}")
+        sys.exit(1)
+    return backup_dir
+
+
 def build_runtime() -> None:
     step("Build AlphaToolRuntime.dll")
     run(["dotnet", "build", "-c", "Release"], cwd=RUNTIME_DIR)
@@ -41,13 +68,11 @@ def build_injector() -> None:
 
 def deploy() -> None:
     step("Deploy to game")
-    # AlphaToolRuntime.dll → game root
     src = os.path.join(RUNTIME_DIR, "bin", "Release", "netstandard2.0", "AlphaToolRuntime.dll")
     dst = os.path.join(GAME_DIR, "AlphaToolRuntime.dll")
     shutil.copy2(src, dst)
     print(f"  AlphaToolRuntime.dll -> {dst}")
 
-    # injector binaries → tools/bin/
     release_dir = os.path.join(INJECTOR_DIR, "bin", "Release", "net10.0", "win-x64")
     for f in ["injector.exe", "injector.dll",
               "Mono.Cecil.dll", "Mono.Cecil.Rocks.dll",
@@ -75,35 +100,26 @@ def run_injector() -> None:
     run([injector_exe, "--verbose", TARGET_DLL])
 
 
-def run_smoke_test() -> None:
-    step("Smoke test (injected)")
-    smoke = os.path.join(INJECTED_DIR, "smoke_test.py")
-    run(["uv", "run", "python", smoke])
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Injector 测试管线")
+    parser = argparse.ArgumentParser(description="Injector 测试管线 — 还原 → 构建 → 部署 → 注入")
+    parser.add_argument("--no-restore", action="store_true",
+                        help="跳过 DLL 还原，直接对当前游戏 DLL 注入")
     parser.add_argument("--restore", metavar="DIR",
-                        help="还原指定备份目录的 DLL 到游戏目录（仅 DLL，不还原 Strings/dbf）")
+                        help="从指定备份目录还原 DLL（默认：自动读取 .last_backup.toml）")
     parser.add_argument("--skip-build", action="store_true",
                         help="跳过构建步骤（已手动构建时使用）")
-    parser.add_argument("--smoke-only", action="store_true",
-                        help="仅运行冒烟测试，跳过构建/部署/注入")
-    parser.add_argument("--inject-only", action="store_true",
-                        help="仅构建/部署/注入，不跑冒烟测试")
     args = parser.parse_args()
 
-    if not args.smoke_only:
-        if args.restore:
-            restore_dlls(args.restore)
-        if not args.skip_build:
-            build_runtime()
-            build_injector()
-        deploy()
-        run_injector()
+    if args.restore:
+        restore_dlls(args.restore)
+    elif not args.no_restore:
+        restore_dlls(get_latest_backup_dir())
 
-    if not args.inject_only:
-        run_smoke_test()
+    if not args.skip_build:
+        build_runtime()
+        build_injector()
+    deploy()
+    run_injector()
 
 
 if __name__ == "__main__":
