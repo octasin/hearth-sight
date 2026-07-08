@@ -122,7 +122,7 @@ class Program
         }
 
         Console.WriteLine($"[1/3] Loading target assembly...");
-        using var target = AssemblyDefinition.ReadAssembly(targetPath,
+        var target = AssemblyDefinition.ReadAssembly(targetPath,
             new ReaderParameters { AssemblyResolver = resolver, ReadWrite = !DryRun });
 
         Console.WriteLine($"[2/3] Injecting AlphaToolLoader and patching...");

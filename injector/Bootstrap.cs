@@ -170,11 +170,13 @@ internal static class Bootstrap
 
         il.Emit(OpCodes.Leave, retInst);
 
-        // } catch (Exception) { Debug.Log("[AlphaTool] Load failed"); }
-        var catchStart = il.Create(OpCodes.Pop); // discard exception
+        // } catch (Exception ex) { Debug.Log("[AlphaTool] Load failed"); Debug.Log(ex); }
+        var catchStart = il.Create(OpCodes.Stloc, exVar); // save exception
         il.Append(catchStart);
         il.Emit(OpCodes.Ldstr, "[AlphaTool] Load failed");
         il.Emit(OpCodes.Call, debugLogMethod);
+        il.Emit(OpCodes.Ldloc, exVar);
+        il.Emit(OpCodes.Call, debugLogMethod); // log exception details
         il.Emit(OpCodes.Leave, retInst);
 
         // Wire up exception handler
