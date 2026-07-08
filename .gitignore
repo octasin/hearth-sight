@@ -1,0 +1,15 @@
+# Build output
+bin/
+obj/
+
+# Published binaries
+publish/
+*.exe
+*.dll
+*.pdb
+
+# IDE
+.idea/
+.vs/
+*.csproj.user
+*.user

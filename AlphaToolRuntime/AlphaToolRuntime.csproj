@@ -1,0 +1,190 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <OutputType>Library</OutputType>
+
+    <!-- Compile against game's BCL instead of netstandard reference assemblies -->
+    <NoStdLib>true</NoStdLib>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <GameManagedDir>D:\game\Hearthstone\Hearthstone_Data\Managed</GameManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Game Mono BCL (replaces netstandard) -->
+    <Reference Include="mscorlib">
+      <HintPath>$(GameManagedDir)\mscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System">
+      <HintPath>$(GameManagedDir)\System.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Core">
+      <HintPath>$(GameManagedDir)\System.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!-- Game assemblies -->
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameManagedDir)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(GameManagedDir)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!-- Unity assemblies -->
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameManagedDir)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameManagedDir)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.JSONSerializeModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.JSONSerializeModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.UnityWebRequestModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestTextureModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.UnityWebRequestTextureModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ScreenCaptureModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.ScreenCaptureModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AudioModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.AudioModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AssetBundleModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.AssetBundleModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AnimationModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.AnimationModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!-- Blizzard/T5 assemblies -->
+    <Reference Include="Blizzard.T5.Core">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Logging">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Logging.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.MaterialService">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.MaterialService.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.MiniJSON">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.MiniJSON.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.AssetLoader">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.AssetLoader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.ServiceLocator">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.ServiceLocator.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Configuration">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Configuration.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.JobQueue">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.JobQueue.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.UI.Core">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.UI.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Game">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Game.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Network-Core">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Network-Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.UberText.Runtime">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.UberText.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.PlayMaker.Runtime">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.PlayMaker.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Blizzard.T5.Localization">
+      <HintPath>$(GameManagedDir)\Blizzard.T5.Localization.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="PlayMaker">
+      <HintPath>$(GameManagedDir)\PlayMaker.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\injected\AlphaTool.cs" Link="AlphaTool.cs" />
+    <Compile Include="..\injected\AlphaTool.Logger.cs" Link="AlphaTool.Logger.cs" />
+    <Compile Include="..\injected\AlphaTool.Renderer.cs" Link="AlphaTool.Renderer.cs" />
+    <Compile Include="..\injected\AlphaTool.Pipeline.cs" Link="AlphaTool.Pipeline.cs" />
+    <Compile Include="..\injected\AlphaTool.Browser.cs" Link="AlphaTool.Browser.cs" />
+    <Compile Include="..\injected\AlphaTool.Batch.cs" Link="AlphaTool.Batch.cs" />
+    <Compile Include="..\injected\AlphaTool.Toolbar.cs" Link="AlphaTool.Toolbar.cs" />
+    <Compile Include="..\injected\AlphaTool.Frames.cs" Link="AlphaTool.Frames.cs" />
+    <Compile Include="..\injected\AlphaTool.Dialog.cs" Link="AlphaTool.Dialog.cs" />
+    <Compile Include="..\injected\AlphaTool.Types.cs" Link="AlphaTool.Types.cs" />
+    <Compile Include="..\injected\SnapshotCamera.cs" Link="SnapshotCamera.cs" />
+  </ItemGroup>
+
+</Project>
