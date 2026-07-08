@@ -100,9 +100,9 @@ Hearthstone.exe -offline -launch -autoexport -export-delay 2
 
 ```bash
 # 从项目根目录：
-tools\src\smoke_test.cmd
+tools\src\injected\smoke_test.cmd
 # 或
-uv run python tools\src\smoke_test.py
+uv run python tools\src\injected\smoke_test.py
 ```
 
 脚本自动完成：编译 DLL → 部署 → 清理旧产物 → 启动游戏等待退出 → 检查 PNG/Player.log/.batch_start → 生成 HTML 审查页 → 打开浏览器。

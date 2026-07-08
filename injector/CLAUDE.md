@@ -62,12 +62,35 @@ var fieldType = targetModule.ImportReference(sourceField.FieldType);
 ```
 tools/src/injector/
 ├── injector.csproj     # .NET 10.0, 依赖 Mono.Cecil 0.11.6
-├── Program.cs          # 主程序（~470 行）
+├── Program.cs          # 入口/编排/WriteOutput (~130行)
+├── Bootstrap.cs        # AlphaToolLoader IL 直接生成
+├── Patches.cs          # 游戏补丁 (CallSite/Offline/AntiCheat)
+├── CecilHelper.cs      # Mono.Cecil 类型/方法解析 + netstandard 重映射
+├── RuntimeFixer.cs     # Runtime DLL 修复 + --dump-refs 诊断
+├── test.py             # 一键测试管线
 ├── CLAUDE.md           # 本文件
 └── BootstrapStub/      # Bootstrap C# 参考源码（注入器不编译此目录）
 ```
 
 ## 构建与部署
+
+### 一键测试管线
+
+```bash
+# 完整流程：构建 → 部署 → 注入 → 冒烟测试
+uv run python tools/src/injector/test.py
+
+# 从备份还原 DLL 再走全流程
+uv run python tools/src/injector/test.py --restore store/backups/36.0.3.49395_2026-07-07
+
+# 仅冒烟测试（跳过构建/部署/注入）
+uv run python tools/src/injector/test.py --smoke-only
+
+# 仅构建/部署/注入（不跑冒烟测试）
+uv run python tools/src/injector/test.py --inject-only
+```
+
+### 手动步骤
 
 ```bash
 # 1. 编译 AlphaToolRuntime.dll
@@ -95,12 +118,13 @@ tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembl
 **每次修改注入链（Bootstrap、injected/、injector/）后必须跑冒烟测试**。
 
 ```bash
-# 从项目根目录一键执行
-tools\src\smoke_test.cmd
-# 或
-uv run python tools\src\smoke_test.py
+# 一键全流程（推荐）
+uv run python tools/src/injector/test.py
+
+# 或单独跑冒烟测试
+uv run python tools/src/injected/smoke_test.py
 ```
 
-脚本自动：编译 AlphaToolRuntime.dll → 部署到游戏目录 → 启动游戏 → 等待退出 → 检查 9 张 PNG + Player.log + .batch_start → 生成 HTML 审查页 → 打开浏览器。
+脚本自动：编译 AlphaToolRuntime.dll → 部署到游戏目录 → 注入 → 启动游戏 → 等待退出 → 检查 9 张 PNG + Player.log + .batch_start → 生成 HTML 审查页 → 打开浏览器。
 
-详细测试卡牌列表和判定标准见 `tools/src/injected/CLAUDE.md`。`
+详细测试卡牌列表和判定标准见 `tools/src/injected/CLAUDE.md`。
