@@ -94,23 +94,36 @@ Hearthstone.exe -offline -launch -autoexport -export-delay 2
 
 ## 冒烟测试
 
+**每次修改 injected/ 代码后必须跑冒烟测试**，验证编译通过 + 游戏正常渲染 + 无异常日志。
+
+### 一键脚本
+
 ```bash
-# 1. 编译 + 部署
-cd tools/src/AlphaToolRuntime && rm -rf bin obj && dotnet build -c Release && \
-  cp bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
-
-# 2. 准备测试数据（<游戏根目录>/change_card.json）
-#    不加修改直接渲染用 "noChange": true
-#    修改 tag/文本后渲染不加 noChange，在 entry 里提供 tags/name/text 字段
-
-# 3. 启动
-cd <游戏根目录>
-Hearthstone.exe -offline -launch -autoexport -export-delay 2
-
-# 4. 检查
-ls export/<folder>/*.png           # 渲染产物
-grep "\[inject\]" Player.log       # 排查用（路径见下）
-
-# 5. Player.log 路径
-# %USERPROFILE%\AppData\LocalLow\Blizzard Entertainment\Hearthstone\Player.log
+# 从项目根目录：
+tools\src\smoke_test.cmd
+# 或
+uv run python tools\src\smoke_test.py
 ```
+
+脚本自动完成：编译 DLL → 部署 → 清理旧产物 → 启动游戏等待退出 → 检查 PNG/Player.log/.batch_start → 生成 HTML 审查页 → 打开浏览器。
+
+### 测试覆盖
+
+| 卡牌 | 模式 | 验证目标 |
+|------|------|---------|
+| BG31_361 Bellowing Tyrant | NORMAL, BGS | BG 酒馆随从（tech>0）基础 + 酒馆样式 |
+| BG20_HERO_242 Guff Runetotem | NORMAL, BGS, HERO, BGS+HERO | BG 酒馆英雄四种模式组合 |
+| HERO_02at_Nerzhul_hl | HERO | 崩溃幸存者（之前 Unity 0x80000003） |
+| HERO_04ay | HERO | 崩溃幸存者 |
+| HERO_11aj | HERO | 崩溃幸存者（损坏的 CAB 文件） |
+
+### 产物
+
+每次跑出独立时间戳目录，历史不覆盖：
+`D:\game\Hearthstone\export\smoke_test_YYYYMMDD_HHMMSS\`
+
+### 判定
+
+- 9/9 PNG 合法生成 → PASS
+- 缺失 PNG / Player.log 含 inject exception / `.batch_start` 残留 → FAIL
+- HTML 自动打开，检查后没问题继续，有问题喊停
