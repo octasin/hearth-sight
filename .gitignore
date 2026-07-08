@@ -8,6 +8,9 @@ publish/
 *.dll
 *.pdb
 
+# Solo
+.solomd/
+
 # IDE
 .idea/
 .vs/

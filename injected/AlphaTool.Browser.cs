@@ -119,9 +119,14 @@ public partial class AlphaTool : MonoBehaviour
 
 	private Font DebugUI_GetUIFont()
 	{
+		if (this.m_cachedUIFont != null)
+		{
+			return this.m_cachedUIFont;
+		}
 		if (this.debugTextStyle != null && this.debugTextStyle.font != null)
 		{
-			return this.debugTextStyle.font;
+			this.m_cachedUIFont = this.debugTextStyle.font;
+			return this.m_cachedUIFont;
 		}
 		Text[] array = UnityEngine.Object.FindObjectsOfType(typeof(Text)) as Text[];
 		if (array != null)
@@ -130,7 +135,8 @@ public partial class AlphaTool : MonoBehaviour
 			{
 				if (array[i] != null && array[i].font != null)
 				{
-					return array[i].font;
+					this.m_cachedUIFont = array[i].font;
+					return this.m_cachedUIFont;
 				}
 			}
 		}
@@ -141,11 +147,13 @@ public partial class AlphaTool : MonoBehaviour
 			{
 				if (array2[j] != null)
 				{
-					return array2[j];
+					this.m_cachedUIFont = array2[j];
+					return this.m_cachedUIFont;
 				}
 			}
 		}
-		return Resources.GetBuiltinResource<Font>("Arial.ttf");
+		this.m_cachedUIFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
+		return this.m_cachedUIFont;
 	}
 
 	private void DebugUI_MakePremiumButton(Transform parent, string text, int index, TAG_PREMIUM premium, GameObject actorHolder, Camera cam)
@@ -338,7 +346,9 @@ public partial class AlphaTool : MonoBehaviour
 		bool filterBySpellSchool = this.m_debugBrowserCurrentSpellSchool > 0;
 		bool filterByTag = this.m_debugBrowserTagFilterId >= 0;
 		List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
-		foreach (KeyValuePair<string, EntityDef> keyValuePair in DefLoader.Get().GetAllEntityDefs())
+		var allDefs = DefLoader.Get().GetAllEntityDefs();
+		if (allDefs == null) { yield break; }
+		foreach (KeyValuePair<string, EntityDef> keyValuePair in allDefs)
 		{
 			if (!(keyValuePair.Key == "PlaceholderCard") && keyValuePair.Value != null && keyValuePair.Value.GetCardType() != TAG_CARDTYPE.ENCHANTMENT)
 			{
@@ -409,7 +419,6 @@ public partial class AlphaTool : MonoBehaviour
 				yield return null;
 			}
 		}
-		List<KeyValuePair<string, string>>.Enumerator enumerator2 = default(List<KeyValuePair<string, string>>.Enumerator);
 		contentRT.sizeDelta = new Vector2(contentRT.sizeDelta.x, Mathf.Abs(yPos) + 10f);
 		yield break;
 	}
@@ -795,7 +804,7 @@ public partial class AlphaTool : MonoBehaviour
 		if (cached == null) return;
 		System.Reflection.FieldInfo nameFi = cached.GetType().GetField("Name",
 			System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-		if (nameFi != null) nameFi.SetValue(cached, string.Empty);
+		if (nameFi != null) nameFi.SetValue(cached, null);
 		cacheFi.SetValue(def, cached);
 	}
 	private static string DebugBrowser_MakeDebugPreview(string value, int maxLen)
@@ -1064,6 +1073,7 @@ public partial class AlphaTool : MonoBehaviour
 	{
 		// 五个导出按钮，靠右对齐放在第二排
 		this.m_exportButtons = new List<GameObject>();
+		this.m_exportButtonRects = new List<RectTransform>();
 		string[] btnLabels = new string[] { "导出", "导出动态", "导出设置", "批量导出", "批量更新" };
 		for (int bi = 0; bi < btnLabels.Length; bi++)
 		{
@@ -1083,6 +1093,7 @@ public partial class AlphaTool : MonoBehaviour
 			cb.pressedColor = new Color(0.1f, 0.1f, 0.25f, 1f);
 			btn.colors = cb;
 			RectTransform btnRt = btnObj.GetComponent<RectTransform>();
+			this.m_exportButtonRects.Add(btnRt);
 			btnRt.anchorMin = new Vector2(1f, 0f); btnRt.anchorMax = new Vector2(1f, 1f);
 			btnRt.pivot = new Vector2(1f, 0.5f);
 			btnRt.anchoredPosition = new Vector2(btnX, 0f);
@@ -1158,6 +1169,7 @@ public partial class AlphaTool : MonoBehaviour
 
 		// === 单次遍历全量卡牌，预计算所有筛选维度计数 ===
 		var _allDefs = DefLoader.Get().GetAllEntityDefs();
+		if (_allDefs == null) { return null; }
 		this.m_filterSetCounts = new Dictionary<int, int>();
 		this.m_filterTypeCounts = new Dictionary<int, int>();
 		this.m_filterClassCounts = new Dictionary<int, int>();
@@ -1413,7 +1425,7 @@ public partial class AlphaTool : MonoBehaviour
 	}
 	private void InitCardTagFilterInfo(Transform filterBarTransform, Transform cardContent, GameObject actorHolder, Camera cam)
 	{
-		Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+		Font font = this.DebugUI_GetUIFont();
 
 		// Tag 筛选信息 label
 		GameObject infoLblObj = new GameObject("TagFilterInfo");

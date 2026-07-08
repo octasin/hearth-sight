@@ -121,7 +121,12 @@ public class SnapshotCamera : MonoBehaviour
 
 	public static FileInfo SavePNG(Texture2D tex, string filename = "", string directory = "")
 	{
-		return SnapshotCamera.SavePNG(tex.EncodeToPNG(), filename, directory);
+		byte[] png = tex.EncodeToPNG();
+		if (png == null)
+		{
+			return null;
+		}
+		return SnapshotCamera.SavePNG(png, filename, directory);
 	}
 
 	private void SetLayersRecursively(GameObject gameObject)
@@ -278,45 +283,52 @@ public class SnapshotCamera : MonoBehaviour
 	private Texture2D TakeSnapshotWithAlpha(Color backgroundColor, int width, int height)
 	{
 		RenderTexture temporary = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
-		Texture2D texture2D = null;
-		Texture2D texture2D2 = null;
-		Texture2D result;
+		Texture2D texColor = null;
+		Texture2D texBlack = null;
+		Texture2D texWhite = null;
 		try
 		{
 			this.cam.backgroundColor = backgroundColor;
 			this.cam.targetTexture = temporary;
 			this.cam.Render();
 			RenderTexture.active = temporary;
-			Texture2D texture2D3 = new Texture2D(width, height, TextureFormat.ARGB32, false);
-			texture2D3.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
-			texture2D3.Apply(false);
+			texColor = new Texture2D(width, height, TextureFormat.ARGB32, false);
+			texColor.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
+			texColor.Apply(false);
 			this.cam.backgroundColor = Color.black;
 			this.cam.Render();
 			RenderTexture.active = temporary;
-			texture2D = new Texture2D(width, height, TextureFormat.RGB24, false);
-			texture2D.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
-			texture2D.Apply(false);
+			texBlack = new Texture2D(width, height, TextureFormat.RGB24, false);
+			texBlack.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
+			texBlack.Apply(false);
 			this.cam.backgroundColor = Color.white;
 			this.cam.Render();
 			RenderTexture.active = temporary;
-			texture2D2 = new Texture2D(width, height, TextureFormat.RGB24, false);
-			texture2D2.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
-			texture2D2.Apply(false);
-			result = this.ComputeAlphaFromDifference(texture2D3, texture2D, texture2D2, width, height);
+			texWhite = new Texture2D(width, height, TextureFormat.RGB24, false);
+			texWhite.ReadPixels(new Rect(0f, 0f, (float)width, (float)height), 0, 0);
+			texWhite.Apply(false);
+			try
+			{
+				return this.ComputeAlphaFromDifference(texColor, texBlack, texWhite, width, height);
+			}
+			catch
+			{
+				if (texColor != null) { UnityEngine.Object.Destroy(texColor); }
+				throw;
+			}
 		}
 		finally
 		{
 			RenderTexture.ReleaseTemporary(temporary);
-			if (texture2D != null)
+			if (texBlack != null)
 			{
-				UnityEngine.Object.Destroy(texture2D);
+				UnityEngine.Object.Destroy(texBlack);
 			}
-			if (texture2D2 != null)
+			if (texWhite != null)
 			{
-				UnityEngine.Object.Destroy(texture2D2);
+				UnityEngine.Object.Destroy(texWhite);
 			}
 		}
-		return result;
 	}
 
 	private Texture2D ComputeAlphaFromDifference(Texture2D texColor, Texture2D texBlack, Texture2D texWhite, int width, int height)

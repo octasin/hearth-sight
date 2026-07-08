@@ -23,19 +23,28 @@ public partial class AlphaTool : MonoBehaviour
 	{
 		if (this.m_logger == null)
 		{
+			var logSystem = LogSystem.Get();
+			if (logSystem == null)
+			{
+				UnityEngine.Debug.Log("[inject] LogSystem.Get() returned null, skipping logger init");
+				return;
+			}
 			LogInfo logInfo = new LogInfo();
 			logInfo.m_name = "AlphaTool";
 			logInfo.m_defaultLevel = Blizzard.T5.Logging.LogLevel.Debug;
 			logInfo.m_consolePrinting = false;
 			logInfo.m_filePrinting = true;
 			logInfo.m_alwaysPrintErrors = true;
-			this.m_logger = LogSystem.Get().CreateLogger("AlphaTool", logInfo);
+			this.m_logger = logSystem.CreateLogger("AlphaTool", logInfo);
 		}
 	}
 
 	public void Debug(string param)
 	{
-		this.m_logger.Log(Blizzard.T5.Core.LogLevel.Information, "[inject] " + param, Array.Empty<object>());
+		if (this.m_logger != null)
+		{
+			this.m_logger.Log(Blizzard.T5.Core.LogLevel.Information, "[inject] " + param, Array.Empty<object>());
+		}
 		Console.WriteLine("[" + DateTime.Now.ToString("HH:mm:ss") + "] [inject] " + param);
 	}
 

@@ -40,6 +40,24 @@ public partial class AlphaTool : MonoBehaviour
 	}
 	private void OnDestroy()
 	{
+		if (this.m_debugBrowserRenderTexture != null)
+		{
+			this.m_debugBrowserRenderTexture.Release();
+			UnityEngine.Object.Destroy(this.m_debugBrowserRenderTexture);
+			this.m_debugBrowserRenderTexture = null;
+		}
+		if (this.m_customCardFrames != null)
+		{
+			foreach (Texture2D tex in this.m_customCardFrames.Values)
+			{
+				if (tex != null)
+				{
+					UnityEngine.Object.Destroy(tex);
+				}
+			}
+			this.m_customCardFrames.Clear();
+		}
+		base.StopAllCoroutines();
 		AlphaTool.s_instance = null;
 	}
 	public AlphaTool()
@@ -47,20 +65,21 @@ public partial class AlphaTool : MonoBehaviour
 	}
 	private void Start()
 	{
+		string[] cmdArgs = Environment.GetCommandLineArgs();
 		this.InitLogger();
 		this.Debug("Alpha Tool Start！");
 		base.StartCoroutine(this.GetConfig());
 		this.ShowPersistentToolbar();
 		base.StartCoroutine(this.LoadCustomFrames());
 
-		if (Array.IndexOf(Environment.GetCommandLineArgs(), "-dumpcardids") >= 0)
+		if (Array.IndexOf(cmdArgs, "-dumpcardids") >= 0)
 		{
 			this.Debug("-dumpcardids detected, exporting all card IDs");
 			base.StartCoroutine(this.DumpAllCardIds());
 			return;
 		}
 
-		if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoexport") >= 0)
+		if (Array.IndexOf(cmdArgs, "-autoexport") >= 0)
 		{
 			UnityEngine.Debug.Log("[inject] Start() -autoexport detected, triggering ImportJsonSelectAndRun");
 			base.StartCoroutine(this.ImportJsonSelectAndRun());
@@ -88,12 +107,19 @@ public partial class AlphaTool : MonoBehaviour
 		}
 		this.m_baseUrl = jsonNode["baseUrl"].ToString();
 		this.m_token = jsonNode["token"].ToString();
-		this.m_isConfigReady = true;
+		this.m_isConfigReady = !string.IsNullOrEmpty(this.m_baseUrl) && !string.IsNullOrEmpty(this.m_token);
 		yield break;
 	}
 	public string ReadJSON(string filename = "", string directory = "")
 	{
-		directory = (!string.IsNullOrEmpty(directory) ? Directory.CreateDirectory(directory).FullName : Directory.CreateDirectory(Path.Combine(Application.dataPath, "..")).FullName);
+		if (string.IsNullOrEmpty(directory))
+		{
+			directory = Path.Combine(Application.dataPath, "..");
+		}
+		if (!Directory.Exists(directory))
+		{
+			Directory.CreateDirectory(directory);
+		}
 		filename = (!string.IsNullOrEmpty(filename) ? (this.SanitizeFilename(filename) + ".json") : "config.json");
 		string path = Path.Combine(directory, filename);
 		if (File.Exists(path))
@@ -121,14 +147,24 @@ public partial class AlphaTool : MonoBehaviour
 			return;
 		}
 		AlphaTool.s_consoleAllocated = true;
-		AlphaTool.AllocConsole();
-		AlphaTool.SetConsoleOutputCP(65001U);
-		AlphaTool.SetConsoleCP(65001U);
-		StreamWriter streamWriter = new StreamWriter(Console.OpenStandardOutput(4096));
-		streamWriter.AutoFlush = true;
-		Console.SetOut(streamWriter);
-		Console.SetError(streamWriter);
-		Console.WriteLine("===== AlphaTool Console =====");
+		if (!AlphaTool.AllocConsole())
+		{
+			return;
+		}
+		try
+		{
+			AlphaTool.SetConsoleOutputCP(65001U);
+			AlphaTool.SetConsoleCP(65001U);
+			StreamWriter streamWriter = new StreamWriter(Console.OpenStandardOutput(4096));
+			streamWriter.AutoFlush = true;
+			Console.SetOut(streamWriter);
+			Console.SetError(streamWriter);
+			Console.WriteLine("===== AlphaTool Console =====");
+		}
+		catch (Exception ex)
+		{
+			UnityEngine.Debug.LogWarning("[inject] Console setup failed: " + ex.Message);
+		}
 	}
 	[DllImport("kernel32.dll")]
 	private static extern bool SetConsoleOutputCP(uint wCodePageID);
@@ -138,6 +174,8 @@ public partial class AlphaTool : MonoBehaviour
 	private static AlphaTool s_instance;
 
 	private GUIStyle debugTextStyle;
+
+	private Font m_cachedUIFont;
 
 	private Blizzard.T5.Core.ILogger m_logger;
 
@@ -157,7 +195,7 @@ public partial class AlphaTool : MonoBehaviour
 
 	private JsonNode m_cardJsonNode;
 
-	private int m_debugBrowserCardStyle;
+	private int m_debugBrowserCardStyle; // 0=normal, 1=BGS, 2=hero
 
 	private string m_debugBrowserSelectedCardId;
 
@@ -205,6 +243,7 @@ public partial class AlphaTool : MonoBehaviour
 	private Button m_batchUpdateBtn;
 
 	private List<GameObject> m_exportButtons;
+	private List<RectTransform> m_exportButtonRects;
 
 	private float m_exportDynamicDuration = 5f;
 
@@ -231,8 +270,6 @@ public partial class AlphaTool : MonoBehaviour
 	private const int MaxApiConcurrentRequests = 5;
 
 	private delegate void HttpPostCompletedCallback(string input);
-
-	private Vector3[] m_debugUiCorners;
 
 	private int m_apiThreadCount;
 }

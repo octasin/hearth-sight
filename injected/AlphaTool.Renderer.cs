@@ -23,6 +23,15 @@ public partial class AlphaTool : MonoBehaviour
 	private const int BACON_TIMEWARPED_TAG = 4503;
 	private const int BACON_IS_TIMEWARP_TAG = 4408;
 
+	private static void SetLayerRecursive(Transform t, int layer)
+	{
+		t.gameObject.layer = layer;
+		foreach (Transform child in t)
+		{
+			SetLayerRecursive(child, layer);
+		}
+	}
+
 	private static GameObject CreateActor(string cardId, TAG_PREMIUM premiumType, bool bgs = false, bool isHero = false)
 	{
 		if (!DefLoader.Get().HasLoadedEntityDefs())
@@ -55,7 +64,7 @@ public partial class AlphaTool : MonoBehaviour
 			UnityEngine.Debug.Log("[inject] CreateActor - cardDef is null, CardID=" + cardId);
 			return null;
 		}
-		if (!string.IsNullOrEmpty(cardDef.CardDef.m_LegendaryModel))
+		if (cardDef.CardDef != null && !string.IsNullOrEmpty(cardDef.CardDef.m_LegendaryModel))
 		{
 			cardDef.CardDef.m_LegendaryModel = null;
 			cardDef.CardDef.m_CustomHeroFramePrefab = null;
@@ -72,179 +81,193 @@ public partial class AlphaTool : MonoBehaviour
 			{
 				if (cardType == TAG_CARDTYPE.MINION)
 				{
-					input = GameDbf.SignatureFrame.GetRecord(9).HandActorPrefab;
+					var sigRecord = GameDbf.SignatureFrame.GetRecord(9);
+					if (sigRecord != null) { input = sigRecord.HandActorPrefab; }
 				}
 				else if (cardType == TAG_CARDTYPE.HERO)
 				{
-					input = GameDbf.SignatureFrame.GetRecord(11).HandActorPrefab;
+					var sigRecord = GameDbf.SignatureFrame.GetRecord(11);
+					if (sigRecord != null) { input = sigRecord.HandActorPrefab; }
 				}
 				else if (cardType == TAG_CARDTYPE.SPELL)
 				{
-					input = GameDbf.SignatureFrame.GetRecord(10).HandActorPrefab;
+					var sigRecord = GameDbf.SignatureFrame.GetRecord(10);
+					if (sigRecord != null) { input = sigRecord.HandActorPrefab; }
 				}
 				else if (cardType == TAG_CARDTYPE.WEAPON)
 				{
-					input = GameDbf.SignatureFrame.GetRecord(12).HandActorPrefab;
+					var sigRecord = GameDbf.SignatureFrame.GetRecord(12);
+					if (sigRecord != null) { input = sigRecord.HandActorPrefab; }
 				}
 			}
 		}
 		GameObject gameObject = AssetLoader.Get().InstantiatePrefab(input, AssetLoadingOptions.IgnorePrefabPosition);
 		if (gameObject == null)
 		{
+			cardDef.Dispose();
 			AlphaTool.Get().Debug("CreateActor - gameObject is null, CardID = " + cardId);
 			UnityEngine.Debug.Log("[inject] CreateActor - gameObject is null, CardID=" + cardId);
 			return null;
 		}
-		Actor component = gameObject.GetComponent<Actor>();
-		if (component == null)
+		try
 		{
-			AlphaTool.Get().Debug("CreateActor - Actor component is null, CardID = " + cardId);
-			UnityEngine.Debug.Log("[inject] CreateActor - Actor component is null, CardID=" + cardId);
-			return null;
-		}
-		component.SetEntityDef(entityDef);
-		component.SetCardDef(cardDef);
-		component.SetPremium(premiumType);
-		bool flag = entityDef.GetTag(BACON_IS_TIMEWARP_TAG) == 1 || entityDef.GetTag(BACON_TIMEWARPED_TAG) == 1;
-		if (bgs)
-		{
-			bool flag2 = (entityDef.IsSpell() || entityDef.IsMinion()) && entityDef.GetTechLevel() > 0;
-			if (flag2)
+			Actor component = gameObject.GetComponent<Actor>();
+			if (component == null)
 			{
-				component.EnableAlternateCostTextPosition(true);
-				component.ShowTavernTierSpell();
-				if (flag)
+				AlphaTool.Get().Debug("CreateActor - Actor component is null, CardID = " + cardId);
+				UnityEngine.Debug.Log("[inject] CreateActor - Actor component is null, CardID=" + cardId);
+				cardDef.Dispose();
+				UnityEngine.Object.Destroy(gameObject);
+				return null;
+			}
+			component.SetEntityDef(entityDef);
+			component.SetCardDef(cardDef);
+			component.SetPremium(premiumType);
+			bool flag = entityDef.GetTag(BACON_IS_TIMEWARP_TAG) == 1 || entityDef.GetTag(BACON_TIMEWARPED_TAG) == 1;
+			if (bgs)
+			{
+				bool flag2 = (entityDef.IsSpell() || entityDef.IsMinion()) && entityDef.GetTechLevel() > 0;
+				if (flag2)
 				{
-					Spell spell = component.GetSpell(SpellType.COST_ALT_TAVERN_COIN);
-					if (spell != null)
+					component.EnableAlternateCostTextPosition(true);
+					component.ShowTavernTierSpell();
+					if (flag)
 					{
-						spell.ActivateState(SpellStateType.DEATH);
-						spell.ActivateState(SpellStateType.BIRTH);
-					}
-				}
-				component.HideCoinManaGem();
-				if (!flag)
-				{
-					component.m_costTextMesh.Text = "";
-					UberText costTextMesh = component.m_costTextMesh;
-					costTextMesh.gameObject.SetActive(false);
-					GemObject gemObject = GameObjectUtils.FindComponentInThisOrParents<GemObject>(costTextMesh.gameObject);
-					if (gemObject != null)
-					{
-						if (!gemObject.IsNumberHidden())
+						Spell spell = component.GetSpell(SpellType.COST_ALT_TAVERN_COIN);
+						if (spell != null)
 						{
-							costTextMesh.gameObject.SetActive(false);
-							gemObject.ScaleToZero();
+							spell.ActivateState(SpellStateType.DEATH);
+							spell.ActivateState(SpellStateType.BIRTH);
 						}
-						gemObject.Initialize();
-						gemObject.SetHideNumberFlag(true);
 					}
-					costTextMesh.Text = "";
-				}
-			}
-			if ((entityDef.IsSpell() && !flag2) || entityDef.IsHeroPower() || entityDef.IsBattlegroundTrinket() || entityDef.IsBattlegroundQuestReward())
-			{
-				component.HideCoinManaGem();
-				Spell spell2 = component.GetSpell(SpellType.COIN_MANA_GEM);
-				if (spell2 != null)
-				{
-					spell2.ActivateState(SpellStateType.BIRTH);
-				}
-			}
-			if (entityDef.IsBaconSpell())
-			{
-				component.EnableAlternateCostTextPosition(true);
-				component.ShowTavernTierSpell();
-				Spell spell3 = component.GetSpell(SpellType.COIN_MANA_GEM_BACON_SPELL);
-				if (flag)
-				{
-					spell3 = component.GetSpell(SpellType.COST_ALT_TAVERN_COIN);
-				}
-				if (spell3 != null)
-				{
-					spell3.ActivateState(SpellStateType.DEATH);
-					spell3.ActivateState(SpellStateType.BIRTH);
-				}
-			}
-		}
-		if (isHero && entityDef.IsMinion())
-		{
-			if (entityDef.HasTaunt())
-			{
-				component.ActivateSpellBirthState(SpellType.TAUNT_INSTANT);
-			}
-			if (entityDef.HasDivineShield())
-			{
-				component.ActivateSpellBirthState(SpellType.DIVINE_SHIELD);
-			}
-			if (entityDef.HasWindfury())
-			{
-				component.ActivateSpellBirthState(SpellType.WINDFURY_IDLE);
-			}
-			if (entityDef.HasReborn())
-			{
-				component.ActivateSpellBirthState(SpellType.REBORN);
-			}
-			if (entityDef.HasDeathrattle())
-			{
-				component.ActivateSpellBirthState(SpellType.DEATHRATTLE_IDLE);
-			}
-			if (entityDef.IsPoisonous())
-			{
-				component.ActivateSpellBirthState(SpellType.POISONOUS);
-			}
-			if (entityDef.IsVenomous())
-			{
-				component.ActivateSpellBirthState(SpellType.VENOMOUS);
-			}
-			if (entityDef.HasBaconRally())
-			{
-				component.ActivateSpellBirthState(SpellType.BACON_RALLY);
-			}
-			if (entityDef.HasTriggerVisual())
-			{
-				component.ActivateSpellBirthState(SpellType.TRIGGER);
-			}
-			if (entityDef.IsStealthed())
-			{
-				component.ActivateSpellBirthState(SpellType.STEALTH);
-			}
-		}
-		if (entityDef.GetMercenaryRole() > TAG_ROLE.INVALID && entityDef.GetCardType() == TAG_CARDTYPE.MINION && entityDef.GetCardTextInHand() != null && entityDef.GetCardTextInHand() != string.Empty)
-		{
-			component.SetupUICardText(true, entityDef.GetCardTextInHand());
-		}
-		if (premiumType == TAG_PREMIUM.SIGNATURE)
-		{
-			PlayMakerFSM component2 = component.GetRootObject().GetComponent<PlayMakerFSM>();
-			if (component2)
-			{
-				if (cardId == "FB_LK_BossSetup001c")
-				{
-					if (entityDef.GetCardTextInHand() == "")
+					component.HideCoinManaGem();
+					if (!flag)
 					{
-						component2.SendEvent("Text_Off");
+						component.m_costTextMesh.Text = "";
+						UberText costTextMesh = component.m_costTextMesh;
+						costTextMesh.gameObject.SetActive(false);
+						GemObject gemObject = GameObjectUtils.FindComponentInThisOrParents<GemObject>(costTextMesh.gameObject);
+						if (gemObject != null)
+						{
+							if (!gemObject.IsNumberHidden())
+							{
+								costTextMesh.gameObject.SetActive(false);
+								gemObject.ScaleToZero();
+							}
+							gemObject.Initialize();
+							gemObject.SetHideNumberFlag(true);
+						}
+						costTextMesh.Text = "";
+					}
+				}
+				if ((entityDef.IsSpell() && !flag2) || entityDef.IsHeroPower() || entityDef.IsBattlegroundTrinket() || entityDef.IsBattlegroundQuestReward())
+				{
+					component.HideCoinManaGem();
+					Spell spell2 = component.GetSpell(SpellType.COIN_MANA_GEM);
+					if (spell2 != null)
+					{
+						spell2.ActivateState(SpellStateType.BIRTH);
+					}
+				}
+				if (entityDef.IsBaconSpell())
+				{
+					component.EnableAlternateCostTextPosition(true);
+					component.ShowTavernTierSpell();
+					Spell spell3 = component.GetSpell(SpellType.COIN_MANA_GEM_BACON_SPELL);
+					if (flag)
+					{
+						spell3 = component.GetSpell(SpellType.COST_ALT_TAVERN_COIN);
+					}
+					if (spell3 != null)
+					{
+						spell3.ActivateState(SpellStateType.DEATH);
+						spell3.ActivateState(SpellStateType.BIRTH);
+					}
+				}
+			}
+			if (isHero && entityDef.IsMinion())
+			{
+				if (entityDef.HasTaunt())
+				{
+					component.ActivateSpellBirthState(SpellType.TAUNT_INSTANT);
+				}
+				if (entityDef.HasDivineShield())
+				{
+					component.ActivateSpellBirthState(SpellType.DIVINE_SHIELD);
+				}
+				if (entityDef.HasWindfury())
+				{
+					component.ActivateSpellBirthState(SpellType.WINDFURY_IDLE);
+				}
+				if (entityDef.HasReborn())
+				{
+					component.ActivateSpellBirthState(SpellType.REBORN);
+				}
+				if (entityDef.HasDeathrattle())
+				{
+					component.ActivateSpellBirthState(SpellType.DEATHRATTLE_IDLE);
+				}
+				if (entityDef.IsPoisonous())
+				{
+					component.ActivateSpellBirthState(SpellType.POISONOUS);
+				}
+				if (entityDef.IsVenomous())
+				{
+					component.ActivateSpellBirthState(SpellType.VENOMOUS);
+				}
+				if (entityDef.HasBaconRally())
+				{
+					component.ActivateSpellBirthState(SpellType.BACON_RALLY);
+				}
+				if (entityDef.HasTriggerVisual())
+				{
+					component.ActivateSpellBirthState(SpellType.TRIGGER);
+				}
+				if (entityDef.IsStealthed())
+				{
+					component.ActivateSpellBirthState(SpellType.STEALTH);
+				}
+			}
+			if (entityDef.GetMercenaryRole() > TAG_ROLE.INVALID && entityDef.GetCardType() == TAG_CARDTYPE.MINION && entityDef.GetCardTextInHand() != null && entityDef.GetCardTextInHand() != string.Empty)
+			{
+				component.SetupUICardText(true, entityDef.GetCardTextInHand());
+			}
+			if (premiumType == TAG_PREMIUM.SIGNATURE)
+			{
+				GameObject rootObj = component.GetRootObject();
+				PlayMakerFSM component2 = (rootObj != null) ? rootObj.GetComponent<PlayMakerFSM>() : null;
+				if (component2)
+				{
+					if (cardId == "FB_LK_BossSetup001c")
+					{
+						if (entityDef.GetCardTextInHand() == "")
+						{
+							component2.SendEvent("Text_Off");
+						}
+						else
+						{
+							component2.SendEvent("Text_On");
+						}
 					}
 					else
 					{
-						component2.SendEvent("Text_On");
+						component2.SendEvent("Text_Off");
 					}
 				}
-				else
-				{
-					component2.SendEvent("Text_Off");
-				}
 			}
+			component.UpdateAllComponents(true);
+			component.SetUnlit();
+			int uiLayer = LayerMask.NameToLayer("UI");
+			gameObject.layer = uiLayer;
+			SetLayerRecursive(gameObject.transform, uiLayer);
+			return gameObject;
 		}
-		component.UpdateAllComponents(true);
-		component.SetUnlit();
-		Transform[] componentsInChildren = gameObject.GetComponentsInChildren<Transform>();
-		for (int i = 0; i < componentsInChildren.Length; i++)
+		catch
 		{
-			componentsInChildren[i].gameObject.layer = LayerMask.NameToLayer("UI");
+			cardDef.Dispose();
+			UnityEngine.Object.Destroy(gameObject);
+			throw;
 		}
-		gameObject.layer = LayerMask.NameToLayer("UI");
-		return gameObject;
 	}
 	public void RenderAndSave(string cardId)
 	{

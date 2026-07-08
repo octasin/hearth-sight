@@ -58,14 +58,14 @@ public partial class AlphaTool : MonoBehaviour
 		if (this.m_exportButtons != null && this.m_exportButtons.Count > 0)
 		{
 			int visibleCount = 0;
-			foreach (GameObject btnObj in this.m_exportButtons)
+			for (int i = 0; i < this.m_exportButtons.Count; i++)
 			{
-				if (btnObj != null && btnObj.activeSelf)
+				if (this.m_exportButtons[i] != null && this.m_exportButtons[i].activeSelf)
 				{
 					visibleCount++;
 				}
 			}
-			
+
 			if (visibleCount > 0)
 			{
 				float btnW = 160f;
@@ -73,10 +73,11 @@ public partial class AlphaTool : MonoBehaviour
 				int visibleIndex = 0;
 				for (int i = 0; i < this.m_exportButtons.Count; i++)
 				{
-					GameObject btnObj = this.m_exportButtons[i];
-					if (btnObj != null && btnObj.activeSelf)
+					if (this.m_exportButtons[i] != null && this.m_exportButtons[i].activeSelf)
 					{
-						RectTransform btnRt = btnObj.GetComponent<RectTransform>();
+						RectTransform btnRt = (this.m_exportButtonRects != null && i < this.m_exportButtonRects.Count)
+							? this.m_exportButtonRects[i]
+							: this.m_exportButtons[i].GetComponent<RectTransform>();
 						if (btnRt != null)
 						{
 							float btnX = -(8f + (visibleCount - 1 - visibleIndex) * (btnW + spacing));

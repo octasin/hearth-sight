@@ -101,6 +101,11 @@ public partial class AlphaTool : MonoBehaviour
 		DefLoader.Get().Initialize();
 
 		var allDefs = DefLoader.Get().GetAllEntityDefs();
+		if (allDefs == null)
+		{
+			this.Debug("GetAllEntityDefs returned null in DumpAllCardIds");
+			yield break;
+		}
 		var ids = new List<string>(allDefs.Keys);
 		ids.Sort();
 		string path = Path.Combine(Application.dataPath, "..", "all_card_ids.txt");
@@ -112,10 +117,11 @@ public partial class AlphaTool : MonoBehaviour
 	{
 		// 从命令行解析导出延迟（默认 2 秒）
 		float exportDelay = 2f;
-		int delayIdx = Array.IndexOf(Environment.GetCommandLineArgs(), "-export-delay");
-		if (delayIdx >= 0 && delayIdx + 1 < Environment.GetCommandLineArgs().Length)
+		string[] cmdArgs = Environment.GetCommandLineArgs();
+		int delayIdx = Array.IndexOf(cmdArgs, "-export-delay");
+		if (delayIdx >= 0 && delayIdx + 1 < cmdArgs.Length)
 		{
-			if (float.TryParse(Environment.GetCommandLineArgs()[delayIdx + 1], out float parsed))
+			if (float.TryParse(cmdArgs[delayIdx + 1], out float parsed))
 				exportDelay = parsed;
 		}
 		UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun() entry, delay=" + exportDelay + "s");

@@ -19,6 +19,13 @@ using Blizzard.T5.MaterialService.Extensions;
 
 public partial class AlphaTool : MonoBehaviour
 {
+	private const string IMAGE_TYPE_NORMAL = "1";
+	private const string IMAGE_TYPE_GOLDEN = "2";
+	private const string IMAGE_TYPE_DIAMOND = "3";
+	private const string IMAGE_TYPE_SIGNATURE = "4";
+	private const string IMAGE_TYPE_BG_NORMAL = "5";
+	private const string IMAGE_TYPE_HERO = "6";
+
 	private void BatchUpdate()
 	{
 		if (this.m_isBatchUpdateRunning)
@@ -31,6 +38,8 @@ public partial class AlphaTool : MonoBehaviour
 	private IEnumerator BatchUpdateCoroutine()
 	{
 		this.m_isBatchUpdateRunning = true;
+		try
+		{
 		this.m_pendingBatchDataRequests = 0;
 		this.m_batchDataSubmitSeq = 0;
 		this.Debug("批量更新：开始获取筛选列表...");
@@ -40,12 +49,12 @@ public partial class AlphaTool : MonoBehaviour
 			this.m_cardJsonNode = new JsonNode();
 		}
 		this.m_jsonCnt = 0;
+		this.EnsureCardLookups();
 		List<string> cardIds = this.GetFilteredCardIds();
 		int total = cardIds.Count;
 		if (total == 0)
 		{
 			this.Debug("批量更新：没有符合条件的卡牌");
-			this.m_isBatchUpdateRunning = false;
 			yield break;
 		}
 		this.Debug(string.Format("阶段1/2：更新卡牌数据开始，共 {0} 张卡牌，开始逐张构建 JSON...", total));
@@ -91,7 +100,6 @@ public partial class AlphaTool : MonoBehaviour
 			if (now - waitStartAt >= 600f || now - lastPendingChangedAt >= 120f)
 			{
 				this.Debug(string.Format("阶段1/2：等待数据提交超时（等待{0:F1}s，剩余请求{1}），中止本次批量更新以避免无限等待", now - waitStartAt, this.m_pendingBatchDataRequests));
-				this.m_isBatchUpdateRunning = false;
 				yield break;
 			}
 			if (Time.realtimeSinceStartup - waitLogAt >= 2f)
@@ -105,8 +113,12 @@ public partial class AlphaTool : MonoBehaviour
 		this.Debug("阶段2/2：开始更新卡牌图片...");
 		yield return this.StartCoroutine(this.BatchUpdateCardImagesWithThrottle(cardIds));
 		this.Debug("阶段2/2：卡牌图片更新全部完成");
-		this.m_isBatchUpdateRunning = false;
 		yield break;
+		}
+		finally
+		{
+			this.m_isBatchUpdateRunning = false;
+		}
 	}
 	private IEnumerator BatchUpdateCardImagesWithThrottle(List<string> cardIds)
 	{
@@ -121,23 +133,23 @@ public partial class AlphaTool : MonoBehaviour
 			bool flag = entityDef.GetCardType() == TAG_CARDTYPE.MINION && (entityDef.GetCardSet() == TAG_CARD_SET.BATTLEGROUNDS || entityDef.GetTechLevel() > 0);
 			bool flag2 = (entityDef.GetCardType() == TAG_CARDTYPE.SPELL || entityDef.GetCardType() == TAG_CARDTYPE.HERO_POWER || entityDef.GetCardType() == TAG_CARDTYPE.BATTLEGROUND_TRINKET || entityDef.GetCardType() == TAG_CARDTYPE.BATTLEGROUND_QUEST_REWARD) && entityDef.GetCardSet() == TAG_CARD_SET.BATTLEGROUNDS;
 			bool flag3 = entityDef.GetCardType() == TAG_CARDTYPE.BATTLEGROUND_SPELL;
-			jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, false, "1"));
-			jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.GOLDEN, false, "2"));
+			jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, false, IMAGE_TYPE_NORMAL));
+			jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.GOLDEN, false, IMAGE_TYPE_GOLDEN));
 			if (flag || flag2 || flag3)
 			{
-				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, true, "5"));
+				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, true, IMAGE_TYPE_BG_NORMAL));
 			}
 			if (entityDef.HasTag(GAME_TAG.HAS_DIAMOND_QUALITY))
 			{
-				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.DIAMOND, false, "3"));
+				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.DIAMOND, false, IMAGE_TYPE_DIAMOND));
 			}
 			if (entityDef.HasTag(GAME_TAG.HAS_SIGNATURE_QUALITY))
 			{
-				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.SIGNATURE, false, "4"));
+				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.SIGNATURE, false, IMAGE_TYPE_SIGNATURE));
 			}
 			if (entityDef.GetCardType() == TAG_CARDTYPE.HERO || flag || flag3)
 			{
-				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, false, "6"));
+				jobs.Add(new AlphaTool.BatchImageJob(cardId, TAG_PREMIUM.NORMAL, false, IMAGE_TYPE_HERO));
 			}
 		}
 		this.m_activeImageUploadJobs = 0;
@@ -177,7 +189,7 @@ public partial class AlphaTool : MonoBehaviour
 		try
 		{
 			snapshotCamera = SnapshotCamera.MakeSnapshotCamera(5, "Snapshot Camera");
-			actor = AlphaTool.CreateActor(job.CardId, job.Premium, job.Bgs, job.Type == "6");
+			actor = AlphaTool.CreateActor(job.CardId, job.Premium, job.Bgs, job.Type == IMAGE_TYPE_HERO);
 			if (actor == null)
 			{
 				this.Debug("图片任务失败：CreateActor 为空，CardID=" + job.CardId + ", type=" + job.Type);
@@ -191,13 +203,18 @@ public partial class AlphaTool : MonoBehaviour
 				this.ApplyCustomFrame(actorComponent);
 			}
 			yield return new WaitForSecondsRealtime(0.1f);
-			texture = snapshotCamera.TakeObjectSnapshot(actor, 512, 512);
+			texture = snapshotCamera.TakeObjectSnapshot(actor, this.m_exportWidth, this.m_exportHeight);
 			if (texture == null)
 			{
 				this.Debug("图片任务失败：TakeObjectSnapshot 为空，CardID=" + job.CardId + ", type=" + job.Type);
 				yield break;
 			}
 			byte[] png = texture.EncodeToPNG();
+			if (png == null)
+			{
+				this.Debug("图片任务失败：EncodeToPNG 返回 null，CardID=" + job.CardId + ", type=" + job.Type);
+				yield break;
+			}
 			yield return base.StartCoroutine(this.UploadImagesInner(job.CardId, png, job.Type));
 		}
 		finally
@@ -244,7 +261,7 @@ public partial class AlphaTool : MonoBehaviour
 
 	private void RenderCardImage(string cardId, TAG_PREMIUM premiumType, int width, int height, bool bgs)
 	{
-		this.RenderCardImage(cardId, premiumType, width, height, false, "1");
+		this.RenderCardImage(cardId, premiumType, width, height, false, IMAGE_TYPE_NORMAL);
 	}
 
 	private void RenderCardImage(string cardId, TAG_PREMIUM premiumType, int width, int height, bool bgs, string type)
@@ -252,13 +269,13 @@ public partial class AlphaTool : MonoBehaviour
 		base.StartCoroutine(this.RenderCardImageImpl(cardId, premiumType, width, height, bgs, type));
 	}
 
-	private IEnumerator RenderCardImageImpl(string cardId, TAG_PREMIUM premiumType = TAG_PREMIUM.NORMAL, int width = 512, int height = 707, bool bgs = false, string type = "1")
+	private IEnumerator RenderCardImageImpl(string cardId, TAG_PREMIUM premiumType = TAG_PREMIUM.NORMAL, int width = 512, int height = 707, bool bgs = false, string type = IMAGE_TYPE_NORMAL)
 	{
 		SnapshotCamera snapshotCamera = SnapshotCamera.MakeSnapshotCamera(5, "Snapshot Camera");
 		GameObject gameObject = null;
 		try
 		{
-			gameObject = AlphaTool.CreateActor(cardId, premiumType, bgs, type == "6");
+			gameObject = AlphaTool.CreateActor(cardId, premiumType, bgs, type == IMAGE_TYPE_HERO);
 		}
 		catch (Exception ex)
 		{
@@ -287,7 +304,14 @@ public partial class AlphaTool : MonoBehaviour
 			if (texture2D != null)
 			{
 				byte[] pngBytes = texture2D.EncodeToPNG();
-				this.UploadImages(cardId, pngBytes, type);
+				if (pngBytes != null)
+				{
+					this.UploadImages(cardId, pngBytes, type);
+				}
+				else
+				{
+					UnityEngine.Debug.Log("[inject] RenderCardImageImpl - EncodeToPNG returned null for cardID=" + cardId);
+				}
 			}
 			else
 			{
@@ -326,29 +350,23 @@ public partial class AlphaTool : MonoBehaviour
 		});
 		this.Debug(string.Format("开始上传图片 CardID={0}, Type={1}, URL={2}", cardId, type, url));
 		UnityWebRequest unityRequest = this.CreatePostForm(url, imageBytes, cardId);
-		unityRequest.timeout = 30;
-		unityRequest.SendWebRequest();
-		float uploadStartTime = Time.realtimeSinceStartup;
-		while (!unityRequest.isDone && Time.realtimeSinceStartup - uploadStartTime < 60f)
-		{
-			yield return null;
-		}
-		if (!unityRequest.isDone)
-		{
-			this.Debug(string.Format("图片上传超时 CardID={0}, Type={1}", cardId, type));
-			unityRequest.Dispose();
-			yield break;
-		}
+		unityRequest.timeout = 60;
+		yield return unityRequest.SendWebRequest();
 		if (unityRequest.result != UnityWebRequest.Result.Success)
 		{
 			this.Debug(string.Format("图片上传失败 CardID={0}, Type={1}, Error={2}", cardId, type, unityRequest.error));
 			unityRequest.Dispose();
 			yield break;
 		}
-		string responseText = unityRequest.downloadHandler.text;
+		if (unityRequest.downloadHandler == null)
+		{
+			this.Debug(string.Format("图片上传失败 CardID={0}, Type={1}, downloadHandler is null", cardId, type));
+			unityRequest.Dispose();
+			yield break;
+		}
+		string responseText = unityRequest.downloadHandler.text ?? "";
 		this.Debug(string.Format("图片上传成功 CardID={0}, Type={1}, Response={2}", cardId, type, responseText));
 		unityRequest.Dispose();
-		unityRequest = null;
 		yield break;
 	}
 	private void SubmitCardData()
@@ -398,6 +416,36 @@ public partial class AlphaTool : MonoBehaviour
 			this.SubmitCardData();
 		}
 	}
+	private Dictionary<int, List<int>> m_relatedCardLookup;
+	private Dictionary<int, List<int>> m_counterpartLookup;
+
+	private void EnsureCardLookups()
+	{
+		if (this.m_relatedCardLookup != null) { return; }
+		this.m_relatedCardLookup = new Dictionary<int, List<int>>();
+		foreach (RelatedCardsDbfRecord rec in GameDbf.RelatedCards.GetRecords())
+		{
+			if (rec == null) continue;
+			if (!this.m_relatedCardLookup.TryGetValue(rec.CardId, out var lst))
+			{
+				lst = new List<int>();
+				this.m_relatedCardLookup[rec.CardId] = lst;
+			}
+			lst.Add(rec.RelatedCardDatabaseId);
+		}
+		this.m_counterpartLookup = new Dictionary<int, List<int>>();
+		foreach (CounterpartCardsDbfRecord rec in GameDbf.CounterpartCards.GetRecords())
+		{
+			if (rec == null) continue;
+			if (!this.m_counterpartLookup.TryGetValue(rec.PrimaryCardId, out var lst))
+			{
+				lst = new List<int>();
+				this.m_counterpartLookup[rec.PrimaryCardId] = lst;
+			}
+			lst.Add(rec.DeckEquivalentCardId);
+		}
+	}
+
 	private JsonNode BuildCardJson(EntityDef card)
 	{
 		if (card == null)
@@ -421,22 +469,16 @@ public partial class AlphaTool : MonoBehaviour
 			}
 			jsonNode["tags"] = tagsNode;
 		}
-		
-		// 添加相关卡牌信息
+
+		// 添加相关卡牌信息（用预建索引 O(1) 查找）
 		List<int> list = new List<int>();
-		foreach (RelatedCardsDbfRecord relatedCardsDbfRecord in GameDbf.RelatedCards.GetRecords())
+		if (this.m_relatedCardLookup.TryGetValue(cardDbId, out var relatedIds))
 		{
-			if (relatedCardsDbfRecord.CardId == cardDbId)
-			{
-				list.Add(relatedCardsDbfRecord.RelatedCardDatabaseId);
-			}
+			list.AddRange(relatedIds);
 		}
-		foreach (CounterpartCardsDbfRecord counterpartCardsDbfRecord in GameDbf.CounterpartCards.GetRecords())
+		if (this.m_counterpartLookup.TryGetValue(cardDbId, out var counterpartIds))
 		{
-			if (counterpartCardsDbfRecord.PrimaryCardId == cardDbId)
-			{
-				list.Add(counterpartCardsDbfRecord.DeckEquivalentCardId);
-			}
+			list.AddRange(counterpartIds);
 		}
 		if (list.Count > 0)
 		{
@@ -546,7 +588,9 @@ public partial class AlphaTool : MonoBehaviour
 		bool filterBySpellSchool = this.m_debugBrowserCurrentSpellSchool > 0;
 		bool filterByTag = this.m_debugBrowserTagFilterId >= 0;
 		List<string> result = new List<string>();
-		foreach (KeyValuePair<string, EntityDef> kv in DefLoader.Get().GetAllEntityDefs())
+		var allDefs = DefLoader.Get().GetAllEntityDefs();
+		if (allDefs == null) { return result; }
+		foreach (KeyValuePair<string, EntityDef> kv in allDefs)
 		{
 			if (kv.Key == "PlaceholderCard" || kv.Value == null || kv.Value.GetCardType() == TAG_CARDTYPE.ENCHANTMENT)
 				continue;

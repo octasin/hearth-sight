@@ -21,6 +21,14 @@ public partial class AlphaTool : MonoBehaviour
 {
 	private IEnumerator LoadCustomFrames()
 	{
+		if (this.m_customCardFrames != null)
+		{
+			foreach (Texture2D tex in this.m_customCardFrames.Values)
+			{
+				if (tex != null) { UnityEngine.Object.Destroy(tex); }
+			}
+			this.m_customCardFrames.Clear();
+		}
 		this.m_customCardFrames = new Dictionary<int, Texture2D>();
 		string framesPath = Path.Combine(Application.dataPath, "..", "Custom", "Frames");
 		if (!Directory.Exists(framesPath))
@@ -40,20 +48,22 @@ public partial class AlphaTool : MonoBehaviour
 			if (int.TryParse(fileName, out classId))
 			{
 				this.Debug("Loading custom frame: " + file);
-				UnityWebRequest wr = new UnityWebRequest("file://" + file);
-				DownloadHandlerTexture texDl = new DownloadHandlerTexture(true);
-				wr.downloadHandler = texDl;
-				yield return wr.SendWebRequest();
-				if (wr.result == UnityWebRequest.Result.Success)
+				string uri = "file:///" + file.Replace('\\', '/');
+				using (UnityWebRequest wr = new UnityWebRequest(uri))
 				{
-					this.m_customCardFrames[classId] = texDl.texture;
-					this.Debug("Loaded custom frame for class: " + classId);
+					DownloadHandlerTexture texDl = new DownloadHandlerTexture(true);
+					wr.downloadHandler = texDl;
+					yield return wr.SendWebRequest();
+					if (wr.result == UnityWebRequest.Result.Success)
+					{
+						this.m_customCardFrames[classId] = texDl.texture;
+						this.Debug("Loaded custom frame for class: " + classId);
+					}
+					else
+					{
+						this.Debug("Failed to load custom frame: " + file + ", Error: " + wr.result.ToString());
+					}
 				}
-				else
-				{
-					this.Debug("Failed to load custom frame: " + file + ", Error: " + wr.result.ToString());
-				}
-				wr.Dispose();
 			}
 		}
 		yield break;
@@ -67,27 +77,37 @@ public partial class AlphaTool : MonoBehaviour
 		}
 		TAG_CLASS cardClass = actor.GetEntityDef().GetClass();
 		int classId = (int)cardClass;
-		if (!this.m_customCardFrames.ContainsKey(classId))
+		if (!this.m_customCardFrames.TryGetValue(classId, out Texture2D customFrame))
 		{
 			return;
 		}
-		Texture2D customFrame = this.m_customCardFrames[classId];
 		TAG_CARDTYPE cardType = actor.GetEntityDef().GetCardType();
 		if (actor.m_cardMesh != null)
 		{
 			if (actor.m_cardFrontMatIdx > -1)
 			{
-				actor.m_cardMesh.GetComponent<Renderer>().GetMaterial(actor.m_cardFrontMatIdx).mainTexture = customFrame;
+				Renderer renderer = actor.m_cardMesh.GetComponent<Renderer>();
+				if (renderer != null)
+				{
+					renderer.GetMaterial(actor.m_cardFrontMatIdx).mainTexture = customFrame;
+				}
 			}
 			if ((cardType == TAG_CARDTYPE.SPELL || cardType == TAG_CARDTYPE.BATTLEGROUND_SPELL || (cardType == TAG_CARDTYPE.WEAPON && cardClass == TAG_CLASS.DEATHKNIGHT)) && actor.m_portraitMesh && actor.m_portraitFrameMatIdx > -1)
 			{
-				actor.m_portraitMesh.GetComponent<Renderer>().GetMaterial(actor.m_portraitFrameMatIdx).mainTexture = customFrame;
+				Renderer renderer = actor.m_portraitMesh.GetComponent<Renderer>();
+				if (renderer != null)
+				{
+					renderer.GetMaterial(actor.m_portraitFrameMatIdx).mainTexture = customFrame;
+				}
 			}
 		}
 		if (cardType == TAG_CARDTYPE.LOCATION && actor.m_rarityNoGemMesh != null)
 		{
-			actor.m_rarityNoGemMesh.GetComponent<Renderer>().GetMaterial().mainTexture = customFrame;
+			Renderer renderer = actor.m_rarityNoGemMesh.GetComponent<Renderer>();
+			if (renderer != null)
+			{
+				renderer.GetMaterial().mainTexture = customFrame;
+			}
 		}
-		this.Debug("Applied custom frame for class: " + classId);
 	}
 }
