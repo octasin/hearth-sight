@@ -12,42 +12,6 @@ injector.exe (Cecil, ~1200 行)
 ```
 
 不再从 reference.dll 克隆 IL。不克隆任何类型。AlphaToolRuntime.dll 单独编译（编译目标：游戏 mscorlib）。
-
-## 旧方案：IL 克隆（已废弃，历史参考）
-
-以下为 2026-07-07 之前的 IL 克隆方案记录，保留作为踩坑参考。
-
-### 旧管线
-
-```
-参考 DLL (修改后) ──→ Mono.Cecil ──→ 目标 DLL (新版原版)
-                        │
-                        ├─ CloneTypeDef: 深克隆类型（接口、泛参、字段、属性、事件、方法、嵌套类型）
-                        ├─ CloneMethodDef: 克隆方法签名 + 泛参 + P/Invoke + Overrides + Body
-                        ├─ CloneMethodBody: 两趟 IL 扫描（创建 + 分支修正）
-                        ├─ CloneInstruction: 11 种操作数分派，ImportTypeSafe/ImportMethodSafe
-                        └─ ImportReference: 将参考 DLL 的类型引用重映射到目标 DLL
-```
-
-### 跨版本的关键：ImportReference 重映射
-
-注入的代码引用的不是"某个特定 DLL"，而是炉石自身的类型——`EntityDef`、`SceneMgr`、`Dbf<T>`等。
-
-```csharp
-// Cecil 按名称匹配，不依赖旧版 DLL 的模块标识
-var fieldType = targetModule.ImportReference(sourceField.FieldType);
-// 参考 DLL 里的 EntityDef → 目标 DLL 里的 EntityDef（同名即匹配）
-```
-
-### 四个踩过的坑（IL 克隆时代）
-
-#### 1. 泛型参数必须先于返回类型注册
-#### 2. 分支指令占位符不能丢掉操作码
-#### 3. PInvokeInfo 必须克隆
-#### 4. Overrides（接口方法映射）必须克隆
-
-（详细代码示例见旧版本文档）
-
 ## 运行时诊断
 
 游戏日志位置：
