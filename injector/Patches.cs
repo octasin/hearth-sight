@@ -14,38 +14,45 @@ namespace Injector;
 /// </summary>
 internal static class Patches
 {
+    /// <summary>Find HearthstoneApplication type, trying both full and short names.</summary>
+    private static TypeDefinition FindHearthstoneApplication(AssemblyDefinition target)
+    {
+        string[] candidates = { GameConstants.HearthstoneApplicationFull, GameConstants.HearthstoneApplication };
+        foreach (var tn in candidates)
+        {
+            var t = target.MainModule.Types.FirstOrDefault(
+                tt => tt.FullName == tn || tt.Name == tn);
+            if (t != null) return t;
+        }
+        throw new Exception("HearthstoneApplication type not found — version may have renamed it");
+    }
+
     /// <summary>
     /// Insert AlphaToolLoader.Init() call at the beginning of
     /// HearthstoneApplication.Awake() (or Start() as fallback).
     /// </summary>
     internal static void InjectCallSite(AssemblyDefinition target)
     {
-        string[] typeNames = { "Hearthstone.HearthstoneApplication", "HearthstoneApplication" };
+        var appType = FindHearthstoneApplication(target);
 
-        TypeDefinition? appType = null;
-        foreach (var tn in typeNames)
-        {
-            appType = target.MainModule.Types.FirstOrDefault(
-                t => t.FullName == tn || t.Name == tn);
-            if (appType != null) break;
-        }
-
-        if (appType == null)
-        {
-            Console.Error.WriteLine("  [warn] HearthstoneApplication not found");
-            return;
-        }
-
-        var loaderType = target.MainModule.Types.First(t => t.Name == "AlphaToolLoader");
-        var initMethod = loaderType.Methods.First(m => m.Name == "Init");
+        var loaderType = target.MainModule.Types.First(t => t.Name == GameConstants.AlphaToolLoader);
+        var initMethod = loaderType.Methods.First(m => m.Name == GameConstants.Init);
 
         // ── Awake: insert Init() at beginning ──────────────────────────────
         var awake = appType.Methods.FirstOrDefault(
-            m => m.Name == "Awake" && !m.IsStatic && m.HasBody);
+            m => m.Name == GameConstants.Awake && !m.IsStatic && m.HasBody);
         if (awake != null)
         {
-            var il = awake.Body.GetILProcessor();
+            // Idempotency: skip if Init() call already present
             var first = awake.Body.Instructions[0];
+            if (first.OpCode == OpCodes.Call && first.Operand is MethodReference mr
+                && mr.Name == GameConstants.Init && mr.DeclaringType.Name == GameConstants.AlphaToolLoader)
+            {
+                Console.WriteLine($"  [call-site] Already injected");
+                return;
+            }
+
+            var il = awake.Body.GetILProcessor();
             il.InsertBefore(first, il.Create(OpCodes.Call, initMethod));
             Console.WriteLine($"  [call-site] Awake() + AlphaToolLoader.Init()");
         }
@@ -53,7 +60,7 @@ internal static class Patches
         {
             // Fallback to Start if no Awake
             var start = appType.Methods.FirstOrDefault(
-                m => m.Name == "Start" && !m.IsStatic && m.HasBody);
+                m => m.Name == GameConstants.Start && !m.IsStatic && m.HasBody);
             if (start != null)
             {
                 var il = start.Body.GetILProcessor();
@@ -75,38 +82,22 @@ internal static class Patches
     /// </summary>
     internal static void InjectOfflineCheck(AssemblyDefinition target)
     {
-        string[] typeNames = { "Hearthstone.HearthstoneApplication", "HearthstoneApplication" };
-
-        TypeDefinition? appType = null;
-        foreach (var tn in typeNames)
-        {
-            appType = target.MainModule.Types.FirstOrDefault(
-                t => t.FullName == tn || t.Name == tn);
-            if (appType != null) break;
-        }
-
-        if (appType == null)
-        {
-            Console.Error.WriteLine("  [warn] HearthstoneApplication not found — offline check skipped");
-            return;
-        }
+        var appType = FindHearthstoneApplication(target);
 
         var qsj = appType.Methods.FirstOrDefault(
-            m => m.Name == "QueueStartupJobs" && m.HasBody);
+            m => m.Name == GameConstants.QueueStartupJobs && m.HasBody);
         if (qsj == null)
         {
             Console.Error.WriteLine("  [warn] QueueStartupJobs not found — offline check skipped");
             return;
         }
 
-        // Find the ldstr "HearthstoneApplication.StartInitialBattleNetConnection"
-        // which is the first argument to the login QueueJob call
-        const string battleNetJobName = "HearthstoneApplication.StartInitialBattleNetConnection";
+        // Find the ldstr marking the BattleNet login job
         Instruction? battleNetLdstr = null;
         foreach (var inst in qsj.Body.Instructions)
         {
             if (inst.OpCode == OpCodes.Ldstr && inst.Operand is string s
-                && s == battleNetJobName)
+                && s == GameConstants.BattleNetJobName)
             {
                 battleNetLdstr = inst;
                 break;
@@ -115,12 +106,26 @@ internal static class Patches
 
         if (battleNetLdstr == null)
         {
-            Console.Error.WriteLine($"  [warn] '{battleNetJobName}' ldstr not found in QueueStartupJobs");
+            Console.Error.WriteLine($"  [warn] '{GameConstants.BattleNetJobName}' ldstr not found in QueueStartupJobs");
             return;
         }
 
-        var loaderType = target.MainModule.Types.First(t => t.Name == "AlphaToolLoader");
-        var offlineFlag = loaderType.Fields.First(f => f.Name == "s_offlineRequested");
+        // Idempotency: check if guard already exists
+        // Match both long (Brfalse) and short (Brfalse_S) forms that Cecil may optimize to
+        var prev = battleNetLdstr.Previous;
+        if (prev != null && prev.OpCode == OpCodes.Ret
+            && prev.Previous != null
+            && (prev.Previous.OpCode == OpCodes.Brfalse || prev.Previous.OpCode == OpCodes.Brfalse_S)
+            && prev.Previous.Previous != null && prev.Previous.Previous.OpCode == OpCodes.Ldsfld
+            && prev.Previous.Previous.Operand is FieldReference fr
+            && fr.Name == GameConstants.OfflineFlag)
+        {
+            Console.WriteLine($"  [offline] Already injected");
+            return;
+        }
+
+        var loaderType = target.MainModule.Types.First(t => t.Name == GameConstants.AlphaToolLoader);
+        var offlineFlag = loaderType.Fields.First(f => f.Name == GameConstants.OfflineFlag);
 
         var il = qsj.Body.GetILProcessor();
 
@@ -142,12 +147,9 @@ internal static class Patches
     /// </summary>
     internal static void PatchAntiCheatUrl(AssemblyDefinition target)
     {
-        const string oldHost = "acsdk-hs.gameyw.netease.com";
-        const string newHost = "acsdk.fbigame.com";
-
         var acType = target.MainModule.Types
-            .FirstOrDefault(t => t.Name == "AntiCheatManager"
-                || t.FullName.Contains("AntiCheatManager"));
+            .FirstOrDefault(t => t.Name == GameConstants.AntiCheatManager
+                || t.FullName.Contains(GameConstants.AntiCheatManager));
         if (acType == null)
             throw new Exception("AntiCheatManager type not found — version may have renamed it");
 
@@ -159,12 +161,12 @@ internal static class Patches
             {
                 if (inst.OpCode == OpCodes.Ldstr && inst.Operand is string s)
                 {
-                    if (s.Contains(oldHost))
+                    if (s.Contains(GameConstants.OldAntiCheatHost))
                     {
-                        inst.Operand = s.Replace(oldHost, newHost);
+                        inst.Operand = s.Replace(GameConstants.OldAntiCheatHost, GameConstants.NewAntiCheatHost);
                         patched++;
                     }
-                    else if (s.Contains(newHost))
+                    else if (s.Contains(GameConstants.NewAntiCheatHost))
                         patched = -1;
                 }
             }
@@ -175,6 +177,6 @@ internal static class Patches
         else if (patched == -1)
             Console.WriteLine($"  [skip] AntiCheat URL already patched");
         else
-            throw new Exception($"AntiCheat URL '{oldHost}' not found — version may have changed it");
+            throw new Exception($"AntiCheat URL '{GameConstants.OldAntiCheatHost}' not found — version may have changed it");
     }
 }

@@ -8,16 +8,22 @@ using Mono.Cecil;
 namespace Injector;
 
 /// <summary>
-/// Mono.Cecil type/method resolution and netstandard remapping utilities.
+/// Mono.Cecil type/method resolution utilities.
+/// Netstandard remapping helpers moved to RuntimeFixer.
 /// </summary>
 internal static class CecilHelper
 {
-    /// <summary>Find a type through the target module's assembly references.</summary>
+    /// <summary>Find a type in the module or any referenced assembly.</summary>
     internal static TypeDefinition? ResolveType(ModuleDefinition module, string typeFullName)
     {
         foreach (var t in module.Types)
             if (t.FullName == typeFullName) return t;
+        return ResolveTypeInReferences(module, typeFullName);
+    }
 
+    /// <summary>Search only referenced assemblies (skips module types).</summary>
+    internal static TypeDefinition? ResolveTypeInReferences(ModuleDefinition module, string typeFullName)
+    {
         foreach (var asmRef in module.AssemblyReferences)
         {
             try
@@ -26,7 +32,10 @@ internal static class CecilHelper
                 foreach (var t in asm.MainModule.Types)
                     if (t.FullName == typeFullName) return t;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Program.Warn($"Failed to resolve assembly '{asmRef.Name}': {ex.Message}");
+            }
         }
         return null;
     }
@@ -37,33 +46,8 @@ internal static class CecilHelper
     internal static MethodReference ResolveMethod(ModuleDefinition module, string typeFullName,
         string methodName, string[] paramTypeFullNames)
     {
-        // Search all reachable assemblies for the type
-        TypeDefinition? foundType = null;
-
-        // Check the module itself
-        foreach (var t in module.Types)
-            if (t.FullName == typeFullName) { foundType = t; break; }
-
-        // Check referenced assemblies
-        if (foundType == null)
-        {
-            foreach (var asmRef in module.AssemblyReferences)
-            {
-                try
-                {
-                    var asm = module.AssemblyResolver.Resolve(asmRef);
-                    foreach (var t in asm.MainModule.Types)
-                    {
-                        if (t.FullName == typeFullName) { foundType = t; break; }
-                    }
-                    if (foundType != null) break;
-                }
-                catch { }
-            }
-        }
-
-        if (foundType == null)
-            throw new Exception($"Type not found: {typeFullName}");
+        var foundType = ResolveType(module, typeFullName)
+            ?? throw new Exception($"Type not found: {typeFullName}");
 
         // Import the type first to get proper assembly scope
         var importedType = module.ImportReference(foundType);
@@ -78,7 +62,6 @@ internal static class CecilHelper
             {
                 var pFullName = m.Parameters[i].ParameterType.FullName;
                 var expected = paramTypeFullNames[i];
-                // Array types: compare element type
                 if (pFullName.EndsWith("[]") && expected.EndsWith("[]"))
                 {
                     if (pFullName.TrimEnd('[', ']') != expected.TrimEnd('[', ']'))
@@ -91,7 +74,6 @@ internal static class CecilHelper
         }
 
         // Fallback: match by name + param count
-        // For overloaded methods, try to pick the right one by parameter type
         var candidates = foundType.Methods
             .Where(m => m.Name == methodName && m.Parameters.Count == paramTypeFullNames.Length)
             .ToList();
@@ -115,7 +97,7 @@ internal static class CecilHelper
                 if (allMatch)
                     return _buildMethodRef(module, m, importedType);
             }
-            Program.Log($"  [fallback-ambiguous] {typeFullName}.{methodName} — picked first of {candidates.Count}");
+            Program.Warn($"Ambiguous method resolution: {typeFullName}.{methodName} — {candidates.Count} overloads with {paramTypeFullNames.Length} params, picked first; verify at runtime");
             return _buildMethodRef(module, candidates[0], importedType);
         }
 
@@ -147,7 +129,6 @@ internal static class CecilHelper
         if (asmType == null) throw new Exception("System.Reflection.Assembly not found");
         var importedType = module.ImportReference(asmType);
 
-        // Find Load(Byte[], Byte[]) — the raw bytes overload
         foreach (var m in asmType.Methods)
         {
             if (m.Name != "Load") continue;
@@ -177,82 +158,16 @@ internal static class CecilHelper
         foreach (var p in m.Parameters)
             mr.Parameters.Add(new ParameterDefinition(
                 module.ImportReference(p.ParameterType)));
-        // Re-import to let Cecil finalize token allocation
         return module.ImportReference(mr);
     }
 
     private static bool _paramTypesMatch(string actual, string expected)
     {
         if (actual == expected) return true;
-        // Handle array types: "System.Byte[]" vs "System.Byte[]"
         var aIsArray = actual.EndsWith("[]");
         var eIsArray = expected.EndsWith("[]");
         if (aIsArray && eIsArray)
             return actual.TrimEnd('[', ']') == expected.TrimEnd('[', ']');
         return false;
-    }
-
-    // ── Netstandard type remapping ──────────────────────────────────────────────
-
-    internal static bool _isNetstandardScope(TypeReference tr)
-    {
-        if (tr == null) return false;
-        return tr.Scope != null
-            && tr.Scope is AssemblyNameReference anr
-            && anr.Name == "netstandard";
-    }
-
-    internal static TypeReference _remapType(TypeReference tr, ModuleDefinition module)
-    {
-        // Handle generic instances: List<T>, Dictionary<K,V> etc.
-        // Need to remap the open generic type AND re-apply generic arguments
-        if (tr is GenericInstanceType git)
-        {
-            var openType = _findAndImportType(git.ElementType.FullName, module);
-            if (openType == null) return tr; // fallback: can't fix
-
-            var fixedGit = new GenericInstanceType(openType);
-            foreach (var arg in git.GenericArguments)
-                fixedGit.GenericArguments.Add(_remapType(arg, module));
-            return fixedGit;
-        }
-
-        // Handle by-reference types (ref parameters): GameObject& → GameObject
-        if (tr.IsByReference)
-        {
-            var elemType = _remapType(tr.GetElementType(), module);
-            return new ByReferenceType(elemType);
-        }
-
-        // Handle array types
-        if (tr.IsArray)
-        {
-            var elemType = _findAndImportType(tr.GetElementType().FullName, module);
-            if (elemType == null) return tr;
-            return new ArrayType(elemType, ((ArrayType)tr).Rank);
-        }
-
-        // Simple type: find by full name
-        var result = _findAndImportType(tr.FullName, module);
-        return result ?? module.ImportReference(tr);
-    }
-
-    private static TypeReference? _findAndImportType(string fullName, ModuleDefinition module)
-    {
-        foreach (var asmRef in module.AssemblyReferences)
-        {
-            try
-            {
-                var asm = module.AssemblyResolver.Resolve(asmRef);
-                foreach (var t in asm.MainModule.Types)
-                    if (t.FullName == fullName)
-                        return module.ImportReference(t);
-            }
-            catch { }
-        }
-        foreach (var t in module.Types)
-            if (t.FullName == fullName)
-                return t;
-        return null;
     }
 }

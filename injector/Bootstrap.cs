@@ -19,27 +19,34 @@ internal static class Bootstrap
     {
         var module = target.MainModule;
 
+        // Idempotency: skip if already injected
+        if (module.Types.Any(t => t.Name == GameConstants.AlphaToolLoader))
+        {
+            Console.WriteLine($"  [skip] AlphaToolLoader already exists");
+            return;
+        }
+
         // Build the type: public static class AlphaToolLoader { ... }
-        var loaderType = new TypeDefinition("", "AlphaToolLoader",
+        var loaderType = new TypeDefinition("", GameConstants.AlphaToolLoader,
             Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Abstract |
             Mono.Cecil.TypeAttributes.Sealed | Mono.Cecil.TypeAttributes.BeforeFieldInit,
             module.TypeSystem.Object);
         module.Types.Add(loaderType);
 
         // Field: private static bool s_loaded
-        var loadedField = new FieldDefinition("s_loaded",
+        var loadedField = new FieldDefinition(GameConstants.LoadedFlag,
             Mono.Cecil.FieldAttributes.Private | Mono.Cecil.FieldAttributes.Static,
             module.TypeSystem.Boolean);
         loaderType.Fields.Add(loadedField);
 
         // Field: internal static bool s_offlineRequested (checked by QueueStartupJobs)
-        var offlineFlag = new FieldDefinition("s_offlineRequested",
+        var offlineFlag = new FieldDefinition(GameConstants.OfflineFlag,
             Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static,
             module.TypeSystem.Boolean);
         loaderType.Fields.Add(offlineFlag);
 
         // Method: public static void Init()
-        var initMethod = new MethodDefinition("Init",
+        var initMethod = new MethodDefinition(GameConstants.Init,
             Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static |
             Mono.Cecil.MethodAttributes.HideBySig,
             module.TypeSystem.Void);
@@ -60,25 +67,26 @@ internal static class Bootstrap
             new[] { "System.String" });
         var addComponentMethod = CecilHelper.ResolveMethod(module, "UnityEngine.GameObject",
             "AddComponent", new[] { "System.Type" });
-        var appDataType = module.ImportReference(
-            CecilHelper.ResolveType(module, "UnityEngine.Application"));
+        var appType = CecilHelper.ResolveType(module, "UnityEngine.Application")
+            ?? throw new Exception("UnityEngine.Application type not found");
         var dataPathProp = module.ImportReference(
-            CecilHelper.ResolveType(module, "UnityEngine.Application")!
-                .Properties.First(p => p.Name == "dataPath").GetMethod);
+            appType.Properties.First(p => p.Name == "dataPath").GetMethod);
         var pathCombine = CecilHelper.ResolveMethod(module, "System.IO.Path", "Combine",
             new[] { "System.String", "System.String" });
         var stringConcat = CecilHelper.ResolveMethod(module, "System.String", "Concat",
             new[] { "System.String", "System.String" });
 
         // --- Local variables ---
-        var exVar = new VariableDefinition(module.ImportReference(
-            CecilHelper.ResolveType(module, "System.Exception")));
+        var exType = CecilHelper.ResolveType(module, "System.Exception")
+            ?? throw new Exception("System.Exception type not found");
+        var exVar = new VariableDefinition(module.ImportReference(exType));
         initMethod.Body.Variables.Add(exVar);
         var pathVar = new VariableDefinition(module.TypeSystem.String);
         initMethod.Body.Variables.Add(pathVar);
-        var byteType = CecilHelper.ResolveType(module, "System.Byte");
+        var byteType = CecilHelper.ResolveType(module, "System.Byte")
+            ?? throw new Exception("System.Byte type not found");
         var bytesVar = new VariableDefinition(
-            new ArrayType(module.ImportReference(byteType!)));
+            new ArrayType(module.ImportReference(byteType)));
         initMethod.Body.Variables.Add(bytesVar);
         var asmVar = new VariableDefinition(module.ImportReference(
             CecilHelper.ResolveType(module, "System.Reflection.Assembly")));
@@ -101,7 +109,7 @@ internal static class Bootstrap
             System.Array.Empty<string>());
         var arrayIndexOf = CecilHelper._resolveArrayIndexOfObject(module);
         il.Emit(OpCodes.Call, getCmdArgs);   // string[] on stack
-        il.Emit(OpCodes.Ldstr, "-offline");  // string on stack
+        il.Emit(OpCodes.Ldstr, GameConstants.OfflineSwitch);
         il.Emit(OpCodes.Call, arrayIndexOf); // int on stack
         il.Emit(OpCodes.Ldc_I4_0);
         il.Emit(OpCodes.Blt, retInst);       // if index < 0, return (not offline)
@@ -116,18 +124,8 @@ internal static class Bootstrap
         var tryStart = il.Create(OpCodes.Nop);
         il.Append(tryStart);
 
-        // string dir = Path.GetDirectoryName(Application.dataPath);
-        il.Emit(OpCodes.Call, dataPathProp);
-        // Actually, Application.dataPath already gives the full path to Hearthstone_Data
-        // Path.Combine that with "../AlphaToolRuntime.dll" won't work well.
-        // Just use: Application.dataPath + "/../AlphaToolRuntime.dll"
-        // Actually, let's use a simpler approach:
-        // path = Application.dataPath (which is "D:/game/Hearthstone/Hearthstone_Data")
-        // then path + "/.." → gets us to game root, then + "/AlphaToolRuntime.dll"
-        // Better: just hardcode relative to dataPath
-        // string dllPath = Application.dataPath + "/AlphaToolRuntime.dll"
-        // Wait, dataPath = <game>/Hearthstone_Data, so we need <game>/AlphaToolRuntime.dll
-        // Use: Path.Combine(Path.GetDirectoryName(Application.dataPath), "AlphaToolRuntime.dll")
+        // Path: <gameRoot>/AlphaToolRuntime.dll
+        // dataPath = <gameRoot>/Hearthstone_Data, so Path.GetDirectoryName(dataPath) = gameRoot
 
         // var dir = Path.GetDirectoryName(Application.dataPath)
         il.Emit(OpCodes.Call, dataPathProp);
@@ -136,7 +134,7 @@ internal static class Bootstrap
         il.Emit(OpCodes.Call, dirNameMethod);
 
         // Path.Combine(dir, "AlphaToolRuntime.dll")
-        il.Emit(OpCodes.Ldstr, "AlphaToolRuntime.dll");
+        il.Emit(OpCodes.Ldstr, GameConstants.RuntimeDllName);
         il.Emit(OpCodes.Call, pathCombine);
         il.Emit(OpCodes.Stloc, pathVar);
 
@@ -153,12 +151,12 @@ internal static class Bootstrap
 
         // Type type = asm.GetType("AlphaTool");
         il.Emit(OpCodes.Ldloc, asmVar);
-        il.Emit(OpCodes.Ldstr, "AlphaTool");
+        il.Emit(OpCodes.Ldstr, GameConstants.AlphaToolTypeName);
         il.Emit(OpCodes.Call, asmGetType);
         il.Emit(OpCodes.Stloc, typeVar);
 
         // GameObject go = new GameObject("AlphaToolObj");
-        il.Emit(OpCodes.Ldstr, "AlphaToolObj");
+        il.Emit(OpCodes.Ldstr, GameConstants.AlphaToolObjName);
         il.Emit(OpCodes.Newobj, goCtor);
         il.Emit(OpCodes.Stloc, goVar);
 
@@ -168,7 +166,7 @@ internal static class Bootstrap
         il.Emit(OpCodes.Call, addComponentMethod);
         il.Emit(OpCodes.Pop);
 
-        // Unity will now call AlphaTool.Awake() → Start() → reads change_card.json
+        // GameObject.AddComponent will call AlphaTool.Awake() → Start()
 
         il.Emit(OpCodes.Leave, retInst);
 
