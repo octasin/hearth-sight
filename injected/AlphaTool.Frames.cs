@@ -36,8 +36,18 @@ public partial class AlphaTool : MonoBehaviour
 			this.Debug("Custom\\Frames directory not found: " + framesPath);
 			yield break;
 		}
-		string[] imageFiles = Directory.GetFiles(framesPath, "*.jpg");
-		string[] pngFiles = Directory.GetFiles(framesPath, "*.png");
+		string[] imageFiles;
+		string[] pngFiles;
+		try
+		{
+			imageFiles = Directory.GetFiles(framesPath, "*.jpg");
+			pngFiles = Directory.GetFiles(framesPath, "*.png");
+		}
+		catch (Exception ex)
+		{
+			UnityEngine.Debug.LogError($"[inject] LoadCustomFrames - Directory.GetFiles failed: {ex}");
+			yield break;
+		}
 		List<string> allFiles = new List<string>();
 		allFiles.AddRange(imageFiles);
 		allFiles.AddRange(pngFiles);
@@ -89,7 +99,8 @@ public partial class AlphaTool : MonoBehaviour
 				Renderer renderer = actor.m_cardMesh.GetComponent<Renderer>();
 				if (renderer != null)
 				{
-					renderer.GetMaterial(actor.m_cardFrontMatIdx).mainTexture = customFrame;
+					if (actor.m_cardFrontMatIdx < renderer.sharedMaterials.Length)
+					renderer.sharedMaterials[actor.m_cardFrontMatIdx].mainTexture = customFrame;
 				}
 			}
 			if ((cardType == TAG_CARDTYPE.SPELL || cardType == TAG_CARDTYPE.BATTLEGROUND_SPELL || (cardType == TAG_CARDTYPE.WEAPON && cardClass == TAG_CLASS.DEATHKNIGHT)) && actor.m_portraitMesh && actor.m_portraitFrameMatIdx > -1)
@@ -97,7 +108,8 @@ public partial class AlphaTool : MonoBehaviour
 				Renderer renderer = actor.m_portraitMesh.GetComponent<Renderer>();
 				if (renderer != null)
 				{
-					renderer.GetMaterial(actor.m_portraitFrameMatIdx).mainTexture = customFrame;
+					if (actor.m_portraitFrameMatIdx < renderer.sharedMaterials.Length)
+					renderer.sharedMaterials[actor.m_portraitFrameMatIdx].mainTexture = customFrame;
 				}
 			}
 		}
@@ -106,7 +118,7 @@ public partial class AlphaTool : MonoBehaviour
 			Renderer renderer = actor.m_rarityNoGemMesh.GetComponent<Renderer>();
 			if (renderer != null)
 			{
-				renderer.GetMaterial().mainTexture = customFrame;
+				renderer.sharedMaterial.mainTexture = customFrame;
 			}
 		}
 	}

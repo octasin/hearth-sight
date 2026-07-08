@@ -70,7 +70,7 @@ internal static class CecilHelper
                 else if (pFullName != expected)
                     { match = false; break; }
             }
-            if (match) return _buildMethodRef(module, m, importedType);
+            if (match) return BuildMethodRef(module, m, importedType);
         }
 
         // Fallback: match by name + param count
@@ -81,7 +81,7 @@ internal static class CecilHelper
         if (candidates.Count == 1)
         {
             Program.Log($"  [fallback-match] {typeFullName}.{methodName}");
-            return _buildMethodRef(module, candidates[0], importedType);
+            return BuildMethodRef(module, candidates[0], importedType);
         }
         else if (candidates.Count > 1)
         {
@@ -91,21 +91,21 @@ internal static class CecilHelper
                 for (int i = 0; i < paramTypeFullNames.Length; i++)
                 {
                     var pName = m.Parameters[i].ParameterType.FullName;
-                    if (!_paramTypesMatch(pName, paramTypeFullNames[i]))
+                    if (!ParamTypesMatch(pName, paramTypeFullNames[i]))
                         { allMatch = false; break; }
                 }
                 if (allMatch)
-                    return _buildMethodRef(module, m, importedType);
+                    return BuildMethodRef(module, m, importedType);
             }
             Program.Warn($"Ambiguous method resolution: {typeFullName}.{methodName} — {candidates.Count} overloads with {paramTypeFullNames.Length} params, picked first; verify at runtime");
-            return _buildMethodRef(module, candidates[0], importedType);
+            return BuildMethodRef(module, candidates[0], importedType);
         }
 
         throw new Exception($"Method not found: {typeFullName}.{methodName}");
     }
 
     /// <summary>Find Array.IndexOf(Array, object).</summary>
-    internal static MethodReference _resolveArrayIndexOfObject(ModuleDefinition module)
+    internal static MethodReference ResolveArrayIndexOfObject(ModuleDefinition module)
     {
         var arrayType = ResolveType(module, "System.Array");
         if (arrayType == null) throw new Exception("System.Array not found");
@@ -117,13 +117,13 @@ internal static class CecilHelper
             var p0 = m.Parameters[0].ParameterType;
             var p1 = m.Parameters[1].ParameterType;
             if (p0.FullName == "System.Array" && p1.FullName == "System.Object")
-                return _buildMethodRef(module, m, importedType);
+                return BuildMethodRef(module, m, importedType);
         }
         throw new Exception("Array.IndexOf(Array, object) not found");
     }
 
     /// <summary>Find Assembly.Load(byte[], byte[]) — game mscorlib doesn't have Load(byte[]).</summary>
-    internal static MethodReference _resolveAssemblyLoad(ModuleDefinition module)
+    internal static MethodReference ResolveAssemblyLoad(ModuleDefinition module)
     {
         var asmType = ResolveType(module, "System.Reflection.Assembly");
         if (asmType == null) throw new Exception("System.Reflection.Assembly not found");
@@ -137,13 +137,13 @@ internal static class CecilHelper
             var p1 = m.Parameters[1].ParameterType;
             if (p0.IsArray && p0.GetElementType()?.FullName == "System.Byte"
                 && p1.IsArray && p1.GetElementType()?.FullName == "System.Byte")
-                return _buildMethodRef(module, m, importedType);
+                return BuildMethodRef(module, m, importedType);
         }
         throw new Exception("Assembly.Load(byte[], byte[]) not found");
     }
 
     /// <summary>Build MethodReference with properly scoped DeclaringType.</summary>
-    private static MethodReference _buildMethodRef(ModuleDefinition module, MethodDefinition m,
+    private static MethodReference BuildMethodRef(ModuleDefinition module, MethodDefinition m,
         TypeReference declaringType)
     {
         var mr = new MethodReference(m.Name,
@@ -161,7 +161,7 @@ internal static class CecilHelper
         return module.ImportReference(mr);
     }
 
-    private static bool _paramTypesMatch(string actual, string expected)
+    private static bool ParamTypesMatch(string actual, string expected)
     {
         if (actual == expected) return true;
         var aIsArray = actual.EndsWith("[]");

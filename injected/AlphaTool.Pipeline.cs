@@ -93,7 +93,7 @@ public partial class AlphaTool : MonoBehaviour
 		while (true)
 		{
 			try { if (SceneMgr.Get() != null) yield break; }
-			catch { }
+			catch (Exception ex) { UnityEngine.Debug.LogWarning($"[inject] WaitForSceneMgr — SceneMgr.Get() threw: {ex.Message}"); }
 			if (Time.realtimeSinceStartup - start > timeoutSec)
 			{
 				this.Debug("Timeout waiting for SceneMgr — proceeding anyway");
@@ -107,7 +107,12 @@ public partial class AlphaTool : MonoBehaviour
 	{
 		yield return new WaitForSecondsRealtime(2f);
 		yield return this.StartCoroutine(this.WaitForSceneMgr());
-		DefLoader.Get().Initialize();
+		try { DefLoader.Get().Initialize(); }
+		catch (Exception ex)
+		{
+			UnityEngine.Debug.LogError($"[inject] DumpAllCardIds - DefLoader.Initialize() failed: {ex}");
+			yield break;
+		}
 
 		var allDefs = DefLoader.Get().GetAllEntityDefs();
 		if (allDefs == null)
@@ -170,7 +175,13 @@ public partial class AlphaTool : MonoBehaviour
 
 		yield return this.StartCoroutine(this.WaitForSceneMgr());
 		this.Debug("Initializing DefLoader...");
-		DefLoader.Get().Initialize();
+		try { DefLoader.Get().Initialize(); }
+		catch (Exception ex)
+		{
+			UnityEngine.Debug.LogError($"[inject] ImportJsonSelectAndRun - DefLoader.Initialize() failed: {ex}");
+			Application.Quit();
+			yield break;
+		}
 
 		// 先检查游戏根目录是否存在 card_change.json
 		string defaultPath = Path.Combine(Application.dataPath, "..", "change_card.json");
@@ -359,7 +370,7 @@ public partial class AlphaTool : MonoBehaviour
 		}
 		UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun complete, total=" + count + " processed=" + num);
 		this.Debug("JSON 导入完成，共 " + count + " 条");
-		try { File.Delete(Path.Combine(ckDir, ".batch_start")); } catch { }
+		try { File.Delete(Path.Combine(ckDir, ".batch_start")); } catch (Exception ex) { UnityEngine.Debug.LogWarning($"[inject] ImportJsonSelectAndRun — failed to delete .batch_start: {ex.Message}"); }
 		if (Array.IndexOf(cmdArgs, "-autoexport") >= 0)
 			Application.Quit();
 		yield break;

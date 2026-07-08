@@ -5,7 +5,7 @@
 ## 当前方案：Bootstrap + Plugin（直接 IL 生成）
 
 ```
-injector.exe (Cecil, ~470 行)
+injector.exe (Cecil, ~1200 行)
   ├── InjectAlphaToolLoader: 生成 AlphaToolLoader Bootstrap 类（直接 IL）
   ├── InjectCallSite: HearthstoneApplication.Awake() + call Init()
   └── PatchAntiCheatUrl: URL 字符串替换

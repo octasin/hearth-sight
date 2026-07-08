@@ -41,7 +41,7 @@ internal static class Patches
         // ── Awake: insert Init() at beginning ──────────────────────────────
         var awake = appType.Methods.FirstOrDefault(
             m => m.Name == GameConstants.Awake && !m.IsStatic && m.HasBody);
-        if (awake != null)
+        if (awake != null && awake.Body.Instructions.Count > 0)
         {
             // Idempotency: skip if Init() call already present
             var first = awake.Body.Instructions[0];
@@ -61,7 +61,7 @@ internal static class Patches
             // Fallback to Start if no Awake
             var start = appType.Methods.FirstOrDefault(
                 m => m.Name == GameConstants.Start && !m.IsStatic && m.HasBody);
-            if (start != null)
+            if (start != null && start.Body.Instructions.Count > 0)
             {
                 var il = start.Body.GetILProcessor();
                 var first = start.Body.Instructions[0];
@@ -70,7 +70,7 @@ internal static class Patches
             }
             else
             {
-                Console.Error.WriteLine("  [warn] No Awake or Start in HearthstoneApplication");
+                throw new Exception("HearthstoneApplication has neither Awake() nor Start() with a method body — cannot inject call site");
             }
         }
     }

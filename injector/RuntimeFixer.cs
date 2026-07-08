@@ -70,6 +70,12 @@ internal static class RuntimeFixer
                     GC.WaitForPendingFinalizers();
                     Thread.Sleep(delay);
                 }
+                catch (NotSupportedException)
+                {
+                    File.Copy(tmp, dllPath, overwrite: true);
+                    File.Delete(tmp);
+                    break;
+                }
             }
             Console.WriteLine($"  [fix-runtime] Fixed {fixes} netstandard type refs in AlphaToolRuntime.dll");
         }
@@ -248,7 +254,9 @@ internal static class RuntimeFixer
         if (tr is GenericInstanceType git)
         {
             var openType = _findAndImportType(git.ElementType.FullName, module);
-            if (openType == null) return tr;
+            if (openType == null)
+                throw new InvalidOperationException(
+                    $"Cannot remap netstandard generic type '{git.ElementType.FullName}' — no matching type found in game assemblies");
 
             var fixedGit = new GenericInstanceType(openType);
             foreach (var arg in git.GenericArguments)
@@ -265,12 +273,18 @@ internal static class RuntimeFixer
         if (tr.IsArray)
         {
             var elemType = _findAndImportType(tr.GetElementType().FullName, module);
-            if (elemType == null) return tr;
+            if (elemType == null)
+                throw new InvalidOperationException(
+                    $"Cannot remap netstandard array element type '{tr.GetElementType().FullName}' — no matching type found in game assemblies");
             return new ArrayType(elemType, ((ArrayType)tr).Rank);
         }
 
         var result = _findAndImportType(tr.FullName, module);
-        return result ?? module.ImportReference(tr);
+        if (result == null)
+            throw new InvalidOperationException(
+                $"Cannot remap netstandard type '{tr.FullName}' — no matching type found in game assemblies. " +
+                "The game may have added or renamed a system assembly.");
+        return result;
     }
 
     private static TypeReference? _findAndImportType(string fullName, ModuleDefinition module)

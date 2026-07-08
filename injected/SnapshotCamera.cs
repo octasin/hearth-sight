@@ -375,7 +375,7 @@ public class SnapshotCamera : MonoBehaviour
 			this.layers = new Dictionary<GameObject, int>();
 			foreach (Transform transform in gameObject.GetComponentsInChildren<Transform>(true))
 			{
-				this.layers.Add(transform.gameObject, transform.gameObject.layer);
+				this.layers[transform.gameObject] = transform.gameObject.layer;
 			}
 		}
 

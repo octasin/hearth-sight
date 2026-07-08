@@ -510,17 +510,23 @@ public partial class AlphaTool : MonoBehaviour
 	}
 	private IEnumerator CreatePostRequest(string action, JsonNode cardJson, AlphaTool.HttpPostCompletedCallback httpPostCompletedCallback = null)
 	{
+		string uri = this.m_baseUrl + "/api/" + action;
+		string text = Json.Serialize(this.BuildHttpPostJsonData(cardJson));
 		if (this.m_apiThreadCount >= AlphaTool.MaxApiConcurrentRequests)
 		{
 			this.Debug(string.Format("[{0}] 当前并发请求数达到限制({1})，等待中...", action, AlphaTool.MaxApiConcurrentRequests));
+			float waitStart = Time.realtimeSinceStartup;
 			while (this.m_apiThreadCount >= AlphaTool.MaxApiConcurrentRequests)
 			{
+				if (Time.realtimeSinceStartup - waitStart > 120f)
+				{
+					UnityEngine.Debug.LogError($"[inject] CreatePostRequest [{action}] — API thread count wait timed out after 120s, forcing through");
+					break;
+				}
 				yield return new WaitForSecondsRealtime(2f);
 			}
 			this.Debug(string.Format("[{0}] 等待结束，准备发送请求", action));
 		}
-		string uri = this.m_baseUrl + "/api/" + action;
-		string text = Json.Serialize(this.BuildHttpPostJsonData(cardJson));
 		this.Debug(text);
 		this.Debug(string.Format("[{0}] 发送请求 -> {1} (数据大小: {2} 字节)", action, uri, Encoding.UTF8.GetByteCount(text)));
 		this.m_apiThreadCount++;

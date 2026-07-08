@@ -87,17 +87,26 @@ def build_json(run_dir: Path, game_dir: Path) -> Path:
     return path
 
 
-def wait_game():
-    print("  Waiting for Hearthstone...", end="", flush=True)
+def wait_game(timeout: float = 300.0):
+    """Wait for Hearthstone.exe to exit, with timeout + force kill."""
+    print(f"  Waiting for Hearthstone... (timeout={timeout:.0f}s)", end="", flush=True)
+    start = time.monotonic()
     while True:
         out = subprocess.run(
             ["tasklist", "/fi", "IMAGENAME eq Hearthstone.exe", "/nh"],
             capture_output=True, text=True,
         )
         if "Hearthstone.exe" not in out.stdout:
-            break
+            print(" exited.")
+            return
+        elapsed = time.monotonic() - start
+        if elapsed > timeout:
+            print(f"\n  TIMEOUT after {elapsed:.0f}s — force killing Hearthstone.exe...")
+            subprocess.run(["taskkill", "/f", "/im", "Hearthstone.exe"],
+                           capture_output=True)
+            print("  killed.")
+            return
         time.sleep(3)
-    print(" exited.")
 
 
 def check(run_dir: Path, game_dir: Path):

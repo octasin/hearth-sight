@@ -258,6 +258,11 @@ public partial class AlphaTool : MonoBehaviour
 			component.UpdateAllComponents(true);
 			component.SetUnlit();
 			int uiLayer = LayerMask.NameToLayer("UI");
+			if (uiLayer < 0)
+			{
+				UnityEngine.Debug.LogWarning($"[inject] CreateActor — LayerMask.NameToLayer('UI') returned {uiLayer}, falling back to layer 5");
+				uiLayer = 5;
+			}
 			gameObject.layer = uiLayer;
 			SetLayerRecursive(gameObject.transform, uiLayer);
 			return gameObject;
@@ -358,7 +363,7 @@ public partial class AlphaTool : MonoBehaviour
 			// 渲染成功后删除 checkpoint
 			if (!string.IsNullOrEmpty(checkpointPath))
 			{
-				try { File.Delete(checkpointPath); } catch { }
+				try { File.Delete(checkpointPath); } catch (Exception ex) { UnityEngine.Debug.LogWarning($"[inject] RenderAndSaveImpl — failed to delete checkpoint {checkpointPath}: {ex.Message}"); }
 			}
 		}
 		else

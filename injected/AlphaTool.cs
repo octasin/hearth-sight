@@ -21,6 +21,12 @@ public partial class AlphaTool : MonoBehaviour
 {
 	private void Awake()
 	{
+		if (AlphaTool.s_instance != null)
+		{
+			UnityEngine.Debug.LogWarning("[inject] AlphaTool.Awake() — duplicate instance detected, destroying new instance");
+			Destroy(gameObject);
+			return;
+		}
 		AlphaTool.InitConsole();
 		AlphaTool.s_instance = this;
 		base.gameObject.AddComponent<HSDontDestroyOnLoad>();
@@ -58,7 +64,8 @@ public partial class AlphaTool : MonoBehaviour
 			this.m_customCardFrames.Clear();
 		}
 		base.StopAllCoroutines();
-		AlphaTool.s_instance = null;
+		if (AlphaTool.s_instance == this)
+			AlphaTool.s_instance = null;
 	}
 	public AlphaTool()
 	{

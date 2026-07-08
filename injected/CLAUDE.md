@@ -54,7 +54,7 @@ csproj 关键配置：
 
 ## 与 Bootstrap 的关系
 
-`tools/src/AlphaToolRuntime/Bootstrap.cs` — AlphaToolLoader 的 C# 参考源码（注入器用直接 IL 生成等价代码，不编译此文件）。
+`tools/src/injector/BootstrapStub/AlphaToolLoader.cs` — AlphaToolLoader 的 C# 参考存根（注入器用直接 IL 生成等价代码，不编译此文件）。实际 IL 生成逻辑在 `tools/src/injector/Bootstrap.cs`。
 
 运行时链路：
 ```

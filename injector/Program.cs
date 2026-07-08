@@ -126,19 +126,26 @@ class Program
             new ReaderParameters { AssemblyResolver = resolver, ReadWrite = !DryRun });
 
         Console.WriteLine($"[2/3] Injecting AlphaToolLoader and patching...");
-        Bootstrap.InjectAlphaToolLoader(target);
-        Patches.InjectCallSite(target);
-        Patches.InjectOfflineCheck(target);
-        Patches.PatchAntiCheatUrl(target);
-
-        if (DryRun)
+        try
         {
-            Console.WriteLine($"[3/3] DRY-RUN: skipping write.");
-            return;
-        }
+            Bootstrap.InjectAlphaToolLoader(target);
+            Patches.InjectCallSite(target);
+            Patches.InjectOfflineCheck(target);
+            Patches.PatchAntiCheatUrl(target);
 
-        Console.WriteLine($"[3/3] Writing output...");
-        WriteOutput(target, targetPath, outputPath);
+            if (DryRun)
+            {
+                Console.WriteLine($"[3/3] DRY-RUN: skipping write.");
+                return;
+            }
+
+            Console.WriteLine($"[3/3] Writing output...");
+            WriteOutput(target, targetPath, outputPath);
+        }
+        finally
+        {
+            target.Dispose();
+        }
     }
 
     /// <summary>
@@ -173,11 +180,20 @@ class Program
                     GC.WaitForPendingFinalizers();
                     Thread.Sleep(delay);
                 }
+                catch (NotSupportedException)
+                {
+                    // FAT32/exFAT/network share — File.Replace not available, fall back to copy
+                    Log($"File.Replace not supported on this volume, falling back to copy");
+                    File.Copy(tmp, outputPath, overwrite: true);
+                    File.Delete(tmp);
+                    return;
+                }
             }
         }
         else
         {
             target.Write(outputPath, new WriterParameters { WriteSymbols = false });
+            target.Dispose();
         }
     }
 

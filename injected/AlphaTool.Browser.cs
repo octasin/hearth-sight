@@ -787,7 +787,15 @@ public partial class AlphaTool : MonoBehaviour
 		{
 			System.Reflection.FieldInfo cvFi = t.GetField("m_currentLocaleValue",
 				System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-			if (cvFi != null) cvFi.SetValue(locVal, value);
+			if (cvFi != null)
+			{
+				cvFi.SetValue(locVal, value);
+			}
+			else
+			{
+				UnityEngine.Debug.LogWarning("[inject] DebugBrowser_SetDbfLocString — DbfLocValue.m_currentLocaleValue field not found, falling back to SetString");
+			}
+			locVal.SetString(value);
 		}
 		else
 		{
@@ -799,12 +807,21 @@ public partial class AlphaTool : MonoBehaviour
 		System.Type defType = typeof(EntityDef);
 		System.Reflection.FieldInfo cacheFi = defType.GetField("m_cachedEntityName",
 			System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-		if (cacheFi == null) return;
+		if (cacheFi == null)
+		{
+			UnityEngine.Debug.LogWarning("[inject] InvalidateEntityNameCache — EntityDef.m_cachedEntityName field not found, may have been renamed");
+			return;
+		}
 		object cached = cacheFi.GetValue(def);
 		if (cached == null) return;
 		System.Reflection.FieldInfo nameFi = cached.GetType().GetField("Name",
 			System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-		if (nameFi != null) nameFi.SetValue(cached, null);
+		if (nameFi == null)
+		{
+			UnityEngine.Debug.LogWarning("[inject] InvalidateEntityNameCache — cached entity name 'Name' field not found, type may have changed");
+			return;
+		}
+		nameFi.SetValue(cached, null);
 		cacheFi.SetValue(def, cached);
 	}
 	private static string DebugBrowser_MakeDebugPreview(string value, int maxLen)

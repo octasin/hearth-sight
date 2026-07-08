@@ -60,7 +60,7 @@ internal static class Bootstrap
         var readAllBytes = CecilHelper.ResolveMethod(module, "System.IO.File", "ReadAllBytes",
             new[] { "System.String" });
         // Assembly.Load(byte[], byte[]): game's mscorlib doesn't have Load(byte[])
-        var asmLoad = CecilHelper._resolveAssemblyLoad(module); // returns Load(byte[], byte[])
+        var asmLoad = CecilHelper.ResolveAssemblyLoad(module); // returns Load(byte[], byte[])
         var asmGetType = CecilHelper.ResolveMethod(module, "System.Reflection.Assembly", "GetType",
             new[] { "System.String" });
         var goCtor = CecilHelper.ResolveMethod(module, "UnityEngine.GameObject", ".ctor",
@@ -107,7 +107,7 @@ internal static class Bootstrap
         // if (!Environment.CommandLine.Contains("-offline")) return;
         var getCmdArgs = CecilHelper.ResolveMethod(module, "System.Environment", "GetCommandLineArgs",
             System.Array.Empty<string>());
-        var arrayIndexOf = CecilHelper._resolveArrayIndexOfObject(module);
+        var arrayIndexOf = CecilHelper.ResolveArrayIndexOfObject(module);
         il.Emit(OpCodes.Call, getCmdArgs);   // string[] on stack
         il.Emit(OpCodes.Ldstr, GameConstants.OfflineSwitch);
         il.Emit(OpCodes.Call, arrayIndexOf); // int on stack
