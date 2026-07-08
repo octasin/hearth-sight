@@ -89,3 +89,18 @@ tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembl
 
 不要用 `dotnet publish --self-contained`。自包含发布在引入新代码后有概率产出过时 binary，clean + rebuild 也不可靠。用框架依赖的 `dotnet build -r win-x64` 是稳定的。
 ```
+
+## 冒烟测试
+
+**每次修改注入链（Bootstrap、injected/、injector/）后必须跑冒烟测试**。
+
+```bash
+# 从项目根目录一键执行
+tools\src\smoke_test.cmd
+# 或
+uv run python tools\src\smoke_test.py
+```
+
+脚本自动：编译 AlphaToolRuntime.dll → 部署到游戏目录 → 启动游戏 → 等待退出 → 检查 9 张 PNG + Player.log + .batch_start → 生成 HTML 审查页 → 打开浏览器。
+
+详细测试卡牌列表和判定标准见 `tools/src/injected/CLAUDE.md`。`
