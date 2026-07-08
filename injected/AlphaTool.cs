@@ -128,11 +128,16 @@ public partial class AlphaTool : MonoBehaviour
 		}
 		return string.Empty;
 	}
+	private static Regex _sanitizeRegex;
+
 	private string SanitizeFilename(string dirty)
 	{
-		string arg = Regex.Escape(new string(Path.GetInvalidFileNameChars()));
-		string pattern = string.Format("([{0}]*\\.+$)|([{0}]+)", arg);
-		return Regex.Replace(dirty, pattern, "_");
+		if (_sanitizeRegex == null)
+		{
+			string arg = Regex.Escape(new string(Path.GetInvalidFileNameChars()));
+			_sanitizeRegex = new Regex(string.Format("([{0}]*\\.+$)|([{0}]+)", arg));
+		}
+		return _sanitizeRegex.Replace(dirty, "_");
 	}
 	[DllImport("kernel32.dll")]
 	private static extern bool AllocConsole();

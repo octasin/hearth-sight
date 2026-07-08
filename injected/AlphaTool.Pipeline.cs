@@ -87,17 +87,26 @@ public partial class AlphaTool : MonoBehaviour
 		}
 		return defaultValue;
 	}
+	private IEnumerator WaitForSceneMgr(float timeoutSec = 60f)
+	{
+		float start = Time.realtimeSinceStartup;
+		while (true)
+		{
+			try { if (SceneMgr.Get() != null) yield break; }
+			catch { }
+			if (Time.realtimeSinceStartup - start > timeoutSec)
+			{
+				this.Debug("Timeout waiting for SceneMgr — proceeding anyway");
+				yield break;
+			}
+			yield return null;
+		}
+	}
+
 	private IEnumerator DumpAllCardIds()
 	{
 		yield return new WaitForSecondsRealtime(2f);
-
-		// Wait for SceneMgr and init DefLoader
-		float waitStart = Time.realtimeSinceStartup;
-		while (SceneMgr.Get() == null)
-		{
-			if (Time.realtimeSinceStartup - waitStart > 60f) break;
-			yield return null;
-		}
+		yield return this.StartCoroutine(this.WaitForSceneMgr());
 		DefLoader.Get().Initialize();
 
 		var allDefs = DefLoader.Get().GetAllEntityDefs();
@@ -113,6 +122,38 @@ public partial class AlphaTool : MonoBehaviour
 		this.Debug($"Dumped {ids.Count} card IDs to {path}");
 		Application.Quit();
 	}
+	private List<object> ReadJsonList(string path)
+	{
+		string text;
+		try
+		{
+			text = File.ReadAllText(path);
+		}
+		catch (Exception ex)
+		{
+			this.Debug("读取文件失败: " + ex.Message);
+			return null;
+		}
+		if (string.IsNullOrEmpty(text))
+		{
+			this.Debug("文件内容为空");
+			return null;
+		}
+		this.Debug("读取 JSON 文件成功");
+		object deserialized = Json.Deserialize(text);
+		if (deserialized is List<object> list)
+		{
+			return list;
+		}
+		if (deserialized is Dictionary<string, object> dict)
+		{
+			this.Debug("检测到旧版字典格式，已自动转换为列表处理。");
+			return new List<object>(dict.Values);
+		}
+		this.Debug("JSON 格式无法识别");
+		return null;
+	}
+
 	private IEnumerator ImportJsonSelectAndRun()
 	{
 		// 从命令行解析导出延迟（默认 2 秒）
@@ -127,29 +168,7 @@ public partial class AlphaTool : MonoBehaviour
 		UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun() entry, delay=" + exportDelay + "s");
 		yield return new WaitForSecondsRealtime(exportDelay);
 
-		// 等待 SceneMgr 就绪后再初始化 DefLoader
-		float sceneMgrWaitStart = Time.realtimeSinceStartup;
-		bool sceneMgrReady = false;
-		while (!sceneMgrReady)
-		{
-			try
-			{
-				sceneMgrReady = (SceneMgr.Get() != null);
-			}
-			catch (Exception)
-			{
-				// SceneMgr 尚未就绪，继续等待
-			}
-			if (!sceneMgrReady)
-			{
-				if (Time.realtimeSinceStartup - sceneMgrWaitStart > 60f)
-				{
-					this.Debug("Timeout waiting for SceneMgr — proceeding anyway");
-					break;
-				}
-				yield return null;
-			}
-		}
+		yield return this.StartCoroutine(this.WaitForSceneMgr());
 		this.Debug("Initializing DefLoader...");
 		DefLoader.Get().Initialize();
 
@@ -177,36 +196,10 @@ public partial class AlphaTool : MonoBehaviour
 					yield break;
 			}
 		
-		string text;
-		try
+		List<object> jsonList = ReadJsonList(path);
+		if (jsonList == null)
 		{
-			text = File.ReadAllText(path);
-		}
-		catch (Exception ex)
-		{
-			this.Debug("读取文件失败: " + ex.Message);
 			yield break;
-		}
-		if (string.IsNullOrEmpty(text))
-		{
-			this.Debug("文件内容为空");
-			yield break;
-		}
-		this.Debug("读取 JSON 文件成功");
-
-		List<object> jsonList = null;
-		object deserialized = Json.Deserialize(text);
-		if (deserialized is List<object> list)
-		{
-			// 情况 A：本身就是列表，直接赋值
-			jsonList = list;
-		}
-		else if (deserialized is Dictionary<string, object> dict)
-		{
-			// 情况 B：是字典（老代码格式），将所有的值转化为列表
-			// 使用 System.Linq 配合新列表构造
-			jsonList = new List<object>(dict.Values);
-			this.Debug("检测到旧版字典格式，已自动转换为列表处理。");
 		}
 
 		// 2. 统一错误检查
@@ -238,6 +231,7 @@ public partial class AlphaTool : MonoBehaviour
 		}
 
 		int num = 0;
+		Dictionary<float, WaitForSecondsRealtime> wfsrCache = new Dictionary<float, WaitForSecondsRealtime>();
 		foreach (object item in jsonList)
 		{
 			// 列表中的每一项通常是一个 Dictionary (JsonNode)
@@ -356,12 +350,18 @@ public partial class AlphaTool : MonoBehaviour
 
 			UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun - card " + cardId + " processed, export=" + doExport + " changed=" + changed);
 			num++;
-			yield return new WaitForSecondsRealtime(waitTime);
+			if (!wfsrCache.TryGetValue(waitTime, out var wfsr))
+		{
+			wfsr = new WaitForSecondsRealtime(waitTime);
+			wfsrCache[waitTime] = wfsr;
+		}
+		yield return wfsr;
 		}
 		UnityEngine.Debug.Log("[inject] ImportJsonSelectAndRun complete, total=" + count + " processed=" + num);
 		this.Debug("JSON 导入完成，共 " + count + " 条");
-			if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoexport") >= 0)
-				Application.Quit();
+		try { File.Delete(Path.Combine(ckDir, ".batch_start")); } catch { }
+		if (Array.IndexOf(cmdArgs, "-autoexport") >= 0)
+			Application.Quit();
 		yield break;
 	}
 }
