@@ -1,0 +1,5 @@
+# Session metadata
+.solomd/
+
+# macOS
+.DS_Store

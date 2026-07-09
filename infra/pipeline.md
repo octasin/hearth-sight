@@ -1,0 +1,126 @@
+# pipeline — 资产管道编排
+
+定义所有资产管道的依赖关系和执行顺序。一次 `python -m src.run.pipeline` 跑完整个数据链路。
+
+## 设计原则
+
+### 每个步骤自带 idempotent
+
+管道编排层不检查数据完整性——各步骤自己判断是否需要执行：
+
+| 步骤 | 跳过条件 |
+|------|---------|
+| `backup` | `store/backup/state.toml` 中 version + core_hash 匹配 |
+| `full_cs` | `store/full_cs/version` 中 version_name + core_hash 匹配 |
+| `version` | `(version_name, core_hash)` 在 PG 中已存在 |
+| `card_raw` | `SELECT COUNT(*) FROM card_raw WHERE version_id = %s` > 0 |
+| `card_tag` | `SELECT COUNT(*) FROM card_tag WHERE version_id = %s` > 0 |
+| `card_counterpart` | `SELECT COUNT(*) FROM card_counterpart WHERE version_id = %s` > 0 |
+| `card_related` | `SELECT COUNT(*) FROM card_related WHERE version_id = %s` > 0 |
+| `card_text` | `SELECT COUNT(*) FROM card_text WHERE version_id = %s` > 0 |
+| `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
+| `set_registry` | `config/set_registry.toml` 存在且 metadata 匹配 |
+| `card_image` | `store/card_images/state.toml` 中 `current_version` 匹配 |
+
+### 恢复 = 重新运行
+
+每个步骤写入时走自己的事务（commit 或 rollback），不存在跨步骤事务。中断后重新跑整条管道即可——已完成的步骤跳过，从中断点继续。
+
+不需要 checkpoint、回滚、resume-from。管道是 append-only——只 INSERT，不 UPDATE/DELETE。
+
+### 错误分类与传播
+
+| 退出码 | 含义 | 编排层行为 |
+|--------|------|-----------|
+| 0 | 干净完成或跳过 | 继续下一步 |
+| 1 | fatal——前置条件缺失、数据源不可用 | **停止管道** |
+| 2 | 完成但有 errors（孤儿记录等降级处理） | 继续，汇总时标记 |
+
+## 依赖约定
+
+DAG 中的依赖关系分两类：
+
+**数据依赖**：步骤 B 确实读取步骤 A 的产出（PG 表 / 文件）。漏掉会导致运行时错误。
+
+**顺序锁（ordering guarantee）**：步骤 B 不读取步骤 A 的产出，但需要确保 A 完成后 B 才开始。用于：
+
+- **写屏障**：`card_text` 是最后写 PG 的步骤——声明依赖所有其他 PG 写入步骤（card_raw、card_tag、card_counterpart、card_related），确保前置数据完整性后再进复杂文本渲染管线
+- **末端锚点**：`card_image` 是整个管道的最后一步——声明依赖所有步骤，确保卡图渲染（耗时最长）不阻塞其他步骤，且任何前置异常能尽早暴露
+
+代码中通过注释标记两类依赖，见 `src/pipeline.py` STEPS 定义。
+
+## 步骤依赖图
+
+```
+backup ─────────────────────────────────────────────────┐
+                                                         │
+full_cs ────────────────────────────────────────────────┤
+                                                        │
+version ──┬── card_raw ──┬── card_tag ─────────────────┤
+          │              │                               │
+          │              ├── card_counterpart ───────────┤
+          │              ├── card_related ───────────────┤
+          │              │                               │
+          │              │   [顺序锁]                    │
+          │              ├── card_text ──────────────────┤
+          │              │   依赖 card_raw/card_tag/     │
+          │              │   card_counterpart/card_related│
+          │              │   作为 PG 写入顺序保证         │
+          │              │                               │
+          │              │              ┌─ enum_extractor
+          │              │              ├─ game_strings
+          │              ├── tag_registry ── strings
+          │              │              ├─ dbf
+          │              │              └─ card_tag
+          │              │                               │
+          │              │              ┌─ enum_extractor
+          │              │              ├─ game_strings
+          │              └── set_registry ─ strings
+          │                             └─ dbf
+          │
+          └── card_image ── [顺序锁]
+              依赖所有步骤，确保最后一个执行
+```
+
+`card_locale` 不在图中——由 `card_raw` 在同一事务中产出。
+
+## 步骤注册表
+
+代码中的实际定义（`src/pipeline.py`）：
+
+```python
+STEPS = [
+    ("backup",           "backup",           [],                                            "src.assets.backup"),
+    ("full_cs",          "full_cs",          [],                                            "src.assets.full_cs"),
+    ("version",          "version",          [],                                            "src.assets.version"),
+    ("card_raw",         "card_raw",         ["version"],                                   "src.assets.card_raw"),
+    ("card_tag",         "card_tag",         ["version", "card_raw"],                       "src.assets.card_tag"),
+    ("card_counterpart", "card_counterpart", ["version", "card_raw"],                       "src.assets.card_counterpart"),
+    ("card_related",     "card_related",     ["version", "card_raw"],                       "src.assets.card_related"),
+    ("card_text",        "card_text",        ["version", "card_raw", "card_tag",
+                                              "card_counterpart", "card_related"],           "src.assets.card_text"),
+    ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
+                                              "full_cs", "card_text"],                      "src.assets.tag_registry"),
+    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],           "src.assets.set_registry"),
+    ("card_image",       "card_image",       ["backup", "version", "card_raw", "card_tag",
+                                              "card_text", "tag_registry", "set_registry"], "src.assets.card_image"),
+]
+```
+
+格式：`(name, display_name, dependencies, module_path)`。所有 11 步均已实现。
+
+`card_text` 和 `card_image` 的依赖列表中部分为顺序锁（不读其产出），部分为数据依赖（真读 PG/文件）。具体哪些是数据依赖见代码中对应 pipeline 的实际查询。
+
+## 日志
+
+编排层日志写入 `store/logs/assets/pipeline.log`。每个步骤的详细日志仍写各自文件。
+
+## 退出码约定
+
+`ErrorTracker` 中的退出码语义（`src/infra/logging.py`）：
+
+| 方法 | 退出码 | 语义 |
+|------|--------|------|
+| `summary_and_exit()` — error_count == 0 | 0 | 干净完成 |
+| `summary_and_exit()` — error_count > 0 | 2 | 完成但有 errors |
+| `fatal()` | 1 | 致命错误，管道不可继续 |
