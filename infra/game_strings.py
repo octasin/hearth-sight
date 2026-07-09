@@ -8,7 +8,7 @@ class GameStringsModule(InfraModule):
 
     @cached_property
     def _source(self):
-        path = paths.root() / "store" / "full_cs" / "GameStrings.cs"
+        path = paths.root() / "artifacts" / "full_cs" / "GameStrings.cs"
         if not path.exists():
             return self._err(f"GameStrings.cs not found: {path}")
         try:

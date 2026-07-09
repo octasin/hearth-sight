@@ -17,8 +17,8 @@ def _step_codegen(tracker):
         return
 
     root = paths.root()
-    cardtext_cs = root / "store" / "cardtext_cs"
-    full_cs = root / "store" / "full_cs"
+    cardtext_cs = root / "artifacts" / "card_text_cs"
+    full_cs = root / "artifacts" / "full_cs"
     renderer = root / "src" / "assets" / "card_text" / "renderer"
     infra = root / "src" / "infra"
 

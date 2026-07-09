@@ -19,8 +19,8 @@ from .render import (
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
 PROJECT_ROOT = paths.root()
-STORE = PROJECT_ROOT / "store"
-CARD_IMAGES_DIR = STORE / "card_images"
+ARTIFACTS = PROJECT_ROOT / "artifacts"
+CARD_IMAGES_DIR = ARTIFACTS / "card_images"
 CURRENT_DIR = CARD_IMAGES_DIR / "current"
 PREVIOUS_DIR = CARD_IMAGES_DIR / "previous"
 IMAGE_STATE = CARD_IMAGES_DIR / "state.toml"

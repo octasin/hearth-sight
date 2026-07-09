@@ -180,7 +180,7 @@ def _step_decompile_check(version_name, core_hash, tracker):
     Returns True if .cs files changed (renderer may need updating)."""
     tracker.info("Decompile check: extracting builder .cs files...")
 
-    full_cs = paths.root() / "store" / "full_cs"
+    full_cs = paths.root() / "artifacts" / "full_cs"
     if not full_cs.is_dir():
         tracker.error("full_cs directory not found — run full_cs pipeline first")
         return False

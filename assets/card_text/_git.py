@@ -1,12 +1,12 @@
 import subprocess
 from pathlib import Path
 
-CARDTEXT_CS = Path("store/cardtext_cs")
+CARDTEXT_CS = Path("artifacts/card_text_cs")
 _GIT_TIMEOUT = 30
 
 
 def _git_init(tracker):
-    """Initialize git repo in store/cardtext_cs/."""
+    """Initialize git repo in artifacts/card_text_cs/."""
     result = subprocess.run(
         ["git", "init"], cwd=str(CARDTEXT_CS), capture_output=True, text=True,
         timeout=_GIT_TIMEOUT,
@@ -31,7 +31,7 @@ def _git_init(tracker):
                     f"请先配置 git {key}",
                 )
 
-    tracker.info("Git repo initialized in store/cardtext_cs/")
+    tracker.info("Git repo initialized in artifacts/card_text_cs/")
     return True
 
 

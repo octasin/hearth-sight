@@ -68,7 +68,7 @@ def _compute_backup_hash(tracker):
 
 
 def _state_path():
-    return paths.root() / "store" / "backups" / ".last_backup.toml"
+    return paths.root() / "backups" / ".last_backup.toml"
 
 
 def _read_state(tracker):
@@ -96,7 +96,7 @@ def _write_state(version_name, backup_hash_val, tracker):
 def _do_backup(version_name, tracker):
     install_path = Path(paths.game())
     today = date.today().isoformat()
-    dest = paths.root() / "store" / "backups" / f"{version_name}_{today}"
+    dest = paths.root() / "backups" / f"{version_name}_{today}"
 
     tracker.info(f"Backing up to {dest}...")
 

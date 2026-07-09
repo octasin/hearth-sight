@@ -21,7 +21,7 @@ def generate_report(diff, source_stat, source_diff, version_name, core_hash, tra
     source_stat: git diff --stat 输出
     source_diff: git diff 完整输出
     """
-    reports_dir = paths.root() / "store" / "codegen_reports"
+    reports_dir = paths.root() / "artifacts" / "codegen_reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")

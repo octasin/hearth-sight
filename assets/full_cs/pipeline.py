@@ -27,7 +27,7 @@ def main():
 
 def _check_unchanged(tracker):
     """Return True if version file exists and matches current DLL hash."""
-    output_dir = paths.root() / "store" / "full_cs"
+    output_dir = paths.root() / "artifacts" / "full_cs"
     version_file = output_dir / "version"
     if not version_file.exists():
         return False
@@ -82,7 +82,7 @@ def _step_decompile(dll, tracker):
             "ilspycmd 未安装或不在 PATH 中",
         )
 
-    output_dir = paths.root() / "store" / "full_cs"
+    output_dir = paths.root() / "artifacts" / "full_cs"
     if output_dir.exists():
         tracker.info(f"Removing old output: {output_dir}")
         shutil.rmtree(output_dir)
@@ -107,7 +107,7 @@ def _step_decompile(dll, tracker):
 def _step_verify(tracker):
     tracker.info("Verifying output...")
 
-    output_dir = paths.root() / "store" / "full_cs"
+    output_dir = paths.root() / "artifacts" / "full_cs"
     cs_files = list(output_dir.glob("**/*.cs"))
 
     if not cs_files:
@@ -133,7 +133,7 @@ def _step_write_version(tracker):
         tracker.error(f"core_hash: {core_hash.error_message(hash_val)}")
         return
 
-    version_file = paths.root() / "store" / "full_cs" / "version"
+    version_file = paths.root() / "artifacts" / "full_cs" / "version"
     version_file.write_text(
         f"version_name: {version_str}\ncore_hash: {hash_val}\n",
         encoding="utf-8",
