@@ -51,7 +51,6 @@ internal static class RuntimeFixer
         if (fixes > 0)
         {
             string tmp = dllPath + ".tmp";
-            string bak = dllPath + ".bak";
             asm.Write(tmp);
             asm.Dispose();
 
@@ -60,7 +59,7 @@ internal static class RuntimeFixer
             {
                 try
                 {
-                    File.Replace(tmp, dllPath, bak);
+                    File.Replace(tmp, dllPath, null);
                     break;
                 }
                 catch (IOException) when (attempt < maxAttempts - 1)

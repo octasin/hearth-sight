@@ -116,6 +116,10 @@ uv run python tools\src\injected\smoke_test.py
 | HERO_02at_Nerzhul_hl | HERO | 崩溃幸存者（之前 Unity 0x80000003） |
 | HERO_04ay | HERO | 崩溃幸存者 |
 | HERO_11aj | HERO | 崩溃幸存者（损坏的 CAB 文件） |
+| PVPDR_Hero_Kulzon 施法大师库尔佐 | NORMAL, HERO | Asset resolver 失败 — Duels 退役英雄 |
+| CORE_CS2_073 冷血 | NORMAL | Asset resolver 失败 — Core Set alias 映射缺失 |
+| CORE_EX1_316 力量的代价 | NORMAL | Asset resolver 失败 — Core Set alias 映射缺失 |
+| CORE_VAN_EX1_563 玛里苟斯 | NORMAL | Asset resolver 失败 — Core Set alias 映射缺失 |
 
 ### 产物
 
@@ -124,6 +128,6 @@ uv run python tools\src\injected\smoke_test.py
 
 ### 判定
 
-- 9/9 PNG 合法生成 → PASS
+- 所有 PNG 合法生成 → PASS
 - 缺失 PNG / Player.log 含 inject exception / `.batch_start` 残留 → FAIL
 - HTML 自动打开，检查后没问题继续，有问题喊停

@@ -152,6 +152,19 @@ public partial class AlphaTool : MonoBehaviour
 	[DllImport("kernel32.dll")]
 	private static extern bool FreeConsole();
 
+	[DllImport("kernel32.dll")]
+	private static extern IntPtr GetStdHandle(int nStdHandle);
+
+	[DllImport("kernel32.dll")]
+	private static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+
+	[DllImport("kernel32.dll")]
+	private static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+
+	private const int STD_INPUT_HANDLE = -10;
+	private const uint ENABLE_QUICK_EDIT_MODE = 0x0040;
+	private const uint ENABLE_EXTENDED_FLAGS = 0x0080;
+
 	private static void InitConsole()
 	{
 		if (AlphaTool.s_consoleAllocated)
@@ -167,6 +180,16 @@ public partial class AlphaTool : MonoBehaviour
 		{
 			AlphaTool.SetConsoleOutputCP(65001U);
 			AlphaTool.SetConsoleCP(65001U);
+			IntPtr handle = AlphaTool.GetStdHandle(STD_INPUT_HANDLE);
+			if (handle != IntPtr.Zero && handle != new IntPtr(-1))
+			{
+				if (AlphaTool.GetConsoleMode(handle, out uint mode))
+				{
+					mode &= ~ENABLE_QUICK_EDIT_MODE;
+					mode |= ENABLE_EXTENDED_FLAGS;
+					AlphaTool.SetConsoleMode(handle, mode);
+				}
+			}
 			StreamWriter streamWriter = new StreamWriter(Console.OpenStandardOutput(4096));
 			streamWriter.AutoFlush = true;
 			Console.SetOut(streamWriter);

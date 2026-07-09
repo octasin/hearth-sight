@@ -1,4 +1,4 @@
-"""AlphaTool smoke test — 9 fixed cards, timestamped output dir, auto-open HTML review.
+"""AlphaTool smoke test — fixed cards, timestamped output dir, auto-open HTML review.
 
 Game directory resolution (priority order):
   1. --game-dir CLI argument
@@ -60,6 +60,23 @@ CARDS = [
     {"cardID": "HERO_11aj", "premium": "NORMAL", "useHeroStyle": True,
      "outName": "09_crash_HERO_11aj", "label": "HERO_11aj",
      "mode": "HERO", "desc": "crash survivor (corrupted CAB)", "crash_survivor": True},
+    # Asset resolver failures — 游戏 AssetBundlesAliasedAssetResolver 找不到 cardID
+    # (Core Set alias 映射缺失 / Duels 退役后资产裁剪)，2026-07-09 全量导出时发现
+    {"cardID": "PVPDR_Hero_Kulzon", "premium": "NORMAL",
+     "outName": "10_resolve_Kulzon", "label": "PVPDR_Hero_Kulzon — 施法大师库尔佐",
+     "mode": "NORMAL", "desc": "Duels hero (retired), asset possibly pruned"},
+    {"cardID": "PVPDR_Hero_Kulzon", "premium": "NORMAL", "useHeroStyle": True,
+     "outName": "11_resolve_Kulzon_hero", "label": "PVPDR_Hero_Kulzon — 施法大师库尔佐",
+     "mode": "HERO", "desc": "Duels hero (retired), asset possibly pruned"},
+    {"cardID": "CORE_CS2_073", "premium": "NORMAL",
+     "outName": "12_resolve_ColdBlood", "label": "CORE_CS2_073 — 冷血",
+     "mode": "NORMAL", "desc": "Core set alias, asset resolver can't find"},
+    {"cardID": "CORE_EX1_316", "premium": "NORMAL",
+     "outName": "13_resolve_PowerOverwhelming", "label": "CORE_EX1_316 — 力量的代价",
+     "mode": "NORMAL", "desc": "Core set alias, asset resolver can't find"},
+    {"cardID": "CORE_VAN_EX1_563", "premium": "NORMAL",
+     "outName": "14_resolve_Malygos", "label": "CORE_VAN_EX1_563 — 玛里苟斯",
+     "mode": "NORMAL", "desc": "Core set alias, asset resolver can't find"},
 ]
 
 BADGE_COLORS = {"NORMAL": "334155", "BGS": "8b5cf6", "HERO": "f59e0b", "BGS+HERO": "06b6d4"}
@@ -189,7 +206,7 @@ def generate_html(run_dir: Path, pngs: list[str]):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AlphaTool smoke test — launch game, render 9 cards, open review HTML")
+        description="AlphaTool smoke test — launch game, render cards, open review HTML")
     parser.add_argument("--game-dir", metavar="PATH",
                         help="Game root directory (or set HEARTHSTONE_DIR env var)")
     args = parser.parse_args()
@@ -202,7 +219,7 @@ def main():
 
     print("=== AlphaTool Smoke Test ===")
     print(f"  Run dir: {run_dir}")
-    print(f"  9 cards, 4 mode combinations, 3 crash survivors\n")
+    print(f"  {len(CARDS)} cards, multiple mode combinations, 3 crash survivors, 4 asset-resolve failures\n")
 
     # 1. Write test JSON
     json_path = build_json(run_dir, game_dir)

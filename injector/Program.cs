@@ -151,14 +151,13 @@ class Program
     /// <summary>
     /// Atomically replace outputPath with the patched assembly.
     /// Uses File.Replace (NTFS atomic metadata transaction) so the target
-    /// is never in a "file absent" state.  Creates outputPath.bak as backup.
+    /// is never in a "file absent" state.  No backup file retained.
     /// </summary>
     static void WriteOutput(AssemblyDefinition target, string targetPath, string outputPath)
     {
         if (string.Equals(outputPath, targetPath, StringComparison.OrdinalIgnoreCase))
         {
             string tmp = outputPath + ".tmp";
-            string bak = outputPath + ".bak";
             target.Write(tmp, new WriterParameters { WriteSymbols = false });
             // Release Cecil file handles before the rename
             target.Dispose();
@@ -168,8 +167,7 @@ class Program
             {
                 try
                 {
-                    File.Replace(tmp, outputPath, bak);
-                    Log($"Backup saved to {bak}");
+                    File.Replace(tmp, outputPath, null);
                     return;
                 }
                 catch (IOException) when (attempt < maxAttempts - 1)

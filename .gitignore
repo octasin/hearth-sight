@@ -11,6 +11,11 @@ publish/
 # Solo
 .solomd/
 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
 # IDE
 .idea/
 .vs/
