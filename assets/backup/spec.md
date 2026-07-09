@@ -86,7 +86,7 @@ backup_hash = "<当前 backup_hash>"
 
 ## 日志与错误处理
 
-日志写入 `store/logs/assets/backup.log`。fatal 级别弹出 toast 通知。
+日志写入 `logs/assets/backup.log`。fatal 级别弹出 toast 通知。
 
 | 级别 | 场景 |
 |------|------|

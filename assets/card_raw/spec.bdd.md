@@ -2,7 +2,7 @@
 
 每个场景独立验证。所有 scenario 覆盖 card_raw spec 中定义的处理流程。version 和 product.db 的前置逻辑由 `assets/version/` 和 `infra/product_db/` 各自的 BDD 覆盖，不在此重复。
 
-所有报错退出场景写入 `store/logs/assets/card_raw.log`，弹出 Windows toast 通知，退出码 ≠ 0。skip（重复运行）仅写日志，不弹通知。
+所有报错退出场景写入 `logs/assets/card_raw.log`，弹出 Windows toast 通知，退出码 ≠ 0。skip（重复运行）仅写日志，不弹通知。
 
 ---
 

@@ -66,7 +66,7 @@ git diff HEAD -- . ':!version'
 
 ## 日志
 
-写入 `store/logs/assets/card_text.log`（与 card_text 管道共用日志文件）。
+写入 `logs/assets/card_text.log`（与 card_text 管道共用日志文件）。
 
 | 级别 | 场景 |
 |------|------|

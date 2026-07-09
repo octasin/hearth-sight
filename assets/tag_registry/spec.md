@@ -235,7 +235,7 @@ review  → pending   （人工放弃标注：type 改为 unknown）
 
 ## 日志与错误处理
 
-日志写入 `config/logs/assets/tag_registry.log`。
+日志写入 `logs/assets/tag_registry.log`。
 
 | 级别 | 场景 |
 |------|------|

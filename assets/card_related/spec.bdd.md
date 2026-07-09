@@ -1,6 +1,6 @@
 # card_related 验收场景
 
-所有报错退出场景写入 `store/logs/assets/card_related.log`，退出码 ≠ 0。skip（重复运行）仅写日志，退出码 0。
+所有报错退出场景写入 `logs/assets/card_related.log`，退出码 ≠ 0。skip（重复运行）仅写日志，退出码 0。
 
 ---
 

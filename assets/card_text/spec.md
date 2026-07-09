@@ -135,7 +135,7 @@ COMMIT;
 
 ## 日志与错误处理
 
-日志写入 `store/logs/assets/card_text.log`。fatal 级别弹出 toast 通知。重复运行跳过仅写日志，不弹通知。
+日志写入 `logs/assets/card_text.log`。fatal 级别弹出 toast 通知。重复运行跳过仅写日志，不弹通知。
 
 | 级别 | 场景 |
 |------|------|

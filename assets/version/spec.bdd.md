@@ -1,6 +1,6 @@
 # version 验收场景
 
-所有 fatal 退出场景写入 `store/logs/assets/version.log`，弹出 Windows toast 通知，退出码 ≠ 0。正常完成仅写日志，不弹通知。
+所有 fatal 退出场景写入 `logs/assets/version.log`，弹出 Windows toast 通知，退出码 ≠ 0。正常完成仅写日志，不弹通知。
 
 ---
 

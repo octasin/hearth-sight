@@ -113,7 +113,7 @@ STEPS = [
 
 ## 日志
 
-编排层日志写入 `store/logs/assets/pipeline.log`。每个步骤的详细日志仍写各自文件。
+编排层日志写入 `logs/assets/pipeline.log`。每个步骤的详细日志仍写各自文件。
 
 ## 退出码约定
 

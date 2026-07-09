@@ -208,7 +208,7 @@ ccb 不了解卡牌业务语义（哪些渲染结果是"正确"的），不应�
 
 ## 日志
 
-写入 `store/logs/assets/card_text.log`（与 card_text 管道共用）。
+写入 `logs/assets/card_text.log`（与 card_text 管道共用）。
 
 | 级别 | 场景 |
 |------|------|

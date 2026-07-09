@@ -109,7 +109,7 @@ discovered_at = "«ISO timestamp»"
 
 ## 日志
 
-写入 `store/logs/card_images.log`（与 Python 管道共用）。
+写入 `logs/card_images.log`（与 Python 管道共用）。
 
 ## 与其他资产的关系
 

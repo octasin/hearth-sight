@@ -1,6 +1,6 @@
 # card_tag 验收场景
 
-所有报错退出场景写入 `store/logs/assets/card_tag.log`，弹出 Windows toast 通知，退出码 ≠ 0。skip（重复运行）仅写日志，不弹通知。
+所有报错退出场景写入 `logs/assets/card_tag.log`，弹出 Windows toast 通知，退出码 ≠ 0。skip（重复运行）仅写日志，不弹通知。
 
 ---
 

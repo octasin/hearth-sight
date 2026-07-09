@@ -104,7 +104,7 @@ m_ID → TAG_CARD_SET 枚举值 → enum_name
 
 ## 日志与错误处理
 
-日志写入 `config/logs/assets/set_registry.log`。
+日志写入 `logs/assets/set_registry.log`。
 
 | 级别 | 场景 |
 |------|------|

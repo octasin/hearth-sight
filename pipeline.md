@@ -76,9 +76,9 @@ Pipeline summary:
 
 ## 日志
 
-日志写入 `store/logs/assets/pipeline.log`（`setup_logger("pipeline")` 自动定位）。
+日志写入 `logs/assets/pipeline.log`（`setup_logger("pipeline")` 自动定位）。
 
-每个 step 有自己的独立日志文件（`store/logs/assets/<name>.log`），编排器日志仅记录 step 级别的事件：启动、跳过、完成、fatal。
+每个 step 有自己的独立日志文件（`logs/assets/<name>.log`），编排器日志仅记录 step 级别的事件：启动、跳过、完成、fatal。
 
 ---
 

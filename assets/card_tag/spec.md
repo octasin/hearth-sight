@@ -105,7 +105,7 @@ except Exception:
 
 ## 日志与错误处理
 
-日志写入 `store/logs/assets/card_tag.log`。fatal 级别弹出 Windows toast 通知。非错误（重复运行跳过）仅写日志，不弹通知。
+日志写入 `logs/assets/card_tag.log`。fatal 级别弹出 Windows toast 通知。非错误（重复运行跳过）仅写日志，不弹通知。
 
 | 级别 | 场景 |
 |------|------|

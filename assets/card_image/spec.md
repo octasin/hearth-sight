@@ -123,7 +123,7 @@ Python 层产出：
    - 有残留 → 按 outName 映射回 entry，标记为 suspect
    - 无残留但 crash → 整批标记为 suspect
    - 无 crash → 检查 missing PNG，逐条 log error
-8. 缺失 PNG 或 crash 时，保存 Player.log 到 `store/logs/assets/player_batch_{N}_{tag}.log`（tag 为 `crash` 或 `missing{count}`）用于事后诊断
+8. 缺失 PNG 或 crash 时，保存 Player.log 到 `logs/assets/player_batch_{N}_{tag}.log`（tag 为 `crash` 或 `missing{count}`）用于事后诊断
 9. 清理 `change_card.json` 和 `render_blacklist.txt`
 10. 批次间等待 10s
 
@@ -165,7 +165,7 @@ is_injected = b'A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00' in data
 
 ## 日志
 
-日志写入 `store/logs/assets/card_image.log`。fatal 级别弹出 toast 通知。
+日志写入 `logs/assets/card_image.log`。fatal 级别弹出 toast 通知。
 
 ## 与其他资产的关系
 

@@ -99,7 +99,7 @@ except Exception:
 
 ## 日志与错误处理
 
-日志写入 `store/logs/assets/card_related.log`。
+日志写入 `logs/assets/card_related.log`。
 
 | 级别 | 场景 |
 |------|------|

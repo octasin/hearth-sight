@@ -57,7 +57,7 @@ ilspycmd 不可用 → fatal。
 
 ## 日志
 
-写入 `store/logs/assets/full_cs.log`。fatal 级别弹出 toast 通知。
+写入 `logs/assets/full_cs.log`。fatal 级别弹出 toast 通知。
 
 | 级别 | 场景 |
 |------|------|
