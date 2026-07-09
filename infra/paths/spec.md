@@ -62,5 +62,5 @@ exe_path = paths.root() / "tools" / "bin" / "enum_extractor.exe"
 | `assets/version/` | 调用 `infra/core_hash/` 和 `infra/product_db/`，不直接依赖 paths |
 | `assets/full_cs/` | `paths.game()` 定位 DLL 供 ilspycmd 反编译 |
 | `assets/backup/` | `paths.game()` 定位 dbf、Strings、Managed 做备份 |
-| `assets/card_text/` | `paths.root()` 定位 `store/full_cs/` 下的反编译产出 |
+| `assets/card_text/` | `paths.root()` 定位 `artifacts/full_cs/` 下的反编译产出 |
 | `assets/card_image/` | `paths.game()` 定位 exe 路径，启动渲染 |

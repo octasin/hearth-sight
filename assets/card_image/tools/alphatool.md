@@ -262,7 +262,7 @@ CS2_124
 
 每行一个 cardID，`#` 开头为注释。HashSet 加载后在 foreach 内跳过命中条目。防御深度——确保 Python 过滤万一漏了也不会传给游戏渲染。
 
-Python 侧维护对应的 `store/card_images/render_blacklist.toml`（结构化格式，含 status/dbf_id/版本等元数据），每批启动前同步 `render_blacklist.txt` 到游戏根目录。
+Python 侧维护对应的 `artifacts/card_images/render_blacklist.toml`（结构化格式，含 status/dbf_id/版本等元数据），每批启动前同步 `render_blacklist.txt` 到游戏根目录。
 
 ## 诊断日志
 

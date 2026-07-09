@@ -14,14 +14,14 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 | PG `card_raw` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id` |
 | PG `card_tag` | 最新 + 上一版本 | tag 对比，不碰 card_raw JSONB |
 | PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
-| `state.toml` | `store/card_images/state.toml` | 上次导出状态 |
-| `render_blacklist.toml` | `store/card_images/render_blacklist.toml` | 已知崩溃卡（跨版本持久化，新版本自动清理 stale entries） |
+| `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
+| `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知崩溃卡（跨版本持久化，新版本自动清理 stale entries） |
 | 游戏安装目录 | `infra/paths/` | `paths.game()` → 游戏根目录 |
 
 ## 输出
 
 ```
-store/card_images/
+artifacts/card_images/
 ├── current/                   # 最新版本全量 PNG
 ├── previous/                  # 上一版本（仅变更卡）
 ├── state.toml                 # 导出状态
@@ -118,7 +118,7 @@ Python 层产出：
 3. 同步 `render_blacklist.txt` 到游戏根目录（AlphaTool 侧防御）
 4. 写入 `change_card.json` 到游戏根目录（最后一条 `waitTime=5`）
 5. 启动游戏：`Hearthstone.exe -offline -launch -autoexport -export-delay 10`，超时 600s。不重定向 stdout/stderr（继承父进程，Unity + AlphaTool 控制台输出同时可见）
-6. 收集 PNG：`export/*.png` → `store/card_images/current/`
+6. 收集 PNG：`export/*.png` → `artifacts/card_images/current/`
 7. 崩溃检测：检查 `export/checkpoints/` 残留文件
    - 有残留 → 按 outName 映射回 entry，标记为 suspect
    - 无残留但 crash → 整批标记为 suspect

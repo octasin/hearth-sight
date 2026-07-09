@@ -1,6 +1,6 @@
 # backup — 游戏源文件备份
 
-每次版本更新后、其他 step 修改游戏文件之前，把核心源文件复制到 `store/backups/`。纯安全网——产出不被任何下游消费，仅供人工追溯。
+每次版本更新后、其他 step 修改游戏文件之前，把核心源文件复制到 `backups/`。纯安全网——产出不被任何下游消费，仅供人工追溯。
 
 ## 输入
 
@@ -13,7 +13,7 @@
 
 ## 状态文件
 
-`store/backups/.last_backup.toml` — 记录上次备份的版本和文件摘要，用于跳过重复备份。
+`backups/.last_backup.toml` — 记录上次备份的版本和文件摘要，用于跳过重复备份。
 
 ```toml
 version_name = "36.0.0.245258"
@@ -26,7 +26,7 @@ backup_hash = "abc123def456"
 
 ## 输出
 
-`store/backups/<version_name>_<date>/` — 三个来源的副本：
+`backups/<version_name>_<date>/` — 三个来源的副本：
 
 ```
 <version_name>_<date>/
@@ -57,7 +57,7 @@ backup_hash = "abc123def456"
 
 ### 2. 判重
 
-读取 `store/backups/.last_backup.toml`：
+读取 `backups/.last_backup.toml`：
 
 - **文件不存在** → 首次运行，执行备份
 - **`version_name` 和 `backup_hash` 均匹配** → 已备份，skip（退出码 0，不复制）
@@ -65,7 +65,7 @@ backup_hash = "abc123def456"
 
 ### 3. 复制
 
-创建 `store/backups/<version_name>_<date>/`，依次复制三个源：
+创建 `backups/<version_name>_<date>/`，依次复制三个源：
 
 | 源 | 目标 |
 |----|------|
@@ -77,7 +77,7 @@ backup_hash = "abc123def456"
 
 ### 4. 更新状态文件
 
-备份成功后，写入 `store/backups/.last_backup.toml`：
+备份成功后，写入 `backups/.last_backup.toml`：
 
 ```toml
 version_name = "<当前版本号>"

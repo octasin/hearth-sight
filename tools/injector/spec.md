@@ -37,7 +37,7 @@ AlphaToolLoader 的 IL 有对应的 C# 参考存根：`tools/src/injector/Bootst
 | 输入 — AlphaToolRuntime.dll | 游戏根目录 `AlphaToolRuntime.dll` | Bootstrap 运行时加载 |
 | 输出 | 覆盖游戏目录 `Assembly-CSharp.dll` | |
 
-**不再需要 `store/reference.dll`**。注入内容是直接生成的 IL + 独立编译的 DLL，不依赖旧版 patched DLL。
+**不再需要 `artifacts/reference.dll`**。注入内容是直接生成的 IL + 独立编译的 DLL，不依赖旧版 patched DLL。
 
 ## 处理步骤
 

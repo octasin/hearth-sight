@@ -10,8 +10,8 @@
 
 | 步骤 | 跳过条件 |
 |------|---------|
-| `backup` | `store/backup/state.toml` 中 version + core_hash 匹配 |
-| `full_cs` | `store/full_cs/version` 中 version_name + core_hash 匹配 |
+| `backup` | `backups/.last_backup.toml` 中 version + core_hash 匹配 |
+| `full_cs` | `artifacts/full_cs/version` 中 version_name + core_hash 匹配 |
 | `version` | `(version_name, core_hash)` 在 PG 中已存在 |
 | `card_raw` | `SELECT COUNT(*) FROM card_raw WHERE version_id = %s` > 0 |
 | `card_tag` | `SELECT COUNT(*) FROM card_tag WHERE version_id = %s` > 0 |
@@ -20,7 +20,7 @@
 | `card_text` | `SELECT COUNT(*) FROM card_text WHERE version_id = %s` > 0 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
 | `set_registry` | `config/set_registry.toml` 存在且 metadata 匹配 |
-| `card_image` | `store/card_images/state.toml` 中 `current_version` 匹配 |
+| `card_image` | `artifacts/card_images/state.toml` 中 `current_version` 匹配 |
 
 ### 恢复 = 重新运行
 

@@ -1,6 +1,6 @@
 # full_cs — 全量反编译
 
-每次版本更新后，用 ilspycmd 全量反编译 `Assembly-CSharp.dll` 到 `store/full_cs/`。
+每次版本更新后，用 ilspycmd 全量反编译 `Assembly-CSharp.dll` 到 `artifacts/full_cs/`。
 
 产出是供其他工具和 AI 读取的 C# 参考数据。不存 PG、不做 diff、不用 git——每次删掉重建。
 
@@ -11,17 +11,17 @@
 | `install_path` | `infra/paths/` | 定位 `Assembly-CSharp.dll` |
 | `Assembly-CSharp.dll` | `<install_path>/Hearthstone_Data/Managed/Assembly-CSharp.dll` | 游戏 C# 代码 |
 | `ilspycmd` | 系统 PATH | .NET 反编译命令行工具 |
-| `version` | `store/full_cs/version` | 上次反编译的版本标识（`version_name: + core_hash:`） |
+| `version` | `artifacts/full_cs/version` | 上次反编译的版本标识（`version_name: + core_hash:`） |
 
 ## 输出
 
-`store/full_cs/` — 全部 C# 源文件（~4000 个 .cs） + `version` 文件。每次运行删除旧目录 → 重新生成。不纳入 git 管理。
+`artifacts/full_cs/` — 全部 C# 源文件（~4000 个 .cs） + `version` 文件。每次运行删除旧目录 → 重新生成。不纳入 git 管理。
 
 ## 处理流程
 
 ### 0. 检查是否已反编译
 
-读 `store/full_cs/version`，对比当前游戏 `product_db.read_version_str()` + `core_hash.compute()`。完全匹配 → 跳过后续步骤，直接退出。
+读 `artifacts/full_cs/version`，对比当前游戏 `product_db.read_version_str()` + `core_hash.compute()`。完全匹配 → 跳过后续步骤，直接退出。
 
 不匹配或文件不存在 → 进入步骤 1。
 
@@ -32,20 +32,20 @@
 ### 2. 删除旧数据 + 反编译
 
 ```bash
-rm -rf store/full_cs
+rm -rf artifacts/full_cs
 ilspycmd <install_path>/Hearthstone_Data/Managed/Assembly-CSharp.dll \
-    -p -o store/full_cs/
+    -p -o artifacts/full_cs/
 ```
 
 ilspycmd 不可用 → fatal。
 
 ### 3. 校验
 
-检查 `store/full_cs/` 非空即可。反编译失败 → fatal。
+检查 `artifacts/full_cs/` 非空即可。反编译失败 → fatal。
 
 ### 4. 写入版本文件
 
-写入 `store/full_cs/version`：`version_name: <version_str>\ncore_hash: <core_hash>\n`，供下次运行时对比跳步。
+写入 `artifacts/full_cs/version`：`version_name: <version_str>\ncore_hash: <core_hash>\n`，供下次运行时对比跳步。
 
 ## 消费者
 

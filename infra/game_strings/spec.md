@@ -1,10 +1,10 @@
 # game_strings — GameStrings.cs Map 解析
 
-从 `store/full_cs/GameStrings.cs` 定位 `public static Map<T, string>` 块，提取 `{enum_name: GLOBAL_KEY}` 字典。
+从 `artifacts/full_cs/GameStrings.cs` 定位 `public static Map<T, string>` 块，提取 `{enum_name: GLOBAL_KEY}` 字典。
 
 ## 前置依赖
 
-- `assets/full_cs/` — 产出 `store/full_cs/GameStrings.cs`
+- `assets/full_cs/` — 产出 `artifacts/full_cs/GameStrings.cs`
 
 ## API
 
@@ -20,7 +20,7 @@ game_strings.error_message(value) -> str
 
 ### `game_strings.load_map(map_name)`
 
-从 `store/full_cs/GameStrings.cs` 定位指定 Map 变量声明，解析每个 `{T.ENUM_NAME, "GLOBAL_KEY"}` 条目，返回 `{ENUM_NAME: GLOBAL_KEY}` 字典。
+从 `artifacts/full_cs/GameStrings.cs` 定位指定 Map 变量声明，解析每个 `{T.ENUM_NAME, "GLOBAL_KEY"}` 条目，返回 `{ENUM_NAME: GLOBAL_KEY}` 字典。
 
 ```python
 from src.infra.game_strings import game_strings
@@ -62,7 +62,7 @@ public static Map<TAG_CARD_SET, string> s_cardSetNames = new Map<TAG_CARD_SET, s
 
 | 场景 | 行为 |
 |------|------|
-| `store/full_cs/GameStrings.cs` 不存在 | error tuple |
+| `artifacts/full_cs/GameStrings.cs` 不存在 | error tuple |
 | 文件编码错误 | error tuple |
 | Map 变量未找到 | error tuple |
 | 块括号不匹配 | error tuple |

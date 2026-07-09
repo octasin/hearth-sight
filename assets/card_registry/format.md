@@ -1,6 +1,6 @@
 # card_registry — TOML 格式
 
-`store/card_registry.toml` 的字段定义。
+`artifacts/card_registry.toml` 的字段定义。
 
 ## 顶层结构
 

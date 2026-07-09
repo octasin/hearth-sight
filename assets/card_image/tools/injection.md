@@ -18,7 +18,7 @@
 |--------|------|
 | PNG 卡图 | `<游戏根目录>/export/<folder>/<outName>.png` |
 | DLL 覆盖 | 游戏目录 `Assembly-CSharp.dll` → 注入后版本 |
-| `render_blacklist.toml` | 确认崩溃卡列表（`store/card_images/`） |
+| `render_blacklist.toml` | 确认崩溃卡列表（`artifacts/card_images/`） |
 
 ## 架构
 
@@ -53,7 +53,7 @@ is_injected = b'A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00' in data
 - 在 `HearthstoneApplication.Awake()` 开头插入 `call AlphaToolLoader.Init()`
 - 替换 AntiCheat URL
 
-不再需要 `store/reference.dll`。
+不再需要 `artifacts/reference.dll`。
 
 ### 4. 启动游戏
 
@@ -86,7 +86,7 @@ is_injected = b'A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00' in data
 
 ### 6. 黑名单
 
-`store/card_images/render_blacklist.toml`：
+`artifacts/card_images/render_blacklist.toml`：
 
 ```toml
 version = 1

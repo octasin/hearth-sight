@@ -19,8 +19,8 @@ codegen 只在 **cs_changed = True** 时触发。即 decompile 步骤检测到 C
 
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
-| C# diff | `store/cardtext_cs/` git diff | ccb 据此判断哪些 builder 需要修改 |
-| `store/full_cs/` | `assets/full_cs/` 管道产出 | ccb 的附加上下文（`--add-dir`） |
+| C# diff | `artifacts/card_text_cs/` git diff | ccb 据此判断哪些 builder 需要修改 |
+| `artifacts/full_cs/` | `assets/full_cs/` 管道产出 | ccb 的附加上下文（`--add-dir`） |
 | renderer/ git 仓库 | `src/assets/card_text/renderer/.git` | 追踪 renderer 源码历史 |
 | 渲染前数据 | `_render_cards()` 返回的 rows | codegen 前用当前代码全量渲染 |
 | 渲染后数据 | `_render_cards()` 返回的 rows（reload 后） | codegen 后用新代码全量渲染 |
@@ -30,7 +30,7 @@ codegen 只在 **cs_changed = True** 时触发。即 decompile 步骤检测到 C
 | 输出项 | 目标 | 说明 |
 |--------|------|------|
 | 修改后的 renderer/ | `src/assets/card_text/renderer/` | ccb 直接编辑源文件 |
-| HTML 报告 | `store/codegen_reports/codegen_YYYY-MM-DD_HH-MM-SS.html` | 自包含 HTML，可在浏览器直接打开 |
+| HTML 报告 | `artifacts/codegen_reports/codegen_YYYY-MM-DD_HH-MM-SS.html` | 自包含 HTML，可在浏览器直接打开 |
 | renderer git commit | `renderer/.git` | codegen 前的源码基线提交 |
 | card_text 数据 | PG `card_text` 表 | codegen 后新代码的渲染结果 |
 
@@ -70,12 +70,12 @@ git commit -m "pre-codegen: <version_name> <timestamp>"
 
 ```bash
 ccb -p "<prompt>" \
-  --add-dir store/full_cs/ \
+  --add-dir artifacts/full_cs/ \
   --add-dir src/assets/card_text/renderer/ \
-  --add-dir store/cardtext_cs/
+  --add-dir artifacts/card_text_cs/
 ```
 
-**prompt 内容**：告知 ccb C# 代码已更新（`store/cardtext_cs/` 中有 uncommitted diff）、要求更新 `renderer/` 中的 Python 实现、指定 EntityDef（静态）路径为唯一正确路径、给出 C# → Python 的映射规则、明确各个 Python 文件的职责边界。
+**prompt 内容**：告知 ccb C# 代码已更新（`artifacts/card_text_cs/` 中有 uncommitted diff）、要求更新 `renderer/` 中的 Python 实现、指定 EntityDef（静态）路径为唯一正确路径、给出 C# → Python 的映射规则、明确各个 Python 文件的职责边界。
 
 **超时**：600 秒。ccb 不可用（不在 PATH）时 error，管道退出。
 
