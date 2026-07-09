@@ -275,9 +275,9 @@ def _run_one_batch(entries, batch_index, total_batches, game_root, current_dir, 
 
 
 def _preserve_player_log(batch_index, missing_count, crashed, tracker):
-    """Copy Player.log to store/logs/assets/ for post-mortem diagnostics."""
+    """Copy Player.log to logs/assets/ for post-mortem diagnostics."""
     from src.infra.paths import paths
-    log_dir = paths.root() / "store" / "logs" / "assets"
+    log_dir = paths.root() / "logs" / "assets"
     log_dir.mkdir(parents=True, exist_ok=True)
 
     tag = "crash" if crashed else f"missing{missing_count}"

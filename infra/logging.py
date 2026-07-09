@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def setup_logger(name: str, log_dir: str = "store/logs/assets") -> logging.Logger:
+def setup_logger(name: str, log_dir: str = "logs/assets") -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
