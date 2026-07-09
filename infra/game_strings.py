@@ -1,0 +1,53 @@
+import re
+from functools import cached_property
+from src.infra.base import InfraModule
+from src.infra.paths import paths
+
+
+class GameStringsModule(InfraModule):
+
+    @cached_property
+    def _source(self):
+        path = paths.root() / "store" / "full_cs" / "GameStrings.cs"
+        if not path.exists():
+            return self._err(f"GameStrings.cs not found: {path}")
+        try:
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            return self._err(f"Failed to read GameStrings.cs: {e}")
+
+    def load_map(self, map_name: str):
+        source = self._source
+        if self.is_error(source):
+            return source
+
+        pattern = rf"{re.escape(map_name)}\s*=\s*new\s+Map"
+        m = re.search(pattern, source)
+        if not m:
+            return self._err(f"Map not found: {map_name}")
+
+        start = source.index("{", m.start())
+        depth = 0
+        i = start
+        while i < len(source):
+            ch = source[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        else:
+            return self._err(f"Unclosed block in {map_name}")
+
+        block = source[start:i + 1]
+
+        entries: dict[str, str] = {}
+        for m in re.finditer(r'\{\s*(\w+)\.(\w+)\s*,\s*"([^"]+)"\s*\}', block):
+            entries[m.group(2)] = m.group(3)
+
+        return entries
+
+
+game_strings = GameStringsModule()

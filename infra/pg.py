@@ -1,0 +1,339 @@
+"""PostgreSQL lifecycle management.
+
+Does NOT inherit InfraModule. PG operations manage OS-level processes
+(pg_ctl, Windows services) where "data or error" sentinels are a poor fit:
+ensure_running() returns None, connect() returns a connection object, and
+failures are almost always fatal — callers have no graceful degradation path.
+Exceptions with full stack traces aid post-mortem diagnosis.
+"""
+
+import logging
+import os
+import shlex
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import psycopg2
+
+_CFG_PATH = Path(__file__).parent.parent.parent / "config" / "pg_config.toml"
+_SERVICE_NAME = "postgresql-x64-18"
+_DEFAULT_DATA_DIR = Path("D:/app/postgresql/data")
+
+
+def _load_config() -> dict[str, Any]:
+    if not _CFG_PATH.exists():
+        raise RuntimeError(f"pg config not found: {_CFG_PATH}")
+
+    import tomllib
+    with _CFG_PATH.open("rb") as f:
+        cfg = tomllib.load(f)
+
+    required = ("host", "port", "dbname", "user", "password")
+    for key in required:
+        if key not in cfg:
+            raise RuntimeError(f"pg_config.toml missing required field: {key}")
+    return cfg
+
+
+def _detect_data_dir(cfg: dict[str, Any]) -> Path:
+    if "data_dir" in cfg:
+        return Path(cfg["data_dir"])
+
+    try:
+        result = subprocess.run(
+            ["sc", "qc", _SERVICE_NAME],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
+        )
+        for line in result.stdout.splitlines():
+            if "BINARY_PATH_NAME" in line:
+                # Extract -D "path" from binary path
+                parts = shlex.split(line)
+                for i, p in enumerate(parts):
+                    if p == "-D" and i + 1 < len(parts):
+                        return Path(parts[i + 1])
+    except Exception:
+        pass
+
+    if _DEFAULT_DATA_DIR.exists():
+        return _DEFAULT_DATA_DIR
+
+    raise RuntimeError("cannot determine postgres data_dir")
+
+
+def _startup_was_recovery(data_dir: Path) -> bool | None:
+    """Check whether the most recent PG startup involved crash recovery.
+
+    Reads the latest PG log file; returns None if the log cannot be read.
+    """
+    log_dir = data_dir / "log"
+    if not log_dir.is_dir():
+        return None
+    log_files = sorted(log_dir.glob("postgresql-*.log"))
+    if not log_files:
+        return None
+    # PG on Chinese Windows writes logs in GBK; fall back to UTF-8
+    raw = log_files[-1].read_bytes()
+    for enc in ("gbk", "utf-8"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        return None
+    # Find the last startup line, then scan forward for recovery markers
+    startup_markers = ["starting PostgreSQL ", "正在启动 PostgreSQL "]
+    recovery_markers = [
+        "was not properly shut down",
+        "没有正确的关闭",
+        "starting archive recovery",
+        "自动恢复状态",
+        "redo starts",
+        "invalid record length",
+        "数据库系统中断",
+    ]
+    last_startup = -1
+    for m in startup_markers:
+        pos = text.rfind(m)
+        if pos > last_startup:
+            last_startup = pos
+    if last_startup == -1:
+        return None
+    tail = text[last_startup:]
+    for m in recovery_markers:
+        if m in tail:
+            return True
+    return False
+
+
+def _read_pid(data_dir: Path) -> int | None:
+    pid_file = data_dir / "postmaster.pid"
+    if not pid_file.exists():
+        return None
+    try:
+        first_line = pid_file.read_text(encoding="utf-8").splitlines()[0].strip()
+        return int(first_line)
+    except (ValueError, OSError, IndexError):
+        return None
+
+
+def _pid_is_alive(pid: int) -> bool:
+    try:
+        result = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5
+        )
+        return str(pid) in result.stdout
+    except Exception:
+        return False
+
+
+def _connect(cfg: dict[str, Any], connect_timeout: int = 3) -> Any:
+    return psycopg2.connect(
+        host=cfg["host"],
+        port=cfg["port"],
+        dbname=cfg["dbname"],
+        user=cfg["user"],
+        password=cfg["password"],
+        connect_timeout=connect_timeout,
+    )
+
+
+def connect() -> Any:
+    cfg = _load_config()
+    return _connect(cfg)
+
+
+def get_pg_connection() -> Any:
+    return connect()
+
+
+def is_running() -> bool:
+    try:
+        cfg = _load_config()
+        conn = _connect(cfg, connect_timeout=3)
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+def cleanup_stale_pid(data_dir: Path, logger: logging.Logger) -> bool:
+    pid = _read_pid(data_dir)
+    if pid is None:
+        return False
+    if not _pid_is_alive(pid):
+        pid_file = data_dir / "postmaster.pid"
+        pid_file.unlink()
+        logger.info(f"cleaned up stale postmaster.pid (PID {pid} not alive)")
+        return True
+    return False
+
+
+def kill_stuck_postgres(data_dir: Path, logger: logging.Logger) -> None:
+    pid = _read_pid(data_dir)
+    if pid is None:
+        return
+    if not _pid_is_alive(pid):
+        return
+    if is_running():
+        return
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, encoding="utf-8", errors="replace", timeout=10)
+    for _ in range(30):
+        if not _pid_is_alive(pid):
+            break
+        time.sleep(1)
+    pid_file = data_dir / "postmaster.pid"
+    if pid_file.exists():
+        pid_file.unlink()
+        logger.info(f"removed postmaster.pid after killing stuck PID {pid}")
+
+
+def ensure_running(logger: logging.Logger) -> None:
+    if is_running():
+        return
+
+    cfg = _load_config()
+    data_dir = _detect_data_dir(cfg)
+    logger.info(f"data_dir: {data_dir}")
+
+    cleanup_stale_pid(data_dir, logger)
+
+    pid = _read_pid(data_dir)
+    if pid is not None and _pid_is_alive(pid):
+        raise RuntimeError(
+            f"PostgreSQL PID {pid} is alive but not accepting connections. "
+            f"It may be stuck during startup/recovery. "
+            f"Manual check: pg_ctl status -D \"{data_dir}\". "
+            f"Force kill: taskkill /PID {pid} /F"
+        )
+
+    # Spawn PG with minimal env to avoid venv DLL leaks (STATUS_DLL_INIT_FAILED)
+    clean_env = {"SystemRoot": os.environ["SystemRoot"], "PATH": os.environ.get("PATH", "")}
+
+    # Try pg_ctl start
+    pg_ctl = data_dir.parent / "bin" / "pg_ctl.exe"
+    started = False
+    if pg_ctl.exists():
+        try:
+            subprocess.run(
+                [str(pg_ctl), "start", "-D", str(data_dir), "-w", "-t", "30"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=35, env=clean_env
+            )
+            started = True
+        except subprocess.TimeoutExpired:
+            logger.warning("pg_ctl start timed out")
+        except Exception as e:
+            logger.warning(f"pg_ctl start failed: {e}")
+
+    # Fallback: Windows service
+    if not started:
+        try:
+            subprocess.run(
+                ["net", "start", _SERVICE_NAME],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=30, env=clean_env
+            )
+        except subprocess.TimeoutExpired:
+            pass
+        except Exception:
+            pass
+
+    # Wait for ready
+    for _ in range(30):
+        if is_running():
+            logger.info("PostgreSQL is ready")
+            return
+        time.sleep(1)
+
+    raise RuntimeError(
+        f"PostgreSQL did not become ready after 30s. "
+        f"Check: pg_ctl status -D \"{data_dir}\""
+    )
+
+
+def get_pg_connection_with_retry(logger: logging.Logger) -> Any:
+    ensure_running(logger)
+    return get_pg_connection()
+
+
+# ── 完整性校验 ─────────────────────────────────────────────
+
+_TOAST_TABLES = (
+    "card_raw", "card_locale", "card_tag", "card_text",
+    "card_counterpart", "card_related",
+)
+
+
+def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
+    """Full-scan each TOAST-bearing table, relying on data_checksums to catch
+    page-level corruption.  Returns ``{table_name: "ok" | error_message}``.
+    """
+    if logger is None:
+        logger = logging.getLogger("pg_verify")
+    results: dict[str, str] = {}
+    try:
+        conn = connect()
+    except Exception as e:
+        msg = f"failed to connect: {e}"
+        logger.info(f"[pg verify] {msg}")
+        return {"_connect": msg}
+    try:
+        cur = conn.cursor()
+        for table in _TOAST_TABLES:
+            try:
+                cur.execute(f"SELECT count(*) FROM {table}")
+                cur.fetchone()
+                results[table] = "ok"
+                logger.info(f"[pg verify] {table}: ok")
+            except Exception as e:
+                results[table] = str(e).rstrip("\n")
+                logger.info(f"[pg verify] {table}: CORRUPT — {e}")
+    finally:
+        conn.close()
+    return results
+
+
+def diagnose(logger: logging.Logger | None = None, full: bool = False) -> None:
+    if logger is None:
+        logger = logging.getLogger("pg_diagnose")
+
+    try:
+        cfg = _load_config()
+    except RuntimeError as e:
+        logger.info(f"[pg diagnose] config error: {e}")
+        return
+
+    data_dir = _detect_data_dir(cfg)
+    logger.info(f"[pg diagnose] data_dir: {data_dir}")
+    logger.info(f"[pg diagnose] host={cfg['host']} port={cfg['port']} dbname={cfg['dbname']}")
+
+    running = is_running()
+    logger.info(f"[pg diagnose] accepting connections: {running}")
+
+    pid = _read_pid(data_dir)
+    if pid is not None:
+        alive = _pid_is_alive(pid)
+        logger.info(f"[pg diagnose] postmaster.pid PID={pid}, alive={alive}")
+        if alive and not running:
+            logger.info("[pg diagnose] ISSUE: PID alive but not accepting — may be stuck during startup/recovery")
+    else:
+        logger.info("[pg diagnose] no postmaster.pid")
+
+    if full:
+        logger.info("[pg diagnose] full integrity scan...")
+        results = verify_integrity(logger)
+        corrupt = [t for t, s in results.items() if s != "ok"]
+        if corrupt:
+            logger.info(f"[pg diagnose] INTEGRITY FAIL: {len(corrupt)} table(s) corrupt — {corrupt}")
+        else:
+            logger.info("[pg diagnose] integrity: all tables ok")
+    else:
+        was_recovery = _startup_was_recovery(data_dir)
+        if was_recovery:
+            logger.info("[pg diagnose] last startup was crash recovery — consider diagnose(full=True)")
+        elif was_recovery is None:
+            logger.info("[pg diagnose] cannot determine whether last startup was crash recovery")

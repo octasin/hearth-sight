@@ -1,0 +1,140 @@
+import importlib
+import sys
+from collections import deque
+
+from src.infra.logging import setup_logger, ErrorTracker
+
+# (name, display_name, dependencies, module_path)
+#
+# 依赖分两类：
+#   数据依赖 — B 真正读取 A 的产出（PG 表 / 文件），漏掉会运行时出错
+#   顺序锁   — B 不读 A 的产出，但必须 A 完成后 B 才开始
+#
+# 顺序锁的典型用途：
+#   card_text 是所有 PG 写入中最复杂的一步——如果有前置步骤出错（数据残缺、
+#     字段类型异常），文本渲染大概率也会崩。声明依赖所有其他 PG 写入步骤，
+#     确保 card_text 是最后一个写 PG 的：前置步骤干净 → 再跑渲染，前置有问题
+#     → 尽早暴露，不浪费时间去跑注定失败的复杂渲染
+#   card_image 导出卡图需要巨量时间（数千张卡 × 每张数秒）。声明依赖所有
+#     步骤，确保它是整个管道的最后一步：不在它后面再接任何东西，前置异常
+#     尽早暴露，不浪费数小时去渲染注定要重跑的批次
+STEPS = [
+    # 无依赖 — 独立运行
+    ("backup",           "backup",           [],                                                          "src.assets.backup"),
+    ("full_cs",          "full_cs",          [],                                                          "src.assets.full_cs"),
+    ("version",          "version",          [],                                                          "src.assets.version"),
+    # 数据依赖 version
+    ("card_raw",         "card_raw",         ["version"],                                                 "src.assets.card_raw"),
+    # 数据依赖 version + card_raw
+    ("card_tag",         "card_tag",         ["version", "card_raw"],                                     "src.assets.card_tag"),
+    ("card_counterpart", "card_counterpart", ["version", "card_raw"],                                     "src.assets.card_counterpart"),
+    ("card_related",     "card_related",     ["version", "card_raw"],                                     "src.assets.card_related"),
+    # card_text: card_raw/card_tag 数据依赖 + card_counterpart/card_related 顺序锁（PG 写屏障）
+    ("card_text",        "card_text",        ["version", "card_raw", "card_tag",
+                                              "card_counterpart", "card_related"],                         "src.assets.card_text"),
+    # tag_registry: card_raw/card_tag 数据依赖 + full_cs/card_text 顺序锁
+    ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
+                                              "full_cs", "card_text"],                                    "src.assets.tag_registry"),
+    # set_registry: version 数据依赖 + full_cs/card_text 顺序锁
+    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.assets.set_registry"),
+    # card_image: backup/version/card_raw/card_tag/card_text 数据依赖 + tag_registry/set_registry 顺序锁（末端锚点）
+    ("card_image",       "card_image",       ["backup", "version", "card_raw", "card_tag",
+                                              "card_text", "tag_registry", "set_registry"],               "src.assets.card_image"),
+]
+
+
+def main():
+    logger = setup_logger("pipeline")
+    tracker = ErrorTracker(logger)
+    tracker.info("Pipeline started")
+
+    step_map = {name: (display, deps, path) for name, display, deps, path in STEPS}
+    order = _topological_order(step_map)
+
+    results = []
+    for name in order:
+        display, _, module_path = step_map[name]
+
+        if module_path is None:
+            tracker.info(f"[{display}] skipped — not implemented")
+            results.append((name, "not_implemented"))
+            continue
+
+        tracker.info(f"[{display}] running...")
+        status = _run_step(name, module_path, tracker)
+        results.append((name, status))
+
+    _report(results, tracker)
+    tracker.summary_and_exit()
+
+
+def _topological_order(step_map):
+    """Kahn's algorithm — returns step names in dependency order."""
+    in_degree = {name: len(deps) for name, (_, deps, _) in step_map.items()}
+    # Also include any dep names that aren't in step_map (shouldn't happen, but safe)
+    for _, deps, _ in step_map.values():
+        for d in deps:
+            if d not in in_degree:
+                in_degree[d] = 0
+
+    queue = deque(name for name, deg in in_degree.items() if deg == 0)
+    order = []
+    while queue:
+        name = queue.popleft()
+        order.append(name)
+        for other, (_, deps, _) in step_map.items():
+            if name in deps:
+                in_degree[other] -= 1
+                if in_degree[other] == 0:
+                    queue.append(other)
+
+    if len(order) != len(step_map):
+        missing = set(step_map) - set(order)
+        raise RuntimeError(f"Circular dependency detected — unresolved: {missing}")
+
+    return order
+
+
+def _run_step(name, module_path, tracker):
+    try:
+        mod = importlib.import_module(module_path)
+        mod.main()
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1
+        if code == 0:
+            tracker.info(f"[{name}] completed")
+            return "completed"
+        elif code == 2:
+            tracker.info(f"[{name}] completed with errors")
+            return "completed_with_errors"
+        else:
+            tracker.error(f"[{name}] FATAL — pipeline stopped")
+            return "fatal"
+    except Exception as e:
+        tracker.error(f"[{name}] exception: {e}")
+        return "exception"
+
+    tracker.info(f"[{name}] completed")
+    return "completed"
+
+
+def _report(results, tracker):
+    tracker.info("=" * 48)
+    tracker.info("Pipeline summary:")
+    for name, status in results:
+        label = {
+            "completed": "OK",
+            "completed_with_errors": "OK (errors)",
+            "not_implemented": "SKIP (not implemented)",
+            "fatal": "FATAL",
+            "exception": "EXCEPTION",
+        }.get(status, status)
+        tracker.info(f"  {name:20s} {label}")
+
+    fatal = any(s in ("fatal", "exception") for _, s in results)
+    if fatal:
+        tracker.error("Pipeline stopped due to fatal error — fix and re-run")
+
+
+if __name__ == "__main__":
+    main()
