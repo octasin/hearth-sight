@@ -134,30 +134,27 @@ def _get_variants(card):
 
 # ── Entry generation ──────────────────────────────────────────────────────────
 
-def generate_entries(cards, blacklist_entries=None):
+def generate_entries(cards, blacklist_dbf_ids=None):
     """Generate render Entry objects for all exportable cards.
 
-    Filters blacklist types and crash-confirmed cards. Returns list of Entry dicts.
-    Each dict includes 'dbf_id' (not a change_card.json field, used by batching).
+    Filters blacklist types and render_blacklist.toml entries.
+    Returns list of Entry dicts. Each dict includes 'dbf_id'
+    (not a change_card.json field, used by batching).
     """
-    confirmed_cards = set()
-    if blacklist_entries:
-        confirmed_cards = {
-            cid for cid, e in blacklist_entries.items()
-            if e.get("status") == "confirmed"
-        }
+    if blacklist_dbf_ids is None:
+        blacklist_dbf_ids = set()
 
     entries = []
-    filtered_blacklist = 0
-    filtered_crash = 0
+    filtered_blacklist = 0  # type blacklisted
+    filtered_bl = 0         # render_blacklist.toml
 
     for card in cards:
         if card.card_type in BLACKLIST_TYPES:
             filtered_blacklist += 1
             continue
 
-        if card.guid in confirmed_cards:
-            filtered_crash += 1
+        if card.dbf_id in blacklist_dbf_ids:
+            filtered_bl += 1
             continue
 
         is_golden = (
@@ -187,4 +184,4 @@ def generate_entries(cards, blacklist_entries=None):
                 "outName": f"{card.dbf_id}{suffix}",
             })
 
-    return entries, filtered_blacklist, filtered_crash
+    return entries, filtered_blacklist, filtered_bl

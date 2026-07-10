@@ -12,7 +12,7 @@ from .scope import read_state, determine_scope, detect_changes
 from .entries import load_cards, generate_entries
 from .render import (
     check_injection, run_injection, split_batches, run_render_loop,
-    load_blacklist,
+    load_blacklist, _load_checkpoint,
 )
 
 
@@ -23,6 +23,7 @@ ARTIFACTS = PROJECT_ROOT / "artifacts"
 CARD_IMAGES_DIR = ARTIFACTS / "card_images"
 CURRENT_DIR = CARD_IMAGES_DIR / "current"
 PREVIOUS_DIR = CARD_IMAGES_DIR / "previous"
+STAGING_DIR = CARD_IMAGES_DIR / "staging"
 IMAGE_STATE = CARD_IMAGES_DIR / "state.toml"
 BLACKLIST_PATH = CARD_IMAGES_DIR / "render_blacklist.toml"
 CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
@@ -39,20 +40,21 @@ def main():
         version_id, version_name, core_hash = _get_latest_version(conn)
         _step_check_complete(version_name, core_hash, tracker)
         scope, prev_version_id = _step_determine_scope(conn, tracker)
-        blacklist_entries = load_blacklist(BLACKLIST_PATH, version_name)
-        dbf_ids = _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
+        blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
+        dbf_ids, deleted_ids = _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
         cards = load_cards(conn, version_id, dbf_ids)
-        entries, filtered_bl, filtered_crash = generate_entries(cards, blacklist_entries)
+        entries, filtered_type, filtered_blist = generate_entries(cards, blacklist_dbf_ids)
 
         tracker.info(
             f"Generated {len(entries)} render entries "
-            f"(type_blacklisted: {filtered_bl}, crash_blacklisted: {filtered_crash})"
+            f"(type_blacklisted: {filtered_type}, blist_blacklisted: {filtered_blist})"
         )
 
-        _step_rotate_dirs(scope, dbf_ids, tracker)
+        _step_prepare_staging(version_name, core_hash, scope, tracker)
 
         if entries:
-            _step_render(entries, game_root, version_name, tracker, blacklist_entries)
+            _step_render(entries, game_root, version_name, core_hash, scope, tracker)
+            _step_finalize_dirs(dbf_ids, deleted_ids, tracker)
         else:
             tracker.info("No entries to render")
 
@@ -125,66 +127,111 @@ def _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
             )
             dbf_ids = [row[0] for row in cur.fetchall()]
         tracker.info(f"Full export: {len(dbf_ids)} cards")
-        return dbf_ids
+        return dbf_ids, set()
 
     changed = detect_changes(conn, version_id, prev_version_id)
     tracker.info(f"Incremental: {len(changed)} cards changed")
 
-    # Also check for missing WebP images
+    # Detect deleted cards (old version has them, new version doesn't)
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT dbf_id FROM card_raw WHERE version_id = %s ORDER BY dbf_id",
-            (version_id,),
-        )
-        all_ids = [row[0] for row in cur.fetchall()]
+        cur.execute("""
+            SELECT dbf_id FROM card_raw WHERE version_id = %s
+            EXCEPT
+            SELECT dbf_id FROM card_raw WHERE version_id = %s
+        """, (prev_version_id, version_id))
+        deleted = {row[0] for row in cur.fetchall()}
+    if deleted:
+        tracker.info(f"  (including {len(deleted)} deleted cards)")
 
-    missing = 0
-    for dbf_id in all_ids:
-        if dbf_id in changed:
-            continue
-        webp = CURRENT_DIR / f"{dbf_id}.webp"
-        if not webp.exists() or webp.stat().st_size == 0:
-            changed.add(dbf_id)
-            missing += 1
-
-    if missing > 0:
-        tracker.info(f"  (including {missing} cards with missing/corrupt images)")
-
-    return changed
+    return changed, deleted
 
 
-def _step_rotate_dirs(scope, dbf_ids, tracker):
+def _step_prepare_staging(version_name, core_hash, scope, tracker):
+    """Prepare staging/ for rendering.
+
+    Checks checkpoint metadata — if version_name + core_hash + scope all match,
+    this is a resume: copy completed batch WebP files from current/ to staging/
+    (so finalize can safely swap current/ → previous/ → staging/ → current/).
+    Otherwise clean slate.
+    """
     CURRENT_DIR.mkdir(parents=True, exist_ok=True)
     PREVIOUS_DIR.mkdir(parents=True, exist_ok=True)
 
-    if scope == "full":
+    ck = _load_checkpoint(CHECKPOINT_PATH, version_name, core_hash, scope)
+    if ck and ck.get("completed"):
+        tracker.info(f"Resuming: {len(ck['completed'])} batches already completed")
+        # Copy completed batch files from current/ to staging/
+        staging_files = set()
+        if STAGING_DIR.exists():
+            staging_files = {p.name for p in STAGING_DIR.glob("*.webp")}
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
+        copied = 0
         for f in CURRENT_DIR.glob("*.webp"):
-            f.unlink()
-        for f in PREVIOUS_DIR.glob("*.webp"):
-            f.unlink()
-        tracker.info("Cleared current/ and previous/ for full export")
+            if f.name not in staging_files:
+                try:
+                    shutil.copy2(str(f), str(STAGING_DIR / f.name))
+                    copied += 1
+                except OSError:
+                    pass
+        if copied > 0:
+            tracker.info(f"Copied {copied} existing WebP files to staging/")
     else:
-        # Always clear previous/ — it's a diff view, not a version archive
-        for f in PREVIOUS_DIR.glob("*.webp"):
-            f.unlink()
-
-        # Move changed cards from current/ to previous/ for comparison
-        moved = 0
-        for dbf_id in dbf_ids:
-            for suffix in ("", "_bgs", "_hero"):
-                src = CURRENT_DIR / f"{dbf_id}{suffix}.webp"
-                dst = PREVIOUS_DIR / f"{dbf_id}{suffix}.webp"
-                if src.exists():
-                    try:
-                        shutil.move(str(src), str(dst))
-                        moved += 1
-                    except OSError:
-                        shutil.copy2(str(src), str(dst))
-        if moved > 0:
-            tracker.info(f"Moved {moved} images to previous/")
+        if STAGING_DIR.exists():
+            for f in STAGING_DIR.glob("*.webp"):
+                f.unlink()
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _step_render(entries, game_root, version_name, tracker, blacklist_entries):
+def _step_finalize_dirs(dbf_ids, deleted_ids, tracker):
+    """Move images into place after all batches complete.
+
+    Handles three version-change operations:
+      - 增: staging/ → current/
+      - 改: current/ old → previous/, staging/ new → current/
+      - 删: current/ old → previous/
+    """
+    # All cards whose old version should go to previous/
+    old_set = set(dbf_ids) | deleted_ids
+
+    # Clear previous/ (diff view, not an archive)
+    for f in PREVIOUS_DIR.glob("*.webp"):
+        f.unlink()
+
+    # Move old versions from current/ to previous/
+    moved = 0
+    for dbf_id in old_set:
+        for suffix in ("", "_bgs", "_hero"):
+            src = CURRENT_DIR / f"{dbf_id}{suffix}.webp"
+            dst = PREVIOUS_DIR / f"{dbf_id}{suffix}.webp"
+            if src.exists():
+                try:
+                    shutil.move(str(src), str(dst))
+                    moved += 1
+                except OSError:
+                    shutil.copy2(str(src), str(dst))
+    if moved > 0:
+        tracker.info(f"Moved {moved} old images to previous/")
+
+    # Move staging/ → current/
+    count = 0
+    for f in STAGING_DIR.glob("*.webp"):
+        dst = CURRENT_DIR / f.name
+        try:
+            shutil.move(str(f), str(dst))
+            count += 1
+        except OSError:
+            shutil.copy2(str(f), str(dst))
+    if count > 0:
+        tracker.info(f"Moved {count} new images from staging/ to current/")
+
+    # Clean up staging/
+    try:
+        STAGING_DIR.rmdir()
+    except OSError:
+        pass
+
+
+def _step_render(entries, game_root, version_name, core_hash, scope, tracker):
     dll_path = Path(game_root) / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll"
 
     if not dll_path.exists():
@@ -205,8 +252,9 @@ def _step_render(entries, game_root, version_name, tracker, blacklist_entries):
                  + ", ".join(f"batch_{i+1}={len(b)}" for i, b in enumerate(batches)))
 
     total_collected = run_render_loop(
-        batches, game_root, CURRENT_DIR, tracker, blacklist_entries,
+        batches, game_root, STAGING_DIR, tracker,
         checkpoint_path=CHECKPOINT_PATH, version_name=version_name,
+        core_hash=core_hash, scope=scope,
     )
     tracker.info(f"Render complete: {total_collected} images collected")
 

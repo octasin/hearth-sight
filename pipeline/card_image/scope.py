@@ -52,9 +52,9 @@ def detect_changes(conn, curr_vid, prev_vid):
 
     Checks four aspects:
     - New cards (dbf_id not in previous version)
-    - guid changed (card_raw)
     - Tags changed (card_tag table — does NOT touch card_raw JSONB)
     - export_text changed (card_text table)
+    - name changed (card_locale table)
     """
     changed = set()
     with conn.cursor() as cur:
@@ -64,16 +64,6 @@ def detect_changes(conn, curr_vid, prev_vid):
             EXCEPT
             SELECT dbf_id FROM card_raw WHERE version_id = %s
         """, (curr_vid, prev_vid))
-        changed.update(row[0] for row in cur.fetchall())
-
-        # guid changed
-        cur.execute("""
-            SELECT curr.dbf_id
-            FROM card_raw curr
-            JOIN card_raw prev ON prev.version_id = %s AND prev.dbf_id = curr.dbf_id
-            WHERE curr.version_id = %s
-              AND curr.guid IS DISTINCT FROM prev.guid
-        """, (prev_vid, curr_vid))
         changed.update(row[0] for row in cur.fetchall())
 
         # Tags changed (card_tag table)
@@ -115,6 +105,19 @@ def detect_changes(conn, curr_vid, prev_vid):
             WHERE curr.version_id = %s
               AND curr.export_text IS DISTINCT FROM prev.export_text
             GROUP BY curr.dbf_id
+        """, (prev_vid, curr_vid))
+        changed.update(row[0] for row in cur.fetchall())
+
+        # name changed (card_locale table)
+        cur.execute("""
+            SELECT curr.dbf_id
+            FROM card_locale curr
+            JOIN card_locale prev
+              ON prev.version_id = %s
+             AND prev.dbf_id = curr.dbf_id
+             AND prev.locale = curr.locale
+            WHERE curr.version_id = %s
+              AND curr.name IS DISTINCT FROM prev.name
         """, (prev_vid, curr_vid))
         changed.update(row[0] for row in cur.fetchall())
 
