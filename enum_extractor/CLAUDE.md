@@ -22,6 +22,6 @@ cp bin/Release/net10.0/win-x64/enum_extractor.exe ../../bin/enum_extractor.exe
 
 ## 消费者
 
-- `infra/enum_extractor/` — Python 封装，供 asset 管道调用
-- `assets/tag_registry/` — 通过 infra 封装间接使用
-- `assets/set_registry/` — 通过 infra 封装间接使用
+- `infra/enum_extractor/` — Python 封装，供 pipeline step 调用
+- `pipeline/tag_registry/` — 通过 infra 封装间接使用
+- `pipeline/set_registry/` — 通过 infra 封装间接使用

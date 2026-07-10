@@ -373,7 +373,7 @@ public partial class AlphaTool : MonoBehaviour
 			}
 			if (texture2D != null)
 			{
-				try { SnapshotCamera.SavePNG(texture2D, (outName != "") ? outName : cardId, folder); }
+				try { SnapshotCamera.SaveWebP(texture2D, (outName != "") ? outName : cardId, folder); }
 				finally { UnityEngine.Object.Destroy(texture2D); }
 				_CleanupCheckpoint(checkpointPath);
 				UnityEngine.Object.Destroy(gameObject);
@@ -438,7 +438,7 @@ public partial class AlphaTool : MonoBehaviour
 			Texture2D texture2D = camera.TakeObjectSnapshot(cameraTarget, width, height);
 			if (texture2D != null)
 			{
-				try { SnapshotCamera.SavePNG(texture2D, "_0000", cardId); }
+				try { SnapshotCamera.SaveWebP(texture2D, "_0000", cardId); }
 				finally { UnityEngine.Object.Destroy(texture2D); }
 			}
 			yield return new WaitForEndOfFrame();
@@ -471,7 +471,7 @@ public partial class AlphaTool : MonoBehaviour
 		{
 			animation.Sample();
 			Texture2D texture2D = camera.TakeObjectSnapshot(cameraTarget, width, height);
-			SnapshotCamera.SavePNG(texture2D, "_0000", cardId);
+			SnapshotCamera.SaveWebP(texture2D, "_0000", cardId);
 			UnityEngine.Object.Destroy(texture2D);
 			yield return new WaitForEndOfFrame();
 			UnityEngine.Object.Destroy(cameraTarget);
@@ -492,7 +492,7 @@ public partial class AlphaTool : MonoBehaviour
 			}
 			animation.Sample();
 			Texture2D texture2D2 = camera.TakeObjectSnapshot(cameraTarget, width, height);
-			try { SnapshotCamera.SavePNG(texture2D2, frameIndex.ToString("D4"), "signature_frame/" + cardId); }
+			try { SnapshotCamera.SaveWebP(texture2D2, frameIndex.ToString("D4"), "signature_frame/" + cardId); }
 			finally { UnityEngine.Object.Destroy(texture2D2); }
 			yield return new WaitForEndOfFrame();
 			num5 = frameIndex;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using UnityEngine;
 
@@ -65,6 +66,11 @@ public class SnapshotCamera : MonoBehaviour
 
 	public static FileInfo SavePNG(byte[] bytes, string filename = "", string directory = "")
 	{
+		return SnapshotCamera.SaveImage(bytes, filename, directory, ".png");
+	}
+
+	private static FileInfo SaveImage(byte[] bytes, string filename, string directory, string extension)
+	{
 		string targetPath;
 		string defaultPath = Path.Combine(Application.dataPath, "..", "Snapshots");
 
@@ -113,7 +119,7 @@ public class SnapshotCamera : MonoBehaviour
 		}
 
 		// 4. 最终保存
-		string finalFilePath = Path.Combine(targetPath, filename + ".png");
+		string finalFilePath = Path.Combine(targetPath, filename + extension);
 		File.WriteAllBytes(finalFilePath, bytes);
 
 		return new FileInfo(finalFilePath);
@@ -127,6 +133,57 @@ public class SnapshotCamera : MonoBehaviour
 			return null;
 		}
 		return SnapshotCamera.SavePNG(png, filename, directory);
+	}
+
+	// ── WebP encoding via libwebp P/Invoke ──────────────────────────────
+
+	[DllImport("libwebp", CallingConvention = CallingConvention.Cdecl)]
+	private static extern UIntPtr WebPEncodeLosslessRGBA(
+		IntPtr rgba, int width, int height, int stride, out IntPtr output);
+
+	[DllImport("libwebp", CallingConvention = CallingConvention.Cdecl)]
+	private static extern void WebPFree(IntPtr ptr);
+
+	public static FileInfo SaveWebP(Texture2D tex, string filename = "", string directory = "")
+	{
+		// Unity GetPixels32 returns bottom-to-top; libwebp expects top-to-bottom — flip rows.
+		Color32[] src = tex.GetPixels32();
+		int w = tex.width;
+		int h = tex.height;
+		Color32[] flipped = new Color32[src.Length];
+		for (int y = 0; y < h; y++)
+			Array.Copy(src, (h - 1 - y) * w, flipped, y * w, w);
+
+		GCHandle handle = GCHandle.Alloc(flipped, GCHandleType.Pinned);
+		try
+		{
+			IntPtr output;
+			UIntPtr size = WebPEncodeLosslessRGBA(
+				handle.AddrOfPinnedObject(), w, h, w * 4, out output);
+
+			int actualSize = (int)size;
+			if (actualSize == 0 || output == IntPtr.Zero)
+			{
+				Debug.LogWarning($"[inject] SaveWebP — encoding failed for '{filename}', size={actualSize}");
+				return null;
+			}
+
+			byte[] webp = new byte[actualSize];
+			Marshal.Copy(output, webp, 0, actualSize);
+			WebPFree(output);
+
+			return SnapshotCamera.SaveImage(webp, filename, directory, ".webp");
+		}
+		catch (DllNotFoundException ex)
+		{
+			Debug.LogWarning($"[inject] SaveWebP — libwebp.dll not found, falling back to PNG: {ex.Message}");
+			return SnapshotCamera.SavePNG(tex, filename, directory);
+		}
+		finally
+		{
+			if (handle.IsAllocated)
+				handle.Free();
+		}
 	}
 
 	private void SetLayersRecursively(GameObject gameObject)

@@ -105,7 +105,7 @@ tools\src\injected\smoke_test.cmd
 uv run python tools\src\injected\smoke_test.py
 ```
 
-脚本自动完成：编译 DLL → 部署 → 清理旧产物 → 启动游戏等待退出 → 检查 PNG/Player.log/.batch_start → 生成 HTML 审查页 → 打开浏览器。
+脚本自动完成：编译 DLL → 部署 → 清理旧产物 → 启动游戏等待退出 → 检查 WebP/Player.log/.batch_start → 生成 HTML 审查页 → 打开浏览器。
 
 ### 测试覆盖
 
@@ -128,6 +128,6 @@ uv run python tools\src\injected\smoke_test.py
 
 ### 判定
 
-- 所有 PNG 合法生成 → PASS
-- 缺失 PNG / Player.log 含 inject exception / `.batch_start` 残留 → FAIL
+- 所有 WebP 合法生成 → PASS
+- 缺失 WebP / Player.log 含 inject exception / `.batch_start` 残留 → FAIL
 - HTML 自动打开，检查后没问题继续，有问题喊停

@@ -127,9 +127,9 @@ def wait_game(timeout: float = 300.0):
 
 
 def check(run_dir: Path, game_dir: Path):
-    """Return (pngs, errors, batch_start_clean)."""
-    pngs = sorted(f for f in run_dir.iterdir() if f.suffix == ".png")
-    png_names = [p.name for p in pngs]
+    """Return (webps, errors, batch_start_clean)."""
+    webps = sorted(f for f in run_dir.iterdir() if f.suffix == ".webp")
+    webp_names = [p.name for p in webps]
     errors = []
     if LOG_PATH.exists():
         with open(LOG_PATH, "r", encoding="utf-8", errors="replace") as fh:
@@ -141,16 +141,16 @@ def check(run_dir: Path, game_dir: Path):
     ck_dir = game_dir / "export" / "checkpoints"
     batch_start = ck_dir / ".batch_start"
     clean_ck = not batch_start.exists() if ck_dir.is_dir() else True
-    return png_names, errors, clean_ck
+    return webp_names, errors, clean_ck
 
 
-def generate_html(run_dir: Path, pngs: list[str]):
+def generate_html(run_dir: Path, webps: list[str]):
     """Generate review.html in run_dir, return path."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     cards_html = ""
     for c in CARDS:
-        fname = c["outName"] + ".png"
-        rendered = fname in pngs
+        fname = c["outName"] + ".webp"
+        rendered = fname in webps
         cls = "pass" if rendered else "fail"
         badges = ""
         for m in c["mode"].split("+"):
@@ -195,7 +195,7 @@ def generate_html(run_dir: Path, pngs: list[str]):
 </style></head>
 <body>
 <h1>AlphaTool Smoke Test</h1>
-<p class="sub">{now} &middot; {len(pngs)}/{len(CARDS)} rendered &middot; {run_dir.name}</p>
+<p class="sub">{now} &middot; {len(webps)}/{len(CARDS)} rendered &middot; {run_dir.name}</p>
 <div class="grid">{cards_html}</div>
 </body></html>"""
     path = run_dir / "review.html"
@@ -236,8 +236,8 @@ def main():
 
     # 3. Check
     print("[3/4] Checking results...")
-    pngs, errors, ck_clean = check(run_dir, game_dir)
-    print(f"      PNGs: {len(pngs)}/{len(CARDS)}")
+    webps, errors, ck_clean = check(run_dir, game_dir)
+    print(f"      WebPs: {len(webps)}/{len(CARDS)}")
     print(f"      Errors in log: {len(errors)}")
     print(f"      .batch_start cleaned: {ck_clean}")
     for e in errors:
@@ -245,12 +245,12 @@ def main():
 
     # 4. Generate HTML + open
     print("[4/4] Generating review page...")
-    html_path = generate_html(run_dir, pngs)
+    html_path = generate_html(run_dir, webps)
     webbrowser.open(html_path)
     print(f"      Opened: {html_path}")
 
-    ok = len(pngs) == len(CARDS) and len(errors) == 0 and ck_clean
-    print(f"\n{'PASS' if ok else 'FAIL'} — {len(pngs)}/{len(CARDS)} PNGs, {len(errors)} errors, batch_start={'clean' if ck_clean else 'LEAKED'}")
+    ok = len(webps) == len(CARDS) and len(errors) == 0 and ck_clean
+    print(f"\n{'PASS' if ok else 'FAIL'} — {len(webps)}/{len(CARDS)} WebPs, {len(errors)} errors, batch_start={'clean' if ck_clean else 'LEAKED'}")
     sys.exit(0 if ok else 1)
 
 
