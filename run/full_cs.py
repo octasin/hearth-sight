@@ -1,3 +1,3 @@
-from src.assets.full_cs import main
+from src.pipeline.full_cs import main
 
 main()

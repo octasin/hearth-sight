@@ -1,3 +1,3 @@
-from src.assets.version import main
+from src.pipeline.version import main
 
 main()

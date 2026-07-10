@@ -1,3 +1,3 @@
-from src.assets.card_counterpart import main
+from src.pipeline.card_counterpart import main
 
 main()
