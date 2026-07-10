@@ -6,7 +6,7 @@
 
 ```
 logs/
-├── assets/                # 资产管道日志
+├── pipeline/                # 资产管道日志
 │   ├── version.log
 │   ├── card_raw.log         # 含 card_locale（同管道产出）
 │   ├── card_tag.log
@@ -20,7 +20,7 @@ logs/
 └── web/                   # Web 服务日志（uvicorn 自行管理）
 ```
 
-每个管道写入 `logs/assets/<asset>.log`。Web 服务日志由 uvicorn 管理，不在此 spec 范围内。
+每个管道写入 `logs/pipeline/<asset>.log`。Web 服务日志由 uvicorn 管理，不在此 spec 范围内。
 
 ## 级别
 

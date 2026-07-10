@@ -4,7 +4,7 @@
 
 ## 前置依赖
 
-- `assets/full_cs/` — 产出 `artifacts/full_cs/GameStrings.cs`
+- `pipeline/full_cs/` — 产出 `artifacts/full_cs/GameStrings.cs`
 
 ## API
 
@@ -32,7 +32,7 @@ if game_strings.is_error(csn):
 
 ## 文件格式
 
-GameStrings.cs 为 ilspycmd 反编译产物（`assets/full_cs/`）。每个 Map 变量结构固定：
+GameStrings.cs 为 ilspycmd 反编译产物（`pipeline/full_cs/`）。每个 Map 变量结构固定：
 
 ```csharp
 public static Map<TAG_CARD_SET, string> s_cardSetNames = new Map<TAG_CARD_SET, string>
@@ -71,5 +71,5 @@ public static Map<TAG_CARD_SET, string> s_cardSetNames = new Map<TAG_CARD_SET, s
 
 | 模块 | 用途 |
 |------|------|
-| `assets/tag_registry/` | Step 4：8 个元数据 Map（`s_classNames`、`s_raceNames` 等） |
-| `assets/set_registry/` | Step 6：`s_cardSetNames` |
+| `pipeline/tag_registry/` | Step 4：8 个元数据 Map（`s_classNames`、`s_raceNames` 等） |
+| `pipeline/set_registry/` | Step 6：`s_cardSetNames` |

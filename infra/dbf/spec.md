@@ -81,9 +81,9 @@ dbf 模块不判级——所有失败（dbf 不存在、加载异常、asset 缺
 
 | 模块 | 用途 |
 |------|------|
-| `assets/card_raw/` | `read_records("CARD")`、`read_records("CARD_TAG")`、`read_records("CARD_SET_TIMING")`、`read_event_map()` |
-| `assets/card_tag/` | `read_records("CARD_TAG")` |
-| `assets/tag_registry/` | `read_records("CARD_RACE")`、`read_records("KEYWORD_TEXT")` |
-| `assets/set_registry/` | `read_records("CARD_SET")`、`read_event_map()` |
-| `assets/card_related/` | `read_records("RELATED_CARDS")` |
-| `assets/card_counterpart/` | `read_records("COUNTERPART_CARDS")` |
+| `pipeline/card_raw/` | `read_records("CARD")`、`read_records("CARD_TAG")`、`read_records("CARD_SET_TIMING")`、`read_event_map()` |
+| `pipeline/card_tag/` | `read_records("CARD_TAG")` |
+| `pipeline/tag_registry/` | `read_records("CARD_RACE")`、`read_records("KEYWORD_TEXT")` |
+| `pipeline/set_registry/` | `read_records("CARD_SET")`、`read_event_map()` |
+| `pipeline/card_related/` | `read_records("RELATED_CARDS")` |
+| `pipeline/card_counterpart/` | `read_records("COUNTERPART_CARDS")` |

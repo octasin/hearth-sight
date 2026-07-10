@@ -59,8 +59,8 @@ exe_path = paths.root() / "tools" / "bin" / "enum_extractor.exe"
 | `infra/dbf/` | `paths.game() / "Data/Win/dbf.unity3d"` |
 | `infra/enum_extractor/` | `paths.game()` 定位 DLL + `paths.root()` 定位 exe |
 | `infra/core_hash/` | `paths.game()` 定位 dbf 和 Strings 计算 core_hash |
-| `assets/version/` | 调用 `infra/core_hash/` 和 `infra/product_db/`，不直接依赖 paths |
-| `assets/full_cs/` | `paths.game()` 定位 DLL 供 ilspycmd 反编译 |
-| `assets/backup/` | `paths.game()` 定位 dbf、Strings、Managed 做备份 |
-| `assets/card_text/` | `paths.root()` 定位 `artifacts/full_cs/` 下的反编译产出 |
-| `assets/card_image/` | `paths.game()` 定位 exe 路径，启动渲染 |
+| `pipeline/version/` | 调用 `infra/core_hash/` 和 `infra/product_db/`，不直接依赖 paths |
+| `pipeline/full_cs/` | `paths.game()` 定位 DLL 供 ilspycmd 反编译 |
+| `pipeline/backup/` | `paths.game()` 定位 dbf、Strings、Managed 做备份 |
+| `pipeline/card_text/` | `paths.root()` 定位 `artifacts/full_cs/` 下的反编译产出 |
+| `pipeline/card_image/` | `paths.game()` 定位 exe 路径，启动渲染 |

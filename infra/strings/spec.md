@@ -62,5 +62,5 @@ TAG\tTEXT\tCOMMENT
 
 | 模块 | 用途 |
 |------|------|
-| `assets/tag_registry/` | Step 4 元数据中文标签、Step 6 关键字中文描述 |
-| `assets/set_registry/` | Step 7 GLOBAL.txt 中文名解析、Step 9 GLUE.txt 年份名 |
+| `pipeline/tag_registry/` | Step 4 元数据中文标签、Step 6 关键字中文描述 |
+| `pipeline/set_registry/` | Step 7 GLOBAL.txt 中文名解析、Step 9 GLUE.txt 年份名 |

@@ -1,6 +1,6 @@
-# pipeline — 资产管道编排
+# pipeline — 管道编排
 
-定义所有资产管道的依赖关系和执行顺序。一次 `python -m src.run.pipeline` 跑完整个数据链路。
+定义所有管道的依赖关系和执行顺序。一次 `python -m src.run.pipeline` 跑完整个数据链路。
 
 ## 设计原则
 
@@ -47,7 +47,7 @@ DAG 中的依赖关系分两类：
 - **写屏障**：`card_text` 是最后写 PG 的步骤——声明依赖所有其他 PG 写入步骤（card_raw、card_tag、card_counterpart、card_related），确保前置数据完整性后再进复杂文本渲染管线
 - **末端锚点**：`card_image` 是整个管道的最后一步——声明依赖所有步骤，确保卡图渲染（耗时最长）不阻塞其他步骤，且任何前置异常能尽早暴露
 
-代码中通过注释标记两类依赖，见 `src/pipeline.py` STEPS 定义。
+代码中通过注释标记两类依赖，见 `src/pipeline/main.py` STEPS 定义。
 
 ## 步骤依赖图
 
@@ -86,24 +86,24 @@ version ──┬── card_raw ──┬── card_tag ───────�
 
 ## 步骤注册表
 
-代码中的实际定义（`src/pipeline.py`）：
+代码中的实际定义（`src/pipeline/main.py`）：
 
 ```python
 STEPS = [
-    ("backup",           "backup",           [],                                            "src.assets.backup"),
-    ("full_cs",          "full_cs",          [],                                            "src.assets.full_cs"),
-    ("version",          "version",          [],                                            "src.assets.version"),
-    ("card_raw",         "card_raw",         ["version"],                                   "src.assets.card_raw"),
-    ("card_tag",         "card_tag",         ["version", "card_raw"],                       "src.assets.card_tag"),
-    ("card_counterpart", "card_counterpart", ["version", "card_raw"],                       "src.assets.card_counterpart"),
-    ("card_related",     "card_related",     ["version", "card_raw"],                       "src.assets.card_related"),
+    ("backup",           "backup",           [],                                            "src.pipeline.backup"),
+    ("full_cs",          "full_cs",          [],                                            "src.pipeline.full_cs"),
+    ("version",          "version",          [],                                            "src.pipeline.version"),
+    ("card_raw",         "card_raw",         ["version"],                                   "src.pipeline.card_raw"),
+    ("card_tag",         "card_tag",         ["version", "card_raw"],                       "src.pipeline.card_tag"),
+    ("card_counterpart", "card_counterpart", ["version", "card_raw"],                       "src.pipeline.card_counterpart"),
+    ("card_related",     "card_related",     ["version", "card_raw"],                       "src.pipeline.card_related"),
     ("card_text",        "card_text",        ["version", "card_raw", "card_tag",
-                                              "card_counterpart", "card_related"],           "src.assets.card_text"),
+                                              "card_counterpart", "card_related"],           "src.pipeline.card_text"),
     ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
-                                              "full_cs", "card_text"],                      "src.assets.tag_registry"),
-    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],           "src.assets.set_registry"),
+                                              "full_cs", "card_text"],                      "src.pipeline.tag_registry"),
+    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],           "src.pipeline.set_registry"),
     ("card_image",       "card_image",       ["backup", "version", "card_raw", "card_tag",
-                                              "card_text", "tag_registry", "set_registry"], "src.assets.card_image"),
+                                              "card_text", "tag_registry", "set_registry"], "src.pipeline.card_image"),
 ]
 ```
 
@@ -113,7 +113,7 @@ STEPS = [
 
 ## 日志
 
-编排层日志写入 `logs/assets/pipeline.log`。每个步骤的详细日志仍写各自文件。
+编排层日志写入 `logs/pipeline/pipeline.log`。每个步骤的详细日志仍写各自文件。
 
 ## 退出码约定
 

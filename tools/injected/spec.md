@@ -17,7 +17,7 @@
 
 # AlphaTool
 
-批量渲染主控 MonoBehaviour。行为规范见 `specs/assets/card_image/tools/alphatool.md`——包含 `change_card.json` 格式、渲染流程、checkpoint 机制、诊断日志、黑名单、启动参数等完整描述。本文件只记录源码特有的实现细节（生命周期管理、控制台、自定义卡框）和编译/部署相关信息。
+批量渲染主控 MonoBehaviour。行为规范见 `specs/pipeline/card_image/tools/alphatool.md`——包含 `change_card.json` 格式、渲染流程、checkpoint 机制、诊断日志、黑名单、启动参数等完整描述。本文件只记录源码特有的实现细节（生命周期管理、控制台、自定义卡框）和编译/部署相关信息。
 
 ## 入口与生命周期
 

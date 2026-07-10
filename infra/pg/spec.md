@@ -5,15 +5,15 @@
 ```
 infra/pg/
     ↑
-    ├── assets/version/       (写入 version 行)
-    ├── assets/card_raw/      (写入 card_raw 行)
-    ├── assets/card_locale/   (写入 card_locale 行)
-    ├── assets/card_tag/      (写入 card_tag 行)
-    ├── assets/card_text/        (写入 card_text 行)
-    ├── assets/card_counterpart/ (写入 card_counterpart 行)
-    ├── assets/card_related/     (写入 card_related 行)
-    ├── assets/card_image/       (读取 card_raw + card_text)
-    ├── assets/build/            (读取全表导出)
+    ├── pipeline/version/       (写入 version 行)
+    ├── pipeline/card_raw/      (写入 card_raw 行)
+    ├── pipeline/card_locale/   (写入 card_locale 行)
+    ├── pipeline/card_tag/      (写入 card_tag 行)
+    ├── pipeline/card_text/        (写入 card_text 行)
+    ├── pipeline/card_counterpart/ (写入 card_counterpart 行)
+    ├── pipeline/card_related/     (写入 card_related 行)
+    ├── pipeline/card_image/       (读取 card_raw + card_text)
+    ├── pipeline/build/            (读取全表导出)
     └── web/                     (API 查询)
 ```
 
@@ -174,10 +174,10 @@ SELECT count(*) FROM card_related;
 
 | 表 | 归属 asset | 说明 |
 |----|-----------|------|
-| `version` | `assets/version/` | 版本元数据 |
-| `card_raw` | `assets/card_raw/` | CARD 记录 + set_id + guid + data JSONB |
-| `card_locale` | `assets/card_locale/` | 多语言文本独立存储（version_id, dbf_id, locale, name, short_name, flavor_text, how_to_get），避免 web 高频查询触碰 JSONB |
-| `card_tag` | `assets/card_tag/` | tag 独立存储（dbf_id, tag_id, tag_value, is_power_keyword, is_reference） |
-| `card_text` | `assets/card_text/` | 渲染后卡牌文本 + 模板原文（raw_text, html_text, plain_text, export_text） |
-| `card_counterpart` | `assets/card_counterpart/` | 牌库等效（同一张牌的不同版本） |
-| `card_related` | `assets/card_related/` | 卡牌关联（衍生/召唤/变形等） |
+| `version` | `pipeline/version/` | 版本元数据 |
+| `card_raw` | `pipeline/card_raw/` | CARD 记录 + set_id + guid + data JSONB |
+| `card_locale` | `pipeline/card_locale/` | 多语言文本独立存储（version_id, dbf_id, locale, name, short_name, flavor_text, how_to_get），避免 web 高频查询触碰 JSONB |
+| `card_tag` | `pipeline/card_tag/` | tag 独立存储（dbf_id, tag_id, tag_value, is_power_keyword, is_reference） |
+| `card_text` | `pipeline/card_text/` | 渲染后卡牌文本 + 模板原文（raw_text, html_text, plain_text, export_text） |
+| `card_counterpart` | `pipeline/card_counterpart/` | 牌库等效（同一张牌的不同版本） |
+| `card_related` | `pipeline/card_related/` | 卡牌关联（衍生/召唤/变形等） |

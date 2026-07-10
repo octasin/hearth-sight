@@ -55,9 +55,9 @@ if product_db.is_error(version_str):
 | 模块 | 用途 |
 |------|------|
 | `infra/paths/` | 读取 install_path，作为 `game()` 的第一策略；失败时尝试下一策略 |
-| `assets/version/` | 读取 version_str，写入 version 表 |
-| `assets/backup/` | 读取 version_str，记录备份版本标识 |
-| `assets/full_cs/` | 读取 version_str，判断是否需要重新反编译 |
+| `pipeline/version/` | 读取 version_str，写入 version 表 |
+| `pipeline/backup/` | 读取 version_str，记录备份版本标识 |
+| `pipeline/full_cs/` | 读取 version_str，判断是否需要重新反编译 |
 
 ---
 
@@ -136,4 +136,4 @@ decode UTF-8。不存在 → error tuple。
 | version_str 不存在 | error tuple |
 | 文件损坏 / protobuf 解析失败 | error tuple |
 
-> 旧版 spec 在此处标"fatal"。改为 InfraModule 后，模块本身只返回 error tuple，判级权上移至调用方。对于 `assets/version/`，这些错误仍然是 fatal；对于 `infra/paths/`，product_db 失败仅意味着当前策略失效，可尝试下一策略。
+> 旧版 spec 在此处标"fatal"。改为 InfraModule 后，模块本身只返回 error tuple，判级权上移至调用方。对于 `pipeline/version/`，这些错误仍然是 fatal；对于 `infra/paths/`，product_db 失败仅意味着当前策略失效，可尝试下一策略。

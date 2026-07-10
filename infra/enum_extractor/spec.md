@@ -56,5 +56,5 @@ if enum_extractor.is_error(tags):
 
 | 模块 | 用途 |
 |------|------|
-| `assets/tag_registry/` | Step 3：GAME_TAG → tag 骨架；Step 4：8 个 metadata key 枚举 |
-| `assets/set_registry/` | Step 5：TAG_CARD_SET 枚举 |
+| `pipeline/tag_registry/` | Step 3：GAME_TAG → tag 骨架；Step 4：8 个 metadata key 枚举 |
+| `pipeline/set_registry/` | Step 5：TAG_CARD_SET 枚举 |

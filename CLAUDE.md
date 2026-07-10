@@ -1,4 +1,4 @@
-# specs/ — 按数据资产组织的设计文档
+# specs/ — 按管线组织的设计文档
 
 ## 目录结构
 
@@ -6,7 +6,8 @@
 specs/
 ├── CLAUDE.md                  # 本文件
 │
-├── assets/                    # 数据资产 — 每个是一个独立的完整 spec
+├── pipeline/                  # 管线 — 每个 step 是一个独立的完整 spec
+│   ├── main.md                #   编排器（按依赖顺序调度所有 step）
 │   ├── version/               #   版本发现（product.db → version 表）
 │   ├── card_raw/              #   dbf CARD + CARD_SET_TIMING → card_raw 表
 │   ├── card_locale/           #   多语言文本独立存储（card_raw 管道同步产出）
@@ -40,26 +41,26 @@ specs/
 
 ## 分层逻辑
 
-**assets/** — 数据从哪里来、怎么处理、存成什么样。包含管道逻辑 + 数据格式。每个 asset 目录自包含，不引用其他 asset 的内部细节。
+**pipeline/** — 数据从哪里来、怎么处理、存成什么样。包含管道逻辑 + 数据格式。每个 step 目录自包含，不引用其他 step 的内部细节。
 
-**web/** — 用户界面。API route + 前端页面 + 交互逻辑。依赖 assets 的数据格式，但不参与数据处理。
+**web/** — 用户界面。API route + 前端页面 + 交互逻辑。依赖 pipeline 的数据格式，但不参与数据处理。
 
 **infra/** — 横切关注点。PG 连接管理、product.db 解析、版本管理。被多个资产和 web 共用。
 
 ## 每个 spec 的常规文件
 
 ```
-assets/<name>/
+pipeline/<name>/
 ├── spec.md              # 主 spec：管道处理逻辑 + 数据格式定义
 ├── spec.bdd.md          # Given-When-Then 验收场景（可选）
 └── <topic>.md           # 复杂子话题的独立文件（可选）
 ```
 
-简单资产可能只有一个 `spec.md`；复杂资产（如 tag_registry）可以有多个 topic 文件。
+简单 module 可能只有一个 `spec.md`；复杂 module（如 tag_registry）可以有多个 topic 文件。
 
 ## 版本标识
 
-所有数据资产用 `version_name + core_hash` 联合判重/判新，与 PG `version` 表的业务语义一致。`version.id` 是内部自增整数，不在 spec 中暴露给外部。
+所有 pipeline step 用 `version_name + core_hash` 联合判重/判新，与 PG `version` 表的业务语义一致。`version.id` 是内部自增整数，不在 spec 中暴露给外部。
 
 ## 与代码的关系
 

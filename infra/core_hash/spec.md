@@ -1,6 +1,6 @@
 # core_hash — 游戏数据文件内容哈希
 
-对决定卡牌数据的两个关键文件集合（`dbf.unity3d` + `Strings/`）计算内容哈希。供 `assets/version/` 使用，写入 PG `version.core_hash`；下游 asset 管道通过比对 `core_hash` 判断数据是否变化，决定跳过还是重跑。
+对决定卡牌数据的两个关键文件集合（`dbf.unity3d` + `Strings/`）计算内容哈希。供 `pipeline/version/` 使用，写入 PG `version.core_hash`；下游 asset 管道通过比对 `core_hash` 判断数据是否变化，决定跳过还是重跑。
 
 ## 前置依赖
 
@@ -56,7 +56,7 @@ md5(read_bytes(dbf.unity3d) + concat_all_files_in_path_order(Strings/))
 
 | 模块 | 用途 |
 |------|------|
-| `assets/version/` | 调用 `compute()` 获取 `core_hash`，写入 PG `version` 表 |
-| `assets/full_cs/` | 调用 `compute()` 获取 `core_hash`，与上次对比决定是否重新反编译 |
+| `pipeline/version/` | 调用 `compute()` 获取 `core_hash`，写入 PG `version` 表 |
+| `pipeline/full_cs/` | 调用 `compute()` 获取 `core_hash`，与上次对比决定是否重新反编译 |
 
 > 下游 asset（`tag_registry`、`set_registry` 等）从 PG `version` 表读取 `core_hash` 做跳过判断，不直接调用本模块。

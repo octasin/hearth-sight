@@ -47,8 +47,8 @@ C# 控制台程序，`Mono.Cecil` 读 DLL 元数据：
 | 模块 | 用途 |
 |------|------|
 | `infra/enum_extractor/` | Python 封装，供 asset 管道调用 |
-| `assets/tag_registry/` | 通过 `infra/enum_extractor/` 间接使用 |
-| `assets/set_registry/` | 通过 `infra/enum_extractor/` 间接使用 |
+| `pipeline/tag_registry/` | 通过 `infra/enum_extractor/` 间接使用 |
+| `pipeline/set_registry/` | 通过 `infra/enum_extractor/` 间接使用 |
 
 ## 目录
 
