@@ -77,33 +77,13 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 |------|---------|
 | `m_textInHand` | `card_text.raw_text` |
 
-#### card_raw.data JSONB（其余 19 个字段——未被抽到独立列，保留在 JSONB 中）
+#### card_raw.data JSONB（其余字段——未被抽到独立列，保留在 JSONB 中）
 
-| 字段 | storage |
-|------|---------|
-| `m_howToGetGoldCard` | `card_raw.data.m_howToGetGoldCard` |
-| `m_howToGetSignatureCard` | `card_raw.data.m_howToGetSignatureCard` |
-| `m_howToGetDiamondCard` | `card_raw.data.m_howToGetDiamondCard` |
-| `m_targetArrowText` | `card_raw.data.m_targetArrowText` |
-| `m_gameplayEvent` | `card_raw.data.m_gameplayEvent` |
-| `m_craftingEvent` | `card_raw.data.m_craftingEvent` |
-| `m_goldenCraftingEvent` | `card_raw.data.m_goldenCraftingEvent` |
-| `m_signatureCraftingEvent` | `card_raw.data.m_signatureCraftingEvent` |
-| `m_diamondCraftingEvent` | `card_raw.data.m_diamondCraftingEvent` |
-| `m_signatureArtistName` | `card_raw.data.m_signatureArtistName` |
-| `m_creditsCardName` | `card_raw.data.m_creditsCardName` |
-| `m_featuredCardsEvent` | `card_raw.data.m_featuredCardsEvent` |
-| `m_battlegroundsActiveEvent` | `card_raw.data.m_battlegroundsActiveEvent` |
-| `m_battlegroundsEarlyAccessEvent` | `card_raw.data.m_battlegroundsEarlyAccessEvent` |
-| `m_battlegroundsEveryGameEvent` | `card_raw.data.m_battlegroundsEveryGameEvent` |
-| `m_cardTextBuilderType` | `card_raw.data.m_cardTextBuilderType` |
-| `m_changeVersion` | `card_raw.data.m_changeVersion` |
-| `m_suggestionWeight` | `card_raw.data.m_suggestionWeight` |
-| `m_watermarkTextureOverride` | `card_raw.data.m_watermarkTextureOverride` |
+未被上述三张表抽取的字段，storage 统一为 `card_raw.data.<field_name>`（如 `m_suggestionWeight` → `card_raw.data.m_suggestionWeight`），无需逐一硬编码。当 card_raw 管道新增独立列时，在上方对应表中添加映射即可覆盖默认值。
 
 > Event 字段在 card_raw 管道中已通过 EventMap 转为事件名字符串。JSONB 中存的是事件名（str），不是原始整数 ID。所以 type = `string`，不是 `number`。
 
-> 硬编码映射表 vs 运行时推断：CARD 字段到 DB 位置的映射取决于 card_raw 管道的抽取决策（哪些字段被抽到独立列），这些决策本身就是硬编码在 `card_raw/_clean.py` 中的。因此 card_registry 管道的映射表也硬编码——两者必须一致。当 card_raw 管道新增列抽取时，本映射表需同步更新。
+> 硬编码映射表 vs 默认 fallback：只有被抽到独立列的 8 个字段需要硬编码映射（与 `card_raw/_clean.py` 的列抽取决策同步）。其余字段自动 fallback 到 `card_raw.data.<field_name>`——CARD asset 新增字段无需更新 card_registry 代码。当 card_raw 管道新增独立列时，在上方对应表中添加映射即可。
 
 ### 5. 合并
 
