@@ -29,6 +29,52 @@ def _next_param(prefix: str, params: dict) -> str:
     return f"{prefix}_{len(params) + 1}"
 
 
+def _build_string_expr(
+    value: str,
+    column_ref: str,
+    params: dict,
+    param_prefix: str,
+    fallback_alias: str | None = None,
+) -> str:
+    """Build a parameterized string comparison expression.
+
+    Supports: exact (= prefix), prefix (^ prefix), regex (/.../), and ILIKE (default).
+    If fallback_alias is provided, generates (col1 OR col2) expression.
+    Returns empty string for invalid regex.
+    """
+    def _single(col: str) -> str:
+        if value.startswith("="):
+            p = _next_param(param_prefix, params)
+            params[p] = value[1:]
+            return f"{col} = %({p})s"
+        elif value.startswith("^"):
+            p = _next_param(param_prefix, params)
+            params[p] = f"{value[1:]}%"
+            return f"{col} ILIKE %({p})s"
+        elif value.startswith("/") and value.endswith("/") and len(value) > 2:
+            try:
+                re.compile(value[1:-1])
+            except re.error:
+                return ""
+            p = _next_param(param_prefix, params)
+            params[p] = value[1:-1]
+            return f"{col} ~ %({p})s"
+        else:
+            p = _next_param(param_prefix, params)
+            params[p] = f"%{value}%"
+            return f"{col} ILIKE %({p})s"
+
+    primary = _single(column_ref)
+    if not primary:
+        return ""
+    if fallback_alias:
+        secondary = _single(fallback_alias)
+        if not secondary:
+            return primary
+        return f"({primary} OR {secondary})"
+    return primary
+
+
 def build_where(
     ast: QueryAST,
     registry: Registry,
@@ -91,7 +137,8 @@ def _check_field_node(node: FieldNode, registry: Registry, result: dict[str, boo
     if fd.source in ("tag", "tag_raw"):
         result["card_tag"] = True
     elif fd.source == "card":
-        result["card_locale"] = True
+        if fd.db_table != "card_raw":
+            result["card_locale"] = True
     elif fd.source == "card_text":
         result["card_text"] = True
 
@@ -103,7 +150,8 @@ def _check_field_node_for_scope(node: ScopeNode, registry: Registry, result: dic
     if fd.source in ("tag", "tag_raw"):
         result["card_tag"] = True
     elif fd.source == "card":
-        result["card_locale"] = True
+        if fd.db_table != "card_raw":
+            result["card_locale"] = True
     elif fd.source == "card_text":
         result["card_text"] = True
 
@@ -510,23 +558,7 @@ def _expand_synthetic(
     return inner
 
 
-# ── Card field SQL (card_locale) ──────────────────────────────────────────────
-
-
-def _card_field_path(fd: FieldDef) -> str | None:
-    """Map FieldDef to card_locale column name."""
-    name = fd.name.lower()
-    if name in ("m_name",) or "名称" in fd.aliases or "name" in fd.aliases:
-        return "name"
-    if name == "m_shortname":
-        return "short_name"
-    if name in ("m_artistname",) or "艺术家" in fd.aliases or "artist" in fd.aliases:
-        return None  # artist_name is on card_raw, not card_locale
-    if name in ("m_flavortext",) or "趣味描述" in fd.aliases or "flavor" in fd.aliases:
-        return "flavor_text"
-    if name in ("m_howtogetcard",):
-        return "how_to_get"
-    return None
+# ── Card field SQL (card_locale / card_raw) ─────────────────────────────────
 
 
 def _build_card_field(
@@ -534,59 +566,19 @@ def _build_card_field(
     fd: FieldDef,
     params: dict,
 ) -> str | None:
-    value = node.value
-    col = _card_field_path(fd)
-
-    # m_artistName → card_raw.artist_name column
-    if fd.name.lower() == "m_artistname" or any(
-        a.lower() in ("艺术家", "artist") for a in fd.aliases
-    ):
-        if value.startswith("="):
-            p = _next_param("card", params)
-            params[p] = value[1:]
-            expr = f"cr.artist_name = %({p})s"
-        elif value.startswith("^"):
-            p = _next_param("card", params)
-            params[p] = f"{value[1:]}%"
-            expr = f"cr.artist_name ILIKE %({p})s"
-        elif value.startswith("/") and value.endswith("/") and len(value) > 2:
-            try:
-                re.compile(value[1:-1])
-            except re.error:
-                return None
-            p = _next_param("card", params)
-            params[p] = value[1:-1]
-            expr = f"cr.artist_name ~ %({p})s"
-        else:
-            p = _next_param("card", params)
-            params[p] = f"%{value}%"
-            expr = f"cr.artist_name ILIKE %({p})s"
-        return f"NOT ({expr})" if node.negated else expr
-
+    col = fd.db_column
     if col is None:
         return None
 
-    if value.startswith("="):
-        p = _next_param("card", params)
-        params[p] = value[1:]
-        expr = f"(cl_zh.{col} = %({p})s OR cl_en.{col} = %({p})s)"
-    elif value.startswith("^"):
-        p = _next_param("card", params)
-        params[p] = f"{value[1:]}%"
-        expr = f"(cl_zh.{col} ILIKE %({p})s OR cl_en.{col} ILIKE %({p})s)"
-    elif value.startswith("/") and value.endswith("/") and len(value) > 2:
-        try:
-            re.compile(value[1:-1])
-        except re.error:
-            return None
-        p = _next_param("card", params)
-        params[p] = value[1:-1]
-        expr = f"(cl_zh.{col} ~ %({p})s OR cl_en.{col} ~ %({p})s)"
+    if fd.db_table == "card_raw":
+        expr = _build_string_expr(node.value, f"cr.{col}", params, "card")
     else:
-        p = _next_param("card", params)
-        params[p] = f"%{value}%"
-        expr = f"(cl_zh.{col} ILIKE %({p})s OR cl_en.{col} ILIKE %({p})s)"
+        expr = _build_string_expr(
+            node.value, f"cl_zh.{col}", params, "card", f"cl_en.{col}"
+        )
 
+    if not expr:
+        return None
     return f"NOT ({expr})" if node.negated else expr
 
 
@@ -595,31 +587,12 @@ def _build_card_text(
     fd: FieldDef,
     params: dict,
 ) -> str | None:
-    value = node.value
-    # m_textInHand / raw_text → card_text.raw_text; 描述 → card_text.plain_text
-    col = "raw_text" if fd.name == "m_textInHand" else "plain_text"
-
-    if value.startswith("="):
-        p = _next_param("ct", params)
-        params[p] = value[1:]
-        expr = f"(ct_zh.{col} = %({p})s OR ct_en.{col} = %({p})s)"
-    elif value.startswith("^"):
-        p = _next_param("ct", params)
-        params[p] = f"{value[1:]}%"
-        expr = f"(ct_zh.{col} ILIKE %({p})s OR ct_en.{col} ILIKE %({p})s)"
-    elif value.startswith("/") and value.endswith("/") and len(value) > 2:
-        try:
-            re.compile(value[1:-1])
-        except re.error:
-            return None
-        p = _next_param("ct", params)
-        params[p] = value[1:-1]
-        expr = f"(ct_zh.{col} ~ %({p})s OR ct_en.{col} ~ %({p})s)"
-    else:
-        p = _next_param("ct", params)
-        params[p] = f"%{value}%"
-        expr = f"(ct_zh.{col} ILIKE %({p})s OR ct_en.{col} ILIKE %({p})s)"
-
+    col = fd.db_column or "plain_text"
+    expr = _build_string_expr(
+        node.value, f"ct_zh.{col}", params, "ct", f"ct_en.{col}"
+    )
+    if not expr:
+        return None
     return f"NOT ({expr})" if node.negated else expr
 
 

@@ -7,6 +7,7 @@ of whether the step uses InfraModule sentinels, exceptions, or None returns.
 """
 
 import logging
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -79,6 +80,8 @@ class ErrorTracker:
 
 
 def _toast(title: str, body: str):
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
     try:
         from win10toast import ToastNotifier
         ToastNotifier().show_toast(title, body, duration=5, threaded=True)

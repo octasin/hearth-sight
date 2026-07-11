@@ -32,6 +32,8 @@ STEPS = [
     # card_text: card_raw/card_tag 数据依赖 + card_counterpart/card_related 顺序锁（PG 写屏障）
     ("card_text",        "card_text",        ["version", "card_raw", "card_tag",
                                               "card_counterpart", "card_related"],                         "src.pipeline.card_text"),
+    # card_registry: version 数据依赖（读 CARD asset 做字段映射，不依赖其他管道输出）
+    ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
     # tag_registry: card_raw/card_tag 数据依赖 + full_cs/card_text 顺序锁
     ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
                                               "full_cs", "card_text"],                                    "src.pipeline.tag_registry"),

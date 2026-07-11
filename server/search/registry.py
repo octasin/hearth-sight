@@ -7,6 +7,7 @@ take this as input — no file I/O or DB access during request handling.
 from __future__ import annotations
 
 import logging
+import re
 import tomllib
 from dataclasses import dataclass, field
 
@@ -30,6 +31,8 @@ class FieldDef:
     bool_kind: str | None = None  # "eq1" | "ge1" — only for type="boolean"
     note: str | None = None
     synthetic: dict | None = None  # expansion rules for synthetic fields
+    db_table: str | None = None   # "card_locale" | "card_raw" | "card_text"
+    db_column: str | None = None  # "name" | "artist_name" | "raw_text" | "plain_text"
 
 
 # ── Registry ──────────────────────────────────────────────────────────────────
@@ -94,6 +97,17 @@ _SYNTHETIC_FIELDS: dict[str, dict] = {
 
 _BOOLEAN_TAGS: set[int] = {321}
 
+# Hardcoded card field display names/aliases — fallback when card_registry.toml
+# has empty name. Maps CARD asset field name → (internal_name, [aliases]).
+_CARD_DISPLAY_FALLBACK: dict[str, tuple[str, list[str]]] = {
+    "m_name":         ("m_name",         ["名称", "name"]),
+    "m_shortName":    ("m_shortName",    []),
+    "m_textInHand":   ("m_textInHand",   ["模板", "raw_text"]),
+    "m_flavorText":   ("m_flavorText",   ["趣味描述", "flavor"]),
+    "m_artistName":   ("m_artistName",   ["艺术家", "artist"]),
+    "m_howToGetCard": ("m_howToGetCard", []),
+}
+
 
 # ── Builder ───────────────────────────────────────────────────────────────────
 
@@ -101,11 +115,12 @@ _BOOLEAN_TAGS: set[int] = {321}
 def build_registry(
     tag_def_path: Path | None = None,
     set_def_path: Path | None = None,
+    card_registry_path: Path | None = None,
 ) -> Registry:
-    """Build the Registry from tag_def.toml and set_def.toml.
+    """Build the Registry from tag_def.toml, set_def.toml, and card_registry.toml.
 
     If paths are None, returns a minimal registry with only hardcoded fields
-    (useful for testing or before tag_registry pipeline has run).
+    (useful for testing or before pipelines have run).
     """
     tags: dict[int, dict] = {}
     metadata: dict[str, dict] = {}
@@ -229,24 +244,76 @@ def build_registry(
         fields.append(raw_fd)
         tag_lookup[f"tag{tag_id}"] = tag_id
 
-    # ── Card raw fields ──
+    # ── Card fields from card_registry.toml ──
     card_fields: dict[str, FieldDef] = {}
-    card_defs = [
-        FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card"),
-        FieldDef(name="m_textInHand", aliases=["模板", "raw_text"], type="string", source="card_text"),
-        FieldDef(name="m_flavorText", aliases=["趣味描述", "flavor"], type="string", source="card"),
-        FieldDef(name="m_artistName", aliases=["艺术家", "artist"], type="string", source="card"),
-        FieldDef(name="m_howToGetCard", aliases=[], type="string", source="card"),
-    ]
-    for fd in card_defs:
-        card_fields[fd.name.lower()] = fd
-        for a in fd.aliases:
-            card_fields[a.lower()] = fd
-        # Also register in tag_lookup so they won't fallback to full-text
-    fields.extend(card_defs)
+
+    if card_registry_path is not None and card_registry_path.exists():
+        try:
+            with open(card_registry_path, "rb") as f:
+                card_cfg = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            raise RuntimeError(f"Failed to read {card_registry_path}: {e}") from e
+
+        for field_key, info in card_cfg.get("fields", {}).items():
+            db_table, db_column = _parse_storage(info.get("storage", ""))
+            if db_table is None:
+                continue  # JSONB or unparseable
+
+            # Resolve display name and aliases
+            toml_name = info.get("name", "")
+            toml_aliases = list(info.get("aliases", []))
+            fallback = _CARD_DISPLAY_FALLBACK.get(field_key)
+            if fallback:
+                internal_name, hardcoded_aliases = fallback
+                aliases = list(dict.fromkeys(toml_aliases + hardcoded_aliases))
+                if toml_name and toml_name not in aliases:
+                    aliases.insert(0, toml_name)
+            else:
+                if not toml_name:
+                    continue  # no display name anywhere, skip
+                internal_name = field_key
+                aliases = list(dict.fromkeys([toml_name] + toml_aliases))
+
+            if db_table == "card_text":
+                source = "card_text"
+            else:
+                source = "card"
+
+            fd = FieldDef(
+                name=internal_name,
+                type="string",
+                source=source,
+                aliases=aliases,
+                db_table=db_table,
+                db_column=db_column,
+            )
+            card_fields[fd.name.lower()] = fd
+            for a in fd.aliases:
+                card_fields[a.lower()] = fd
+            fields.append(fd)
+    else:
+        # Fallback: no card_registry.toml available
+        _fallback_card_defs = [
+            FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card",
+                     db_table="card_locale", db_column="name"),
+            FieldDef(name="m_textInHand", aliases=["模板", "raw_text"], type="string", source="card_text",
+                     db_table="card_text", db_column="raw_text"),
+            FieldDef(name="m_flavorText", aliases=["趣味描述", "flavor"], type="string", source="card",
+                     db_table="card_locale", db_column="flavor_text"),
+            FieldDef(name="m_artistName", aliases=["艺术家", "artist"], type="string", source="card",
+                     db_table="card_raw", db_column="artist_name"),
+            FieldDef(name="m_howToGetCard", aliases=[], type="string", source="card",
+                     db_table="card_locale", db_column="how_to_get"),
+        ]
+        for fd in _fallback_card_defs:
+            card_fields[fd.name.lower()] = fd
+            for a in fd.aliases:
+                card_fields[a.lower()] = fd
+            fields.append(fd)
 
     # ── Card text (rendered) ──
-    ct = FieldDef(name="描述", aliases=["text"], type="string", source="card_text")
+    ct = FieldDef(name="描述", aliases=["text"], type="string", source="card_text",
+                  db_table="card_text", db_column="plain_text")
     fields.append(ct)
     card_fields[ct.name.lower()] = ct
     for a in ct.aliases:
@@ -340,3 +407,28 @@ def _resolve_enum_values(
     vals = dict(meta.get("fallback", {}))
     vals.update(meta.get("values", {}))
     return {str(k): str(v) for k, v in vals.items()} if vals else None
+
+
+_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+def _is_identifier(s: str) -> bool:
+    return bool(_IDENTIFIER_RE.match(s))
+
+
+def _parse_storage(storage: str) -> tuple[str | None, str | None]:
+    """Parse storage path (e.g. 'card_locale.name') into (db_table, db_column).
+
+    Returns (None, None) for JSONB paths (card_raw.data.*) which are not
+    directly queryable in the current SQL architecture.  Also rejects values
+    that are not valid SQL identifiers (defense-in-depth against tampered TOML).
+    """
+    parts = storage.split(".", 1)
+    if len(parts) != 2:
+        return None, None
+    table, rest = parts
+    if table == "card_raw" and rest.startswith("data."):
+        return None, None
+    if not _is_identifier(table) or not _is_identifier(rest):
+        return None, None
+    return table, rest
