@@ -1,0 +1,755 @@
+"""BDD scenario tests for card_image pipeline — full/incremental export, checkpoint/resume.
+
+Game interaction (run_one_batch, injection) is mocked. File I/O and convergence
+logic run against tmp_path.
+"""
+
+import json
+import os
+import sys
+import tomllib
+import tomli_w
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+
+import pytest
+
+from src.pipeline.card_image.main import step_finalize_dirs
+from src.pipeline.card_image.render import (
+    split_batches,
+    load_checkpoint,
+    save_checkpoint,
+    run_render_loop,
+)
+from src.pipeline.card_image.entries import generate_entries, Card
+
+_card_image_mod = sys.modules["src.pipeline.card_image.main"]
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
+
+def _make_entry(dbf_id, outName=None, **kw):
+    base = {
+        "cardID": f"TEST_{dbf_id}",
+        "premium": "NORMAL",
+        "width": 512, "height": 707,
+        "dynamic": False, "noChange": False, "export": True,
+        "folder": "export",
+        "waitTime": 0.1,
+        "tags": {},
+        "dbf_id": dbf_id,
+        "useHeroStyle": False,
+        "useBattlegroundsStyle": False,
+        "outName": outName or str(dbf_id),
+    }
+    base.update(kw)
+    return base
+
+
+def _write_state(state_dir, **kw):
+    state = {"version_name": "1.0", "core_hash": "test_hash",
+             "exported_at": "2026-01-01T00:00:00+00:00", "webp_count": 0, **kw}
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with open(state_dir / "state.toml", "wb") as f:
+        tomli_w.dump(state, f)
+
+
+def _write_checkpoint(ck_path, **kw):
+    data = {"version_name": "1.0", "core_hash": "test_hash", "scope": "full",
+            "completed": [], "missing": [], "crash_retry": [], **kw}
+    ck_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(ck_path, "wb") as f:
+        tomli_w.dump(data, f)
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    """Set up card_images directory structure with current/ and staging/."""
+    base = tmp_path / "card_images"
+    (base / "current").mkdir(parents=True)
+    (base / "staging").mkdir(parents=True)
+    (base / "previous").mkdir(parents=True)
+    return base
+
+
+@pytest.fixture
+def entries():
+    """3 small batches, 3 cards each."""
+    batch1 = [_make_entry(100 + i) for i in range(3)]
+    batch2 = [_make_entry(200 + i) for i in range(3)]
+    batch3 = [_make_entry(300 + i) for i in range(3)]
+    return [batch1, batch2, batch3]
+
+
+@pytest.fixture
+def game_root(tmp_path):
+    gr = tmp_path / "game"
+    gr.mkdir()
+    return gr
+
+
+def _mock_run_one_batch_success(entries, batch_index, total_batches,
+                                 game_root, staging_dir, tracker):
+    """Simulate successful batch: create all expected WebP files."""
+    for e in entries:
+        (staging_dir / f"{e['outName']}.webp").write_text("fake")
+    return len(entries), [], []
+
+
+def _mock_run_one_batch_missing(entries, batch_index, total_batches,
+                                 game_root, staging_dir, tracker):
+    """Return all cards as collected but some fail."""
+    collected = 0
+    for i, e in enumerate(entries):
+        if i < len(entries) - 1:  # last one fails
+            (staging_dir / f"{e['outName']}.webp").write_text("fake")
+            collected += 1
+    return collected, [], []
+
+
+# ── Unit tests ───────────────────────────────────────────────────────────────
+
+class TestSplitBatches:
+    def test_small_input(self):
+        entries = [_make_entry(1), _make_entry(2)]
+        result = split_batches(entries)
+        assert len(result) == 1
+        assert len(result[0]) == 2
+
+    def test_group_by_dbf_id_not_split(self):
+        """Same dbf_id variants stay together."""
+        entries = [_make_entry(1, "1"), _make_entry(1, "1_hero")]
+        result = split_batches(entries)
+        assert len(result) == 1
+
+    def test_deterministic(self):
+        """Same input always produces same batches."""
+        entries = [_make_entry(i) for i in range(2500)]
+        b1 = split_batches(entries)
+        b2 = split_batches(entries)
+        assert [[e["dbf_id"] for e in b] for b in b1] == \
+               [[e["dbf_id"] for e in b] for b in b2]
+
+
+class TestGenerateEntries:
+    def test_type_blacklist(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={"202": 6}, card_type=6)
+        entries, bl, _ = generate_entries([card])
+        assert len(entries) == 0
+        assert bl == 1
+
+    def test_type_not_blacklisted(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={"202": 4}, card_type=4)
+        entries, bl, _ = generate_entries([card])
+        assert len(entries) == 1
+
+    def test_blacklist_dbf_id(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={}, card_type=4)
+        entries, _, bl = generate_entries([card], blacklist_dbf_ids={1})
+        assert len(entries) == 0
+        assert bl == 1
+
+    def test_hero_variant(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={"202": 3}, card_type=3)
+        entries, _, _ = generate_entries([card])
+        assert len(entries) == 2
+        assert entries[0]["outName"] == "1"
+        assert entries[1]["outName"] == "1_hero"
+
+    def test_bg_variant(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={"1440": 1}, card_type=4)
+        entries, _, _ = generate_entries([card])
+        assert len(entries) == 2
+        assert any(e["outName"] == "1_bgs" for e in entries)
+
+    def test_no_variant_default(self):
+        card = Card(dbf_id=1, guid="T1", set_id=1, tags={}, card_type=4)
+        entries, _, _ = generate_entries([card])
+        assert len(entries) == 1
+        assert entries[0]["outName"] == "1"
+
+
+class TestCheckpointIO:
+    def test_save_and_load(self, tmp_path):
+        ck = tmp_path / "ck.toml"
+        save_checkpoint(ck, "v1", "hash1", "full",
+                         {0, 1}, ["100"], [{"rendering": [], "unrendered": ["200"]}])
+
+        data = load_checkpoint(ck, "v1", "hash1", "full")
+        assert data["completed"] == [0, 1]
+        assert data["missing"] == ["100"]
+        assert len(data["crash_retry"]) == 1
+        assert data["crash_retry"][0]["unrendered"] == ["200"]
+
+    def test_metadata_mismatch_version(self, tmp_path):
+        ck = tmp_path / "ck.toml"
+        save_checkpoint(ck, "v1", "hash1", "full", {0}, [], [])
+        assert load_checkpoint(ck, "v2", "hash1", "full") == {}
+
+    def test_metadata_mismatch_hash(self, tmp_path):
+        ck = tmp_path / "ck.toml"
+        save_checkpoint(ck, "v1", "hash1", "full", {0}, [], [])
+        assert load_checkpoint(ck, "v1", "hash2", "full") == {}
+
+    def test_metadata_mismatch_scope(self, tmp_path):
+        ck = tmp_path / "ck.toml"
+        save_checkpoint(ck, "v1", "hash1", "full", {0}, [], [])
+        assert load_checkpoint(ck, "v1", "hash1", "incremental") == {}
+
+    def test_missing_file(self, tmp_path):
+        assert load_checkpoint(tmp_path / "nonexistent.toml", "v1", "h1", "full") == {}
+
+
+# ── BDD: Full export ────────────────────────────────────────────────────────
+
+class TestFullExport:
+    """Full export — all cards re-rendered, staging → current."""
+
+    def test_all_batches_succeed(self, dirs, entries, game_root):
+        """Given 3 batches, all succeed → staging contents → current, checkpoint deleted."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_mock_run_one_batch_success):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # All 9 webp files in staging
+        webps = list(staging.glob("*.webp"))
+        assert len(webps) == 9
+
+        # Checkpoint deleted (no rendering cards)
+        assert not ck_path.exists()
+
+    def test_checkpoint_saved_after_each_batch(self, dirs, entries, game_root):
+        """Checkpoint is written progressively."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        completed_after = []
+        orig_save = save_checkpoint
+
+        def _track_save(*args, **kw):
+            completed_after.append(sorted(args[4]))  # completed is 5th positional arg
+            return orig_save(*args, **kw)
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_mock_run_one_batch_success), \
+             patch("src.pipeline.card_image.render.save_checkpoint",
+                   side_effect=_track_save):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # After 3 batches: completed = [0], [0,1], [0,1,2]
+        assert completed_after == [[0], [0, 1], [0, 1, 2]]
+
+    def test_resume_skips_completed(self, dirs, entries, game_root):
+        """Given checkpoint with batch 0 completed, resume skips it."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        # Pre-populate staging with batch 0's output
+        for e in entries[0]:
+            (staging / f"{e['outName']}.webp").write_text("old")
+
+        _write_checkpoint(ck_path, completed=[0])
+
+        run_indices = []
+        def _track_run(ents, idx, total, gr, sd, tr):
+            run_indices.append(idx)
+            for e in ents:
+                (sd / f"{e['outName']}.webp").write_text("new")
+            return len(ents), [], []
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_track_run):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # Batch 0 skipped, 1 and 2 ran
+        assert 0 not in run_indices
+        assert 1 in run_indices
+        assert 2 in run_indices
+
+
+class TestFullExportCrash:
+    """Full export crash handling — mid_batch, pre_checkpoint, convergence."""
+
+    # ── helpers for run_one_batch-level crash tests ──
+
+    def _fatal_tracker(self):
+        import logging
+        from src.infra.logging import ErrorTracker
+        t = ErrorTracker(logging.getLogger("test"))
+        t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
+        return t
+
+    def _crashed_proc(self, game_root, create_checkpoints=None):
+        """Returns a factory for _launch_game mock. create_checkpoints:
+        list[filename] → create checkpoints/ with files; [] → empty dir;
+        None → don't create dir (startup_crash)."""
+        def _factory(groot):
+            m = MagicMock()
+            m.returncode = 1
+            m.pid = 99999
+            if create_checkpoints is not None:
+                export_dirs = list((groot / "export").iterdir())
+                if export_dirs:
+                    ck_dir = export_dirs[0] / "checkpoints"
+                    ck_dir.mkdir(parents=True)
+                    for fname in create_checkpoints:
+                        (ck_dir / fname).write_text("")
+            return m
+        return _factory
+
+    # ── tests ──
+
+    def test_launch_failure_fatal(self, dirs, entries, game_root):
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        with patch("src.pipeline.card_image.render._launch_game", return_value=None):
+            with pytest.raises(_Fatal):
+                run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
+
+    def test_startup_crash_fatal(self, dirs, entries, game_root):
+        """crashed, no checkpoints/ dir → startup_crash → fatal."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        with patch("src.pipeline.card_image.render._launch_game",
+                   side_effect=self._crashed_proc(game_root, create_checkpoints=None)):
+            with pytest.raises(_Fatal):
+                run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
+
+    def test_mid_batch_crash_with_residuals(self, dirs, entries, game_root):
+        """crashed, checkpoints/ has residual files → rendering + unrendered."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        # entry outName is "100" → create residual file with matching name
+        with patch("src.pipeline.card_image.render._launch_game",
+                   side_effect=self._crashed_proc(game_root, create_checkpoints=["100"])):
+            collected, rendering, unrendered = run_one_batch(
+                entries[0], 0, 3, game_root, staging, MagicMock())
+        assert "100" in rendering
+        # Other 2 entries in batch should be unrendered
+        assert len(unrendered) == 2
+
+    def test_pre_checkpoint_crash(self, dirs, entries, game_root):
+        """crashed, checkpoints/ exists but empty → all unrendered."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        with patch("src.pipeline.card_image.render._launch_game",
+                   side_effect=self._crashed_proc(game_root, create_checkpoints=[])):
+            collected, rendering, unrendered = run_one_batch(
+                entries[0], 0, 3, game_root, staging, MagicMock())
+        assert rendering == []
+        assert len(unrendered) == 3
+
+    def test_timeout_fatal(self, dirs, entries, game_root):
+        """Timeout waiting for game → fatal."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        proc = MagicMock()
+        proc.wait.side_effect = __import__('subprocess').TimeoutExpired("cmd", 600)
+        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+            with pytest.raises(_Fatal):
+                run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
+
+    def test_wait_oserror_treated_as_crash(self, dirs, entries, game_root):
+        """proc.wait() raises OSError → crashed=True → startup_crash → fatal."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        proc = MagicMock()
+        proc.wait.side_effect = OSError("process disappeared")
+        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+            with pytest.raises(_Fatal):
+                run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
+
+    def test_normal_exit_with_missing_webps(self, dirs, entries, game_root):
+        """rc == 0, but WebP files missing → recorded as missing."""
+        from src.pipeline.card_image.render import run_one_batch
+        staging = dirs / "staging"
+        proc = MagicMock()
+        proc.returncode = 0
+        # Game exits normally but no WebP files are produced (batch "failed silently")
+        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+            collected, rendering, unrendered = run_one_batch(
+                entries[0], 0, 3, game_root, staging, MagicMock())
+        assert collected == 0
+        assert rendering == []
+        # unrendered will be empty too — they go to _check_missing_webps which
+        # returns missing list but doesn't populate unrendered on non-crashed path
+
+    def test_mid_batch_crash_convergence(self, dirs, entries, game_root):
+        """Batch 1 crashes mid-way → rendering split from unrendered → retry."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        call_count = [0]
+
+        def _crash_then_ok(ents, idx, total, gr, sd, tr):
+            call_count[0] += 1
+            if call_count[0] == 2:  # batch 1 crashes (0-based idx=1)
+                # First 2 cards rendered, last 1 = checkpoint residual
+                (sd / f"{ents[0]['outName']}.webp").write_text("ok")
+                (sd / f"{ents[1]['outName']}.webp").write_text("ok")
+                # Simulate mid_batch_crash: card 2 was rendering → residual
+                return 2, [ents[2]["outName"]], []  # 1 rendering, 0 unrendered
+            else:
+                for e in ents:
+                    (sd / f"{e['outName']}.webp").write_text("ok")
+                return len(ents), [], []
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_crash_then_ok):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # 8 of 9 cards: rendering card (202) stays unrendered per spec
+        webps = list(staging.glob("*.webp"))
+        assert len(webps) == 8
+
+        # Checkpoint preserved — rendering card tracked for manual investigation
+        data = load_checkpoint(ck_path, "1.0", "test_hash", "full")
+        assert any("202" in cr["rendering"] for cr in data["crash_retry"])
+
+    def test_pre_checkpoint_crash(self, dirs, entries, game_root):
+        """Batch crashes before any checkpoint file → all unrendered → retry."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        call_count = [0]
+
+        def _pre_ck_then_ok(ents, idx, total, gr, sd, tr):
+            call_count[0] += 1
+            if call_count[0] == 2:  # batch 1
+                return 0, [], [e["outName"] for e in ents]  # all unrendered
+            else:
+                for e in ents:
+                    (sd / f"{e['outName']}.webp").write_text("ok")
+                return len(ents), [], []
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_pre_ck_then_ok):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        webps = list(staging.glob("*.webp"))
+        assert len(webps) == 9
+
+    def test_rendering_keeps_checkpoint(self, dirs, entries, game_root):
+        """If rendering cards remain → checkpoint NOT deleted."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        call_count = [0]
+
+        def _keep_rendering(ents, idx, total, gr, sd, tr):
+            call_count[0] += 1
+            if call_count[0] == 2:
+                return 2, [ents[2]["outName"]], []
+            for e in ents:
+                (sd / f"{e['outName']}.webp").write_text("ok")
+            return len(ents), [], []
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_keep_rendering):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # Checkpoint preserved — has rendering cards
+        assert ck_path.exists()
+        data = load_checkpoint(ck_path, "1.0", "test_hash", "full")
+        assert any(cr["rendering"] for cr in data["crash_retry"])
+
+    def test_missing_cards_no_crash(self, dirs, entries, game_root):
+        """No crash but some cards fail → recorded in missing."""
+        staging = dirs / "staging"
+        ck_path = dirs / "checkpoint.toml"
+
+        call_count = [0]
+        def _drop_last(ents, idx, total, gr, sd, tr):
+            call_count[0] += 1
+            collected = len(ents) - 1
+            for e in ents[:collected]:
+                (sd / f"{e['outName']}.webp").write_text("ok")
+            return collected, [], []
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_drop_last):
+            run_render_loop(
+                entries, game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="full",
+            )
+
+        # 6 webp files (9 - 3 missing from 3 batches)
+        webps = list(staging.glob("*.webp"))
+        assert len(webps) == 6
+
+        # Checkpoint preserved — missing cards need manual follow-up
+        assert ck_path.exists()
+        data = load_checkpoint(ck_path, "1.0", "test_hash", "full")
+        assert len(data["missing"]) == 3
+
+
+# ── BDD: Incremental export ─────────────────────────────────────────────────
+
+class TestIncrementalExport:
+    """Incremental — only changed cards rendered, deleted cards move to previous/."""
+
+    def test_only_changed_rendered(self, dirs, game_root):
+        """Only 2 of 5 cards changed → only those 2 in staging."""
+        staging = dirs / "staging"
+        current = dirs / "current"
+        ck_path = dirs / "checkpoint.toml"
+
+        # Pre-populate current/ with existing cards
+        for dbf_id in [10, 20, 30, 40, 50]:
+            (current / f"{dbf_id}.webp").write_text("old")
+
+        # Only 20 and 40 changed
+        batch = [
+            _make_entry(20), _make_entry(20, "20_hero"),
+            _make_entry(40),
+        ]
+
+        with patch("src.pipeline.card_image.render.run_one_batch",
+                   side_effect=_mock_run_one_batch_success):
+            run_render_loop(
+                [batch], game_root, staging, MagicMock(),
+                checkpoint_path=ck_path, version_name="1.0",
+                core_hash="test_hash", scope="incremental",
+            )
+
+        # Only changed cards in staging
+        staging_names = {p.stem for p in staging.glob("*.webp")}
+        assert staging_names == {"20", "20_hero", "40"}
+
+
+# ── step_finalize_dirs: 增 / 删 / 改 ────────────────────────────────
+
+class TestFinalizeDirs:
+    """step_finalize_dirs handles three operations: add, delete, modify."""
+
+    @pytest.fixture
+    def tracker(self):
+        return MagicMock()
+
+    @pytest.fixture(autouse=True)
+    def _patch_paths(self, tmp_path, request):
+        base = tmp_path / "card_images"
+        for d in ["current", "staging", "previous"]:
+            (base / d).mkdir(parents=True)
+        with (
+            patch.object(_card_image_mod, "CURRENT_DIR", base / "current"),
+            patch.object(_card_image_mod, "STAGING_DIR", base / "staging"),
+            patch.object(_card_image_mod, "PREVIOUS_DIR", base / "previous"),
+        ):
+            yield
+
+    def _write_staging(self, tmp_path, *names):
+        staging = tmp_path / "card_images" / "staging"
+        for name in names:
+            (staging / f"{name}.webp").write_text("new")
+
+    def _write_current(self, tmp_path, *names):
+        current = tmp_path / "card_images" / "current"
+        for name in names:
+            (current / f"{name}.webp").write_text("old")
+
+    def _previous_names(self, tmp_path):
+        previous = tmp_path / "card_images" / "previous"
+        return {p.stem for p in previous.glob("*.webp")}
+
+    def _current_names(self, tmp_path):
+        current = tmp_path / "card_images" / "current"
+        return {p.stem for p in current.glob("*.webp")}
+
+    def test_add_new_card(self, tmp_path, tracker):
+        """Added card: only in staging → moves to current."""
+        self._write_staging(tmp_path, "10")
+
+        step_finalize_dirs({10}, set(), tracker)
+
+        assert self._current_names(tmp_path) == {"10"}
+        assert self._previous_names(tmp_path) == set()
+
+    def test_modify_existing_card(self, tmp_path, tracker):
+        """Modified card: old in current → previous, new in staging → current."""
+        self._write_current(tmp_path, "10")
+        self._write_staging(tmp_path, "10")
+
+        step_finalize_dirs({10}, set(), tracker)
+
+        assert self._current_names(tmp_path) == {"10"}
+        assert self._previous_names(tmp_path) == {"10"}
+
+    def test_delete_card(self, tmp_path, tracker):
+        """Deleted card: old in current → previous, nothing in staging."""
+        self._write_current(tmp_path, "10")
+
+        step_finalize_dirs(set(), {10}, tracker)
+
+        assert self._current_names(tmp_path) == set()
+        assert self._previous_names(tmp_path) == {"10"}
+
+    def test_mixed_add_modify_delete(self, tmp_path, tracker):
+        """10=new, 20=modified, 30=deleted."""
+        self._write_current(tmp_path, "20", "30")
+        self._write_staging(tmp_path, "10", "20")
+
+        step_finalize_dirs({10, 20}, {30}, tracker)
+
+        assert self._current_names(tmp_path) == {"10", "20"}
+        assert self._previous_names(tmp_path) == {"20", "30"}
+
+    def test_variant_suffixes_moved(self, tmp_path, tracker):
+        """_hero and _bgs variants move with their base card."""
+        self._write_current(tmp_path, "10", "10_hero", "10_bgs")
+        self._write_staging(tmp_path, "10", "10_hero")
+
+        step_finalize_dirs({10}, set(), tracker)
+
+        assert self._current_names(tmp_path) == {"10", "10_hero"}
+        # All old variants moved to previous
+        assert "10" in self._previous_names(tmp_path)
+        assert "10_hero" in self._previous_names(tmp_path)
+        assert "10_bgs" in self._previous_names(tmp_path)
+
+
+# ── detect_changes ─────────────────────────────────────────────────────
+
+class TestDetectChanges:
+    """Cross-version change detection: new cards, tags, text, name."""
+
+    def _make_cursor(self, *fetchall_results):
+        """Mock cursor that returns fetchall_results in sequence."""
+        results_iter = iter(fetchall_results)
+        cur = MagicMock()
+        cur.fetchall.side_effect = lambda: next(results_iter)
+        conn = MagicMock()
+        conn.cursor.return_value.__enter__.return_value = cur
+        return conn, cur
+
+    def test_new_cards_detected(self):
+        """dbf_id in current but not previous → changed."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [(3,)],   # EXCEPT: new cards
+            [],       # tag value changed
+            [],       # tag count changed
+            [],       # export_text
+            [],       # name
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {3}
+
+    def test_tag_value_changed(self):
+        """Same (dbf_id, tag_id), different tag_value → changed."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [], [(5,)], [], [], [],
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {5}
+
+    def test_tag_count_changed(self):
+        """Different count of tags for same dbf_id → changed."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [], [], [(7,)], [], [],
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {7}
+
+    def test_export_text_changed(self):
+        """Same locale, different export_text → changed."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [], [], [], [(10,)], [],
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {10}
+
+    def test_name_changed(self):
+        """Same locale, different name in card_locale → changed."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [], [], [], [], [(12,)],
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {12}
+
+    def test_no_changes_returns_empty(self):
+        """All queries return empty → no changes."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor([], [], [], [], [])
+        result = detect_changes(conn, 2, 1)
+        assert result == set()
+
+    def test_combines_all_aspects(self):
+        """Changes from multiple aspects are unioned."""
+        from src.pipeline.card_image.scope import detect_changes
+        conn, cur = self._make_cursor(
+            [(1,)],    # new card 1
+            [(2,)],    # tag changed on card 2
+            [(3,)],    # tag count on card 3
+            [(4,)],    # export_text on card 4
+            [(5,)],    # name on card 5
+        )
+        result = detect_changes(conn, 2, 1)
+        assert result == {1, 2, 3, 4, 5}
+
+
+# ── _check_disk_space ──────────────────────────────────────────────────
+
+class _Fatal(Exception):
+    """Used by TestCheckDiskSpace to catch fatal()."""
+    pass
+
+
+class TestCheckDiskSpace:
+    def _mock_usage(self, free_gb):
+        m = MagicMock()
+        m.free = free_gb * (1024 ** 3)
+        m.total = 500 * (1024 ** 3)
+        m.used = m.total - m.free
+        return m
+
+    def _tracker(self, fatal_raises=False):
+        import logging
+        from src.infra.logging import ErrorTracker
+        t = ErrorTracker(logging.getLogger("test"))
+        if fatal_raises:
+            t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
+        return t
+
+    def test_passes_when_enough_space(self, tmp_path):
+        with patch.object(_card_image_mod, "ARTIFACTS", tmp_path):
+            with patch("shutil.disk_usage", return_value=self._mock_usage(50)):
+                _card_image_mod._check_disk_space(self._tracker())
+
+    def test_fatal_when_insufficient_space(self, tmp_path):
+        with patch.object(_card_image_mod, "ARTIFACTS", tmp_path):
+            with patch("shutil.disk_usage", return_value=self._mock_usage(2)):
+                with pytest.raises(_Fatal):
+                    _card_image_mod._check_disk_space(self._tracker(fatal_raises=True))
