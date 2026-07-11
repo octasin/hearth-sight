@@ -2,7 +2,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-CARDTEXT_CS = Path("artifacts/card_text_cs")
+from src.infra.paths import paths
+
+CARDTEXT_CS = paths.root() / "artifacts" / "card_text_cs"
 _GIT_TIMEOUT = 30
 
 
@@ -117,6 +119,16 @@ def git_clean(tracker):
     if not git_dir.exists():
         return
 
+    # Verify this is a valid git repo
+    result = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=str(CARDTEXT_CS), capture_output=True, text=True,
+        timeout=_GIT_TIMEOUT,
+    )
+    if result.returncode != 0:
+        tracker.error(f"Not a valid git repo — skipping git_clean: {result.stderr.strip()}")
+        return
+
     # Verify HEAD exists
     result = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
@@ -124,8 +136,15 @@ def git_clean(tracker):
         timeout=_GIT_TIMEOUT,
     )
     if result.returncode != 0:
+        tracker.info("No commits yet — skipping git_clean")
         return
 
-    for cmd in [["git", "reset", "--hard", "HEAD"], ["git", "clean", "-fd"]]:
-        subprocess.run(cmd, cwd=str(CARDTEXT_CS), capture_output=True,
-                       timeout=_GIT_TIMEOUT)
+    # Reset tracked files to HEAD; untracked files (if any) are codegen artifacts
+    # that get overwritten by the subsequent copy step, so clean is unnecessary.
+    result = subprocess.run(
+        ["git", "reset", "--hard", "HEAD"],
+        cwd=str(CARDTEXT_CS), capture_output=True, text=True,
+        timeout=_GIT_TIMEOUT,
+    )
+    if result.returncode != 0:
+        tracker.error(f"git reset --hard HEAD failed: {result.stderr.strip()}")

@@ -16,6 +16,10 @@ class GameStringsModule(InfraModule):
         except (OSError, UnicodeDecodeError) as e:
             return self._err(f"Failed to read GameStrings.cs: {e}")
 
+    def is_available(self):
+        """Return True if GameStrings.cs was loaded successfully."""
+        return not self.is_error(self._source)
+
     def load_map(self, map_name: str):
         source = self._source
         if self.is_error(source):

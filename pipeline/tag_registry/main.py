@@ -251,10 +251,9 @@ def step4_metadata(tracker, old_metadata):
         global_txt = {}
 
     # GameStrings.cs available?
-    gs_available = game_strings._source
-    if game_strings.is_error(gs_available):
-        tracker.error(f"GameStrings.cs not available: {game_strings.error_message(gs_available)} — using GLOBAL_<PREFIX>_<NAME> fallback")
-        gs_available = None
+    gs_available = game_strings.is_available()
+    if not gs_available:
+        tracker.error(f"GameStrings.cs not available — using GLOBAL_<PREFIX>_<NAME> fallback")
 
     metadata = {}
     metadata["version"] = old_metadata.get("version", "")
@@ -282,7 +281,7 @@ def extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var,
 
     # 2. GameStrings map (for enum_name → GLOBAL_KEY)
     gs_map = {}
-    if gs_available is not None:
+    if gs_available:
         gs_result = game_strings.load_map(map_var)
         if game_strings.is_error(gs_result):
             tracker.error(f"game_strings.load_map({map_var}) failed: {game_strings.error_message(gs_result)}")
