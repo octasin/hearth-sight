@@ -70,6 +70,12 @@ Python 层产出：
 - `card_text.export_text` 变化（任意 locale 的 IS DISTINCT FROM）
 - `card_locale.name` 变化（任意 locale 的 IS DISTINCT FROM）
 
+### 2a. 磁盘空间检查
+
+渲染开始前检查 `artifacts/` 所在盘剩余空间。阈值：10 GB（可通过 `CARD_IMAGE_MIN_FREE_GB` 环境变量覆盖）。
+
+低于阈值 → fatal。设计理由：全量导出 + staging/current/previous 三份副本约需 12GB，10GB 是安全底限。不检查其他盘（pagefile / 游戏临时文件可能在其他盘，我们只管产出能不能放下）。
+
 ### 3. 生成渲染任务
 
 从 `card_raw` 加载卡牌（dbf_id、guid、set_id），从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
@@ -196,7 +202,8 @@ unrendered = ["111459", "111460"]
 
 游戏崩溃时，AlphaTool 的 checkpoint 机制已在 `export/checkpoints/` 中留下精确现场：
 
-- **startup_crash**：`checkpoints/` 目录不存在 → 游戏进程没起来 → **fatal**
+- **launch_failure**：`subprocess.Popen` 返回 None（exe 不存在、权限被拒、反病毒拦截）→ **fatal**。不可自愈，不应重试
+- **startup_crash**：游戏启动但 `checkpoints/` 目录不存在 → 注入器可能破坏了启动流程 → **fatal**
 - 游戏起来了但崩：按 `checkpoints/` 残留文件数量决定
 
 崩溃批次中未收集的卡拆为两组，写入 `checkpoint.toml` 的 `[[crash_retry]]`：

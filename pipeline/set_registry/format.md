@@ -50,6 +50,8 @@ id 为系列 ID 数字的字符串形式（如 `"2"`）。来源：`CARD_SET` db
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `name` | string | `""` | 系列中文显示名。管道解析出非空值时覆盖（游戏数据即为权威）。管道解析为空时保留已有非空值 |
+| `aliases` | list\<string\> | 缺失 | 搜索别名 |
+| `description` | string | 缺失 | 系列含义描述 |
 | `is_wild` | bool | 推导值 | 是否可参与狂野构筑。管道对新系列推导默认值，已有记录绝对不覆盖 |
 | `is_standard` | bool | 缺失 | 是否属于标准模式。管道对已知 `standard_event` pattern 自动写入；对其他/空则不写值（字段缺失）。消费端将缺失与 `false` 同等处理 |
 
@@ -97,11 +99,11 @@ is_wild = is_collectible
 
 ## 读写规则
 
-- **管道写入**：自动字段全量覆盖。人工字段——`name` 管道解析出非空时覆盖，解析为空时保留；`is_wild` 首次写入默认值后保留；`is_standard` 已知 pattern 时写入，未知时不写
+- **管道写入**：自动字段全量覆盖。人工字段——`name` 管道解析出非空时覆盖，解析为空时保留；`aliases` + `description` 旧 TOML 中已有非空值则保留，否则不写（key 缺失）；`is_wild` 首次写入默认值后保留；`is_standard` 已知 pattern 时写入，未知时不写
 - **原子写入**：先写 `.tmp`，`os.replace()` 替换
 
 ## TOML 格式约定
 
 - set key 不带引号：`[set.2]`
-- 字段顺序：`name`、`is_wild`、`is_standard`（人工） → `enum_name`、`release_order`、`is_collectible`、`is_expansion`、`craftable_when_wild`、`set_filter_event`、`standard_event`（自动）
-- 适用时才存在的字段不写占位（`enum_name` 缺失则不写，`is_standard` 不确定时不写）
+- 字段顺序：`name`、`aliases`、`description`、`is_wild`、`is_standard`（人工） → `enum_name`、`release_order`、`is_collectible`、`is_expansion`、`craftable_when_wild`、`set_filter_event`、`standard_event`（自动）
+- 适用时才存在的字段不写占位（`aliases`、`description`、`enum_name` 缺失则不写，`is_standard` 不确定时不写）

@@ -36,7 +36,7 @@
 
 ### 2. 加载已有记录
 
-解析 `config/set_registry.toml`（不存在 → 空）。提取已有 `is_wild` 值（`{set_id: is_wild}`）和有非空 `name` 的条目（`{set_id: name}`），供 Step 10 保护人工编辑。
+解析 `config/set_registry.toml`（不存在 → 空）。提取已有 `is_wild` 值（`{set_id: is_wild}`）、有非空 `name` 的条目（`{set_id: name}`）、以及 `aliases` / `description`，供 Step 10 保护人工编辑。
 
 ### 3. 提取 CARD_SET
 
@@ -93,6 +93,8 @@ m_ID → TAG_CARD_SET 枚举值 → enum_name
 **人工字段**（保护已有值）：
 
 - `name` — Step 8 解析值。解析出非空 → 覆盖。解析为空 → 回退到 Step 2 加载的已有非空 name。两者都空 → `""`
+- `aliases` — 若 Step 2 已有非空值 → 保留。否则不写（key 缺失）
+- `description` — 若 Step 2 已有非空值 → 保留。否则不写（key 缺失）
 - `is_wild` — 若 set 在 Step 2 已有记录中 → 保留原值。新系列 → 按 `format.md` 定义的规则推导默认值
 - `is_standard` — `standard_event` 匹配已知 pattern（`always` / `never` / `pre_set_rotation_N` / `post_set_rotation_N`）→ 写入推导值。其他/空 → 不写入（字段缺失）
 

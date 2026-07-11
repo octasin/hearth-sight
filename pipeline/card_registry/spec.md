@@ -33,7 +33,7 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 
 解析 `artifacts/card_registry.toml`（不存在则为空）。
 
-提取每个已存在字段的 `name`、`aliases`、`note`——这三个属性需在下游步骤中保留。
+提取每个已存在字段的 `name`、`aliases`、`description`——这三个属性需在下游步骤中保留。
 
 ### 3. 读取 CARD asset 字段
 
@@ -110,7 +110,7 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 对于 CARD asset 中当前存在的每个字段：
 
 - `type`、`storage` → 管道写入（每次全量覆盖）
-- `name`、`aliases`、`note` → 若步骤 2 已有非空值则保留；否则不写（key 在 TOML 中缺失）
+- `name`、`aliases`、`description` → 若步骤 2 已有非空值则保留；否则不写（key 在 TOML 中缺失）
 
 CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动（不删除）。
 

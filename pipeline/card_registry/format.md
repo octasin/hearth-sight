@@ -33,7 +33,7 @@ aliases = ["name"]
 
 field_name 是 CARD asset 中的原始字段名（如 `m_ID`、`m_noteMiniGuid`、`m_textInHand`）。
 
-段内字段分两类：管道字段（type + storage）在前，人工字段（name + aliases + note）在后。
+段内字段分两类：管道字段（type + storage）在前，人工字段（name + aliases + description）在后。
 
 ### 管道字段（管道全量覆盖）
 
@@ -48,7 +48,7 @@ field_name 是 CARD asset 中的原始字段名（如 `m_ID`、`m_noteMiniGuid`�
 |------|------|------|------|
 | `name` | string | `""` | 中文显示名。**缺失或空字符串 = 不在搜索/UI 中暴露** |
 | `aliases` | list\<string\> | 缺失 | 搜索别名 |
-| `note` | string | 缺失 | 备注 |
+| `description` | string | 缺失 | 字段含义描述 |
 
 ### type 枚举
 
@@ -69,12 +69,12 @@ card_text.<column>             → card_text 表的独立列（需 locale JOIN�
 
 ## 读写规则
 
-- **管道写入**：`type` + `storage` 每次全量覆盖。`name` — 新字段写 `""`，已有字段若非空则保留。`aliases` + `note` — 旧 TOML 中已有非空值则保留，否则不写（key 缺失）
-- **人写入**：只能修改 `name` / `aliases` / `note`。`name` 设为 `""` = 该字段不在 UI 暴露
+- **管道写入**：`type` + `storage` 每次全量覆盖。`name` — 新字段写 `""`，已有字段若非空则保留。`aliases` + `description` — 旧 TOML 中已有非空值则保留，否则不写（key 缺失）
+- **人写入**：只能修改 `name` / `aliases` / `description`。`name` 设为 `""` = 该字段不在 UI 暴露
 - **字段增删**：CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动。CARD 中新增的字段 → 追加
 - **原子写入**：先写 `.tmp`，`os.replace()` 替换
 
 ## TOML 格式约定
 
 - fields key 不带引号：`[fields.m_ID]`
-- 适用时才存在的字段不写空字符串占位（`aliases`、`note`）。`name` 始终存在，默认 `""`
+- 适用时才存在的字段不写空字符串占位（`aliases`、`description`）。`name` 始终存在，默认 `""`
