@@ -6,7 +6,6 @@ logic run against tmp_path.
 
 import json
 import os
-import sys
 import tomllib
 import tomli_w
 from pathlib import Path
@@ -22,8 +21,7 @@ from src.pipeline.card_image.render import (
     run_render_loop,
 )
 from src.pipeline.card_image.entries import generate_entries, Card
-
-_card_image_mod = sys.modules["src.pipeline.card_image.main"]
+import src.pipeline.card_image.main as _card_image_mod
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

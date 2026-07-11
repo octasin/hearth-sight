@@ -1,6 +1,5 @@
 """Tests for card_related pipeline step."""
 
-import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,8 +12,7 @@ from src.pipeline.card_related.main import (
     step_check_complete,
     step_write,
 )
-
-_related_mod = sys.modules["src.pipeline.card_related.main"]
+import src.pipeline.card_related.main as _related_mod
 
 
 @pytest.fixture

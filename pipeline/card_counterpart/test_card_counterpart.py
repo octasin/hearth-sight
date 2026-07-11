@@ -1,6 +1,5 @@
 """Tests for card_counterpart pipeline step."""
 
-import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,8 +12,7 @@ from src.pipeline.card_counterpart.main import (
     step_check_complete,
     step_write,
 )
-
-_counterpart_mod = sys.modules["src.pipeline.card_counterpart.main"]
+import src.pipeline.card_counterpart.main as _counterpart_mod
 
 
 @pytest.fixture

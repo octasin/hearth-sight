@@ -1,6 +1,5 @@
 """Tests for version pipeline step."""
 
-import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,8 +12,6 @@ from src.pipeline.version.main import (
     step_compute_core_hash,
     step_upsert,
 )
-
-_version_mod = sys.modules["src.pipeline.version.main"]
 
 
 @pytest.fixture

@@ -11,15 +11,14 @@ from src.infra.paths import paths
 from src.infra.product_db import product_db
 from src.infra.core_hash import core_hash
 from src.pipeline.full_cs.main import (
-    main,
+    run,
     check_unchanged,
     step_get_dll,
     step_decompile,
     step_verify,
     step_write_version,
 )
-import sys
-main_module = sys.modules["src.pipeline.full_cs.main"]
+import src.pipeline.full_cs.main as main_module
 
 
 class _Fatal(Exception):
@@ -278,7 +277,7 @@ class TestMain:
             patch.object(main_module, "setup_logger", return_value=logging.getLogger("test")),
         ):
             try:
-                main()
+                run()
             except SystemExit:
                 pass
 
