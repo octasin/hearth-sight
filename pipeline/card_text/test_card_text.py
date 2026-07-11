@@ -1,9 +1,14 @@
-"""Tests for card_text pipeline — text utilities."""
+"""Tests for card_text pipeline — text utilities + renderer smoke test."""
 
 import pytest
 
+from unittest.mock import MagicMock, patch
+
 from src.pipeline.card_text.main import strip_html_tags, brace_escape
 from src.pipeline.card_text._report import count_source_files
+from src.pipeline.card_text._git import git_clean
+import src.pipeline.card_text._git as _git_mod
+from src.pipeline.card_text.renderer import build_text
 
 
 class TestStripHtmlTags:
@@ -43,3 +48,110 @@ class TestCountSourceFiles:
     def test_empty_stat_returns_zero(self):
         assert count_source_files("") == 0
         assert count_source_files("  \n") == 0
+
+
+# ── renderer smoke: every builder type produces a string ────────────
+
+def _make_card(builder_type):
+    return {
+        "CARD": {
+            "m_cardTextBuilderType": builder_type,
+            "m_ID": 1,
+            "m_textInHand": {"zhCN": "<b>测试</b>：造成$1点伤害。"},
+            "m_scriptDataNum1": 3,
+            "m_scriptDataNum2": 5,
+            "m_scriptDataNum3": 0,
+            "m_scriptDataNum4": 0,
+            "m_scriptDataNum5": 0,
+            "m_scriptDataNum6": 1,
+            "m_targetArrowText": {"zhCN": "选择目标"},
+            "m_referencedTag": 199,
+            "m_entityDefTags": [199, 205],
+        },
+        "tags": {48: 3, 199: 4, 202: 4, 205: 3, 212: 3},
+        "set_id": 1,
+    }
+
+
+@pytest.mark.parametrize("builder_type", range(0, 101))
+def test_builder_type_produces_string(builder_type):
+    """All builder types 0–100: render must not crash.
+    Empty string is valid (MODULAR_ENTITY etc. have no inline card text)."""
+    card = _make_card(builder_type)
+    result = build_text(card, "zhCN")
+    assert isinstance(result, str), f"builder {builder_type}: expected str, got {type(result).__name__}"
+
+
+# ── git_clean ────────────────────────────────────────────────────────────
+
+class _Fatal(Exception):
+    pass
+
+
+@pytest.fixture
+def git_tracker():
+    import logging
+    from src.infra.logging import ErrorTracker
+    t = ErrorTracker(logging.getLogger("test"))
+    t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
+    return t
+
+
+def _mock_run(returncodes=None):
+    """subprocess.run mock that returns successive returncodes."""
+    if returncodes is None:
+        returncodes = [0, 0, 0, 0]
+    idx = [0]
+    def _run(cmd, **kwargs):
+        rc = returncodes[min(idx[0], len(returncodes) - 1)]
+        idx[0] += 1
+        m = MagicMock()
+        m.returncode = rc
+        m.stdout = ""
+        m.stderr = "error" if rc != 0 else ""
+        return m
+    return _run
+
+
+class TestGitClean:
+    def test_no_git_dir_skips(self, tmp_path):
+        with patch.object(_git_mod, "CARDTEXT_CS", tmp_path):
+            with patch("subprocess.run") as mock_run:
+                git_clean(MagicMock())
+        mock_run.assert_not_called()
+
+    def test_not_a_repo_skips(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        with patch.object(_git_mod, "CARDTEXT_CS", tmp_path):
+            with patch("subprocess.run", side_effect=_mock_run([1])):
+                git_clean(MagicMock())
+
+    def test_no_head_skips(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        with patch.object(_git_mod, "CARDTEXT_CS", tmp_path):
+            with patch("subprocess.run", side_effect=_mock_run([0, 1])):
+                git_clean(MagicMock())
+
+    def test_normal_resets_head(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        commands_called = []
+        def _capture(cmd, **kwargs):
+            commands_called.append(cmd)
+            m = MagicMock(); m.returncode = 0; m.stdout = ""; m.stderr = ""
+            return m
+
+        with patch.object(_git_mod, "CARDTEXT_CS", tmp_path):
+            with patch("subprocess.run", side_effect=_capture):
+                git_clean(MagicMock())
+
+        assert commands_called[0] == ["git", "rev-parse", "--git-dir"]
+        assert commands_called[1] == ["git", "rev-parse", "--verify", "HEAD"]
+        assert commands_called[2] == ["git", "reset", "--hard", "HEAD"]
+
+    def test_reset_failure_logs_error(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        tracker = MagicMock()
+        with patch.object(_git_mod, "CARDTEXT_CS", tmp_path):
+            with patch("subprocess.run", side_effect=_mock_run([0, 0, 1])):
+                git_clean(tracker)
+        tracker.error.assert_called_once()

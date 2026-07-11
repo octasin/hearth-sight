@@ -4,8 +4,12 @@ import pytest
 
 from src.pipeline.tag_registry.main import (
     build_aliases,
+    step7b_tag_inclusion,
+    step7c_validation_targets,
+    step7e_retirement,
     step8_finalize,
     format_toml,
+    METADATA_KEYS,
 )
 
 
@@ -150,3 +154,139 @@ class TestFormatToml:
         assert "enum_ref" not in result
         assert "keyword_name" not in result
         assert "review_reason" not in result
+
+
+# ── step7b_tag_inclusion ────────────────────────────────────────────
+
+class TestTagInclusion:
+    def test_reactivates_retired_tag(self):
+        tags = {"48": {"status": "retired"}}
+        card_counts = {"48": 100}
+        seen, changed = step7b_tag_inclusion(tags, card_counts)
+        assert tags["48"]["status"] == "review"
+        assert tags["48"]["review_reason"] == "已退役 tag 重新出现"
+        assert "48" in changed
+
+    def test_active_tag_unaffected(self):
+        tags = {"48": {"status": "done"}}
+        seen, changed = step7b_tag_inclusion(tags, {"48": 100})
+        assert tags["48"]["status"] == "done"
+        assert "48" not in changed
+
+    def test_new_tag_unaffected(self):
+        tags = {"48": {"status": "new"}}
+        seen, changed = step7b_tag_inclusion(tags, {"48": 100})
+        assert tags["48"]["status"] == "new"
+
+    def test_retired_tag_not_in_card_counts_stays_retired(self):
+        tags = {"48": {"status": "done"}, "99": {"status": "retired"}}
+        seen, changed = step7b_tag_inclusion(tags, {"48": 100})
+        assert tags["99"]["status"] == "retired"
+
+
+# ── step7c_validation_targets ───────────────────────────────────────
+
+class TestValidationTargets:
+    def _old_meta(self, **overrides):
+        m = {}
+        for key_name, _, _, _ in METADATA_KEYS:
+            m[key_name] = overrides.get(key_name, {})
+            m[f"{key_name}.fallback"] = overrides.get(f"{key_name}.fallback", {})
+        return m
+
+    def test_new_unknown_skipped(self):
+        tags = {"1": {"status": "new", "type": "unknown"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert targets == set()
+
+    def test_new_annotated_needs_validation(self):
+        tags = {"1": {"status": "new", "type": "scalar"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert "1" in targets
+
+    def test_pending_unknown_skipped(self):
+        tags = {"1": {"status": "pending", "type": "unknown"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert targets == set()
+
+    def test_pending_annotated_needs_validation(self):
+        tags = {"1": {"status": "pending", "type": "scalar"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert "1" in targets
+
+    def test_done_unknown_demoted_to_pending(self):
+        tags = {"1": {"status": "done", "type": "unknown"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert tags["1"]["status"] == "pending"
+        assert "1" in changed
+
+    def test_done_annotated_needs_validation(self):
+        tags = {"1": {"status": "done", "type": "scalar"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert "1" in targets
+
+    def test_review_unknown_demoted_to_pending(self):
+        tags = {"1": {"status": "review", "type": "unknown"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert tags["1"]["status"] == "pending"
+        assert "review_reason" not in tags["1"]
+
+    def test_retired_skipped(self):
+        tags = {"1": {"status": "retired", "type": "unknown"}}
+        targets, merged, changed = step7c_validation_targets(tags, self._old_meta())
+        assert targets == set()
+
+    def test_merges_metadata_with_fallback_priority(self):
+        old = {"class": {"1": "class1_v"}, "class.fallback": {"1": "class1_fb", "2": "class2_fb"}}
+        _, merged, _ = step7c_validation_targets({}, old)
+        # values take priority over fallback for same key
+        assert merged["class"]["1"] == "class1_v"
+        # fallback-only key preserved
+        assert merged["class"]["2"] == "class2_fb"
+
+
+# ── step7e_retirement ───────────────────────────────────────────────
+
+class TestRetirement:
+    def test_retires_unseen_tag(self):
+        tags = {"48": {"status": "done", "card_count": 100}}
+        changed = step7e_retirement(tags, set(), set(), set(), set())
+        assert tags["48"]["status"] == "retired"
+        assert tags["48"]["card_count"] == 0
+        assert "48" in changed
+
+    def test_seen_in_game_tag_kept(self):
+        tags = {"48": {"status": "done", "card_count": 100}}
+        changed = step7e_retirement(tags, {"48"}, set(), set(), set())
+        assert tags["48"]["status"] == "done"
+
+    def test_seen_in_card_race_kept(self):
+        tags = {"48": {"status": "done"}}
+        changed = step7e_retirement(tags, set(), {"48"}, set(), set())
+        assert tags["48"]["status"] == "done"
+
+    def test_seen_in_keyword_text_kept(self):
+        tags = {"48": {"status": "done"}}
+        changed = step7e_retirement(tags, set(), set(), {"48"}, set())
+        assert tags["48"]["status"] == "done"
+
+    def test_seen_in_card_tag_kept(self):
+        tags = {"48": {"status": "done"}}
+        changed = step7e_retirement(tags, set(), set(), set(), {"48"})
+        assert tags["48"]["status"] == "done"
+
+    def test_mixed_seen_and_unseen(self):
+        tags = {
+            "1": {"status": "done"},
+            "2": {"status": "done"},
+            "3": {"status": "done"},
+        }
+        changed = step7e_retirement(tags, {"1"}, {"2"}, set(), {"3"})
+        assert all(tags[t]["status"] == "done" for t in ["1", "2", "3"])
+
+    def test_partial_sources(self):
+        tags = {"1": {"status": "done"}, "2": {"status": "done"}}
+        # 1 seen in game_tag, 2 nowhere
+        changed = step7e_retirement(tags, {"1"}, set(), set(), set())
+        assert tags["1"]["status"] == "done"
+        assert tags["2"]["status"] == "retired"
