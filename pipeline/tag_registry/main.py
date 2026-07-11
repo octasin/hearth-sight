@@ -33,7 +33,7 @@ METADATA_KEYS = [
 
 # ── main ────────────────────────────────────────────────────────────────────────
 
-def main():
+def run():
     logger = setup_logger("tag_registry")
     tracker = ErrorTracker(logger)
 

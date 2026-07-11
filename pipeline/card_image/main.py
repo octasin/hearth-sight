@@ -34,7 +34,7 @@ CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
 MIN_FREE_DISK_GB = 10
 
 
-def main():
+def run():
     logger = setup_logger("card_image")
     tracker = ErrorTracker(logger)
 

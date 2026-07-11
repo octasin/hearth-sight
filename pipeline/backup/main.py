@@ -9,7 +9,7 @@ from src.infra.product_db import product_db
 from src.infra.logging import setup_logger, ErrorTracker
 
 
-def main():
+def run():
     logger = setup_logger("backup")
     tracker = ErrorTracker(logger)
 

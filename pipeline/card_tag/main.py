@@ -6,7 +6,7 @@ from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
 
 
-def main():
+def run():
     logger = setup_logger("card_tag")
     tracker = ErrorTracker(logger)
 

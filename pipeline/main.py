@@ -43,7 +43,7 @@ STEPS = [
 ]
 
 
-def main():
+def run():
     logger = setup_logger("pipeline")
     tracker = ErrorTracker(logger)
     tracker.info("Pipeline started")
@@ -98,7 +98,7 @@ def _topological_order(step_map):
 def _run_step(name, module_path, tracker):
     try:
         mod = importlib.import_module(module_path)
-        mod.main()
+        mod.run()
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else 1
         if code == 0:
@@ -137,4 +137,4 @@ def _report(results, tracker):
 
 
 if __name__ == "__main__":
-    main()
+    run()

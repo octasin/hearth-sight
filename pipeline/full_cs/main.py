@@ -8,7 +8,7 @@ from src.infra.core_hash import core_hash
 from src.infra.logging import setup_logger, ErrorTracker
 
 
-def main():
+def run():
     logger = setup_logger("full_cs")
     tracker = ErrorTracker(logger)
 

@@ -24,7 +24,7 @@ from ._git import CARDTEXT_CS, git_check, git_clean
 from ._report import generate_report
 
 
-def main():
+def run():
     logger = setup_logger("card_text")
     tracker = ErrorTracker(logger)
 

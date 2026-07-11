@@ -29,7 +29,7 @@ GLUE_ODD_YEAR_KEY = "GLUE_SET_ROTATION_ODD_YEAR"
 
 # ── main ────────────────────────────────────────────────────────────────────────
 
-def main():
+def run():
     logger = setup_logger("set_registry")
     tracker = ErrorTracker(logger)
 

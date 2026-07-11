@@ -7,7 +7,7 @@ from src.infra.pg import get_pg_connection_with_retry
 from src.infra.product_db import product_db
 
 
-def main():
+def run():
     logger = setup_logger("version")
     tracker = ErrorTracker(logger)
 

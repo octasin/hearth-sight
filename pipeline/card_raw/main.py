@@ -8,7 +8,7 @@ from src.infra.pg import get_pg_connection_with_retry
 from ._clean import LOCALES, clean_card, step_parse_set_timing
 
 
-def main():
+def run():
     logger = setup_logger("card_raw")
     tracker = ErrorTracker(logger)
 
