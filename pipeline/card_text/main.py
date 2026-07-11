@@ -13,14 +13,14 @@ from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
 
 from ._codegen import (
-    _renderer_git_diff,
-    _renderer_git_init,
-    _renderer_git_snapshot,
-    _step_codegen,
+    renderer_git_diff,
+    renderer_git_init,
+    renderer_git_snapshot,
+    step_codegen,
 )
 from src.pipeline.card_raw._clean import LOCALES
 
-from ._git import CARDTEXT_CS, _git_check, _git_clean
+from ._git import CARDTEXT_CS, git_check, git_clean
 from ._report import generate_report
 
 
@@ -28,25 +28,25 @@ def main():
     logger = setup_logger("card_text")
     tracker = ErrorTracker(logger)
 
-    conn = _step_connect(tracker)
-    version_id = _step_get_version(conn, tracker)
-    _step_check_card_raw(conn, version_id, tracker)
+    conn = step_connect(tracker)
+    version_id = step_get_version(conn, tracker)
+    step_check_card_raw(conn, version_id, tracker)
 
     # Decompile check before rendering — detect C# changes
-    version_name, core_hash = _step_get_version_info(conn, version_id, tracker)
-    cs_changed = _step_decompile_check(version_name, core_hash, tracker)
+    version_name, core_hash = step_get_version_info(conn, version_id, tracker)
+    cs_changed = step_decompile_check(version_name, core_hash, tracker)
 
     if cs_changed:
         # 1. Init renderer git (first run) + freeze baseline
-        _renderer_git_init(tracker)
-        _renderer_git_snapshot(version_name, tracker)
+        renderer_git_init(tracker)
+        renderer_git_snapshot(version_name, tracker)
 
         # 2. Render baseline with current (pre-codegen) renderer
         tracker.info("Rendering baseline (pre-codegen)...")
         rows_before = _render_cards(conn, version_id, tracker)
 
         # 3. Run codegen
-        _step_codegen(tracker)
+        step_codegen(tracker)
 
         # 4. Reload renderer to pick up codegen changes.
         # IMPORTANT: leaf modules first, __init__ last. If builders imports from
@@ -64,7 +64,7 @@ def main():
         rows_after = _render_cards(conn, version_id, tracker)
 
         # 6. Source diff (renderer git) + render diff
-        source_stat, source_diff = _renderer_git_diff(tracker)
+        source_stat, source_diff = renderer_git_diff(tracker)
         render_diff = _diff_results(rows_before, rows_after, tracker)
 
         # 7. Generate HTML report
@@ -74,8 +74,8 @@ def main():
         # 8. Write final results to PG
         _write_rows(conn, version_id, rows_after, tracker)
     else:
-        _step_check_complete(conn, version_id, tracker)
-        _step_render(conn, version_id, tracker)
+        step_check_complete(conn, version_id, tracker)
+        step_render(conn, version_id, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -83,7 +83,7 @@ def main():
 
 # ── Step 1: PG connection ──────────────────────────────────────────────────────
 
-def _step_connect(tracker):
+def step_connect(tracker):
     tracker.info("Connecting to PostgreSQL...")
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
@@ -120,7 +120,7 @@ def _step_connect(tracker):
 
 # ── Step 2: version lookup ─────────────────────────────────────────────────────
 
-def _step_get_version(conn, tracker):
+def step_get_version(conn, tracker):
     tracker.info("Looking up latest version...")
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
@@ -135,7 +135,7 @@ def _step_get_version(conn, tracker):
         return version_id
 
 
-def _step_get_version_info(conn, version_id, tracker):
+def step_get_version_info(conn, version_id, tracker):
     with conn.cursor() as cur:
         cur.execute(
             "SELECT version_name, core_hash FROM version WHERE id = %s",
@@ -147,7 +147,7 @@ def _step_get_version_info(conn, version_id, tracker):
 
 # ── Step 3: verify card_raw has data ───────────────────────────────────────────
 
-def _step_check_card_raw(conn, version_id, tracker):
+def step_check_card_raw(conn, version_id, tracker):
     tracker.info("Verifying card_raw data...")
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM card_raw WHERE version_id = %s", (version_id,))
@@ -162,7 +162,7 @@ def _step_check_card_raw(conn, version_id, tracker):
 
 # ── Step 4: integrity check ────────────────────────────────────────────────────
 
-def _step_check_complete(conn, version_id, tracker):
+def step_check_complete(conn, version_id, tracker):
     tracker.info("Checking if already rendered...")
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM card_text WHERE version_id = %s", (version_id,))
@@ -175,7 +175,7 @@ def _step_check_complete(conn, version_id, tracker):
 
 # ── Step 5: decompile check ────────────────────────────────────────────────────
 
-def _step_decompile_check(version_name, core_hash, tracker):
+def step_decompile_check(version_name, core_hash, tracker):
     """Extract builder .cs files from full_cs, git diff against baseline.
     Returns True if .cs files changed (renderer may need updating)."""
     tracker.info("Decompile check: extracting builder .cs files...")
@@ -202,7 +202,7 @@ def _step_decompile_check(version_name, core_hash, tracker):
     CARDTEXT_CS.mkdir(parents=True, exist_ok=True)
 
     # Clean working tree before copying new files
-    _git_clean(tracker)
+    git_clean(tracker)
 
     copied = []
     for filename in files_to_copy:
@@ -222,7 +222,7 @@ def _step_decompile_check(version_name, core_hash, tracker):
     )
 
     # Git operations
-    return _git_check(tracker, version_name)
+    return git_check(tracker, version_name)
 
 
 # ── Step 7: render ─────────────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ def _render_cards(conn, version_id, tracker):
     return rows
 
 
-def _step_render(conn, version_id, tracker):
+def step_render(conn, version_id, tracker):
     """Render all cards and write to PG."""
     rows = _render_cards(conn, version_id, tracker)
     _write_rows(conn, version_id, rows, tracker)

@@ -10,12 +10,12 @@ def main():
     logger = setup_logger("card_related")
     tracker = ErrorTracker(logger)
 
-    conn = _step_connect(tracker)
-    version_id = _step_get_version(conn, tracker)
-    _step_check_complete(conn, version_id, tracker)
-    card_ids = _step_load_card_ids(conn, version_id, tracker)
-    rows = _step_parse_related_cards(card_ids, tracker)
-    _step_write(conn, version_id, rows, tracker)
+    conn = step_connect(tracker)
+    version_id = step_get_version(conn, tracker)
+    step_check_complete(conn, version_id, tracker)
+    card_ids = step_load_card_ids(conn, version_id, tracker)
+    rows = step_parse_related_cards(card_ids, tracker)
+    step_write(conn, version_id, rows, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -23,7 +23,7 @@ def main():
 
 # ── Step 1: PG connection ──────────────────────────────────────────────────────
 
-def _step_connect(tracker):
+def step_connect(tracker):
     tracker.info("Connecting to PostgreSQL...")
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
@@ -50,7 +50,7 @@ def _step_connect(tracker):
 
 # ── Step 2: version lookup ─────────────────────────────────────────────────────
 
-def _step_get_version(conn, tracker):
+def step_get_version(conn, tracker):
     tracker.info("Looking up latest version...")
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
@@ -68,7 +68,7 @@ def _step_get_version(conn, tracker):
 
 # ── Step 3: integrity check ────────────────────────────────────────────────────
 
-def _step_check_complete(conn, version_id, tracker):
+def step_check_complete(conn, version_id, tracker):
     tracker.info("Checking if already imported...")
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM card_related WHERE version_id = %s", (version_id,))
@@ -81,7 +81,7 @@ def _step_check_complete(conn, version_id, tracker):
 
 # ── Step 4: load valid dbf_ids ─────────────────────────────────────────────────
 
-def _step_load_card_ids(conn, version_id, tracker):
+def step_load_card_ids(conn, version_id, tracker):
     tracker.info("Loading valid dbf_ids from card_raw...")
     with conn.cursor() as cur:
         cur.execute("SELECT dbf_id FROM card_raw WHERE version_id = %s", (version_id,))
@@ -99,7 +99,7 @@ def _step_load_card_ids(conn, version_id, tracker):
 
 # ── Step 5: parse RELATED_CARDS ────────────────────────────────────────────────
 
-def _step_parse_related_cards(card_ids, tracker):
+def step_parse_related_cards(card_ids, tracker):
     tracker.info("Reading RELATED_CARDS records...")
     records = dbf.read_records("RELATED_CARDS")
     if dbf.is_error(records):
@@ -135,7 +135,7 @@ def _step_parse_related_cards(card_ids, tracker):
 
 # ── Step 6: write ──────────────────────────────────────────────────────────────
 
-def _step_write(conn, version_id, rows, tracker):
+def step_write(conn, version_id, rows, tracker):
     tracker.info(f"Writing {len(rows)} rows...")
 
     tagged = [(version_id, src_id, tgt_id) for src_id, tgt_id in rows]

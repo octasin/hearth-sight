@@ -5,21 +5,21 @@ from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
 
-from ._clean import LOCALES, _clean_card, _step_parse_set_timing
+from ._clean import LOCALES, clean_card, step_parse_set_timing
 
 
 def main():
     logger = setup_logger("card_raw")
     tracker = ErrorTracker(logger)
 
-    conn = _step_connect(tracker)
-    version_id = _step_get_version(conn, tracker)
-    _step_check_complete(conn, version_id, tracker)
+    conn = step_connect(tracker)
+    version_id = step_get_version(conn, tracker)
+    step_check_complete(conn, version_id, tracker)
 
-    event_map = _step_load_event_map(tracker)
-    cards = _step_parse_cards(event_map, tracker)
-    set_map = _step_parse_set_timing(set(c["m_ID"] for c in cards), event_map, tracker)
-    _step_write(conn, version_id, cards, set_map, tracker)
+    event_map = step_load_event_map(tracker)
+    cards = step_parse_cards(event_map, tracker)
+    set_map = step_parse_set_timing(set(c["m_ID"] for c in cards), event_map, tracker)
+    step_write(conn, version_id, cards, set_map, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -27,7 +27,7 @@ def main():
 
 # ── Step 1: PG connection ──────────────────────────────────────────────────────
 
-def _step_connect(tracker):
+def step_connect(tracker):
     tracker.info("Connecting to PostgreSQL...")
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
@@ -73,7 +73,7 @@ def _step_connect(tracker):
 
 # ── Step 2: version lookup ─────────────────────────────────────────────────────
 
-def _step_get_version(conn, tracker):
+def step_get_version(conn, tracker):
     tracker.info("Looking up latest version...")
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
@@ -91,7 +91,7 @@ def _step_get_version(conn, tracker):
 
 # ── Step 3: integrity check ────────────────────────────────────────────────────
 
-def _step_check_complete(conn, version_id, tracker):
+def step_check_complete(conn, version_id, tracker):
     tracker.info("Checking if already imported...")
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM card_raw WHERE version_id = %s", (version_id,))
@@ -104,7 +104,7 @@ def _step_check_complete(conn, version_id, tracker):
 
 # ── Step 4: EventMap ───────────────────────────────────────────────────────────
 
-def _step_load_event_map(tracker):
+def step_load_event_map(tracker):
     tracker.info("Loading EventMap...")
     event_map = dbf.read_event_map()
     if dbf.is_error(event_map):
@@ -119,7 +119,7 @@ def _step_load_event_map(tracker):
 
 # ── Step 5: CARD parsing ───────────────────────────────────────────────────────
 
-def _step_parse_cards(event_map, tracker):
+def step_parse_cards(event_map, tracker):
     tracker.info("Reading CARD records...")
     records = dbf.read_records("CARD")
     if dbf.is_error(records):
@@ -132,7 +132,7 @@ def _step_parse_cards(event_map, tracker):
     tracker.info(f"Parsing {len(records)} CARD records...")
     cards = []
     for rec in records:
-        cleaned = _clean_card(rec, event_map, tracker)
+        cleaned = clean_card(rec, event_map, tracker)
         cards.append(cleaned)
     tracker.info(f"Parsed {len(cards)} cards")
     return cards
@@ -140,7 +140,7 @@ def _step_parse_cards(event_map, tracker):
 
 # ── Step 7: assemble & write ───────────────────────────────────────────────────
 
-def _step_write(conn, version_id, cards, set_map, tracker):
+def step_write(conn, version_id, cards, set_map, tracker):
     tracker.info("Assembling rows...")
 
     card_raw_rows = []
@@ -149,18 +149,18 @@ def _step_write(conn, version_id, cards, set_map, tracker):
     for c in cards:
         dbf_id = c["m_ID"]
         set_id = set_map.get(dbf_id)
-        guid = _extract_guid(c)
+        guid = extract_guid(c)
         artist_name = c.get("m_artistName") or None
 
-        card_raw_rows.append((version_id, dbf_id, set_id, guid, artist_name, _to_jsonb(c)))
+        card_raw_rows.append((version_id, dbf_id, set_id, guid, artist_name, to_jsonb(c)))
 
         for loc in LOCALES:
             card_locale_rows.append((
                 version_id, dbf_id, loc,
-                _locale_text(c, "m_name", loc),
-                _locale_text(c, "m_shortName", loc),
-                _locale_text(c, "m_flavorText", loc),
-                _locale_text(c, "m_howToGetCard", loc),
+                locale_text(c, "m_name", loc),
+                locale_text(c, "m_shortName", loc),
+                locale_text(c, "m_flavorText", loc),
+                locale_text(c, "m_howToGetCard", loc),
             ))
 
     tracker.info(f"Writing {len(card_raw_rows)} card_raw + {len(card_locale_rows)} card_locale rows...")
@@ -186,20 +186,20 @@ def _step_write(conn, version_id, cards, set_map, tracker):
     tracker.info(f"Wrote {len(card_raw_rows)} card_raw + {len(card_locale_rows)} card_locale rows")
 
 
-def _extract_guid(card):
+def extract_guid(card):
     val = card.get("m_noteMiniGuid")
     if val is None or val == "":
         return None
     return val
 
 
-def _locale_text(card, field, locale):
+def locale_text(card, field, locale):
     val = card.get(field, {})
     if isinstance(val, dict):
         return val.get(locale) or ""
     return ""
 
 
-def _to_jsonb(card):
+def to_jsonb(card):
     import json
     return json.dumps(card, ensure_ascii=False)

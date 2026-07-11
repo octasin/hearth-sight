@@ -29,7 +29,7 @@ def generate_report(diff, source_stat, source_diff, version_name, core_hash, tra
 
     # ── 聚合数据 ──────────────────────────────────────────────────────────────
 
-    n_source_files = _count_source_files(source_stat)
+    n_source_files = count_source_files(source_stat)
     n_cards = len({d[0] for d in diff})
     n_locales = len(diff)
     builder_types = sorted({d[2] for d in diff})
@@ -222,7 +222,7 @@ function switchTab(name) {{
 # 内部 helper
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def _count_source_files(stat: str) -> int:
+def count_source_files(stat: str) -> int:
     """从 git diff --stat 输出中提取文件数。空字符串返回 0。"""
     if not stat.strip():
         return 0

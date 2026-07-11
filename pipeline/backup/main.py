@@ -13,22 +13,22 @@ def main():
     logger = setup_logger("backup")
     tracker = ErrorTracker(logger)
 
-    version_name = _get_version_name(tracker)
+    version_name = get_version_name(tracker)
     backup_hash_val = _compute_backup_hash(tracker)
 
-    state = _read_state(tracker)
+    state = read_state(tracker)
     if state and state["version_name"] == version_name and state["backup_hash"] == backup_hash_val:
         tracker.info(f"Version {version_name} already backed up — skipping")
         tracker.summary_and_exit()
         return
 
     _do_backup(version_name, tracker)
-    _write_state(version_name, backup_hash_val, tracker)
+    write_state(version_name, backup_hash_val, tracker)
 
     tracker.summary_and_exit()
 
 
-def _get_version_name(tracker):
+def get_version_name(tracker):
     version_name = product_db.read_version_str()
     if product_db.is_error(version_name):
         tracker.fatal(
@@ -71,7 +71,7 @@ def _state_path():
     return paths.root() / "backups" / ".last_backup.toml"
 
 
-def _read_state(tracker):
+def read_state(tracker):
     sp = _state_path()
     if not sp.exists():
         return None
@@ -83,7 +83,7 @@ def _read_state(tracker):
         return None
 
 
-def _write_state(version_name, backup_hash_val, tracker):
+def write_state(version_name, backup_hash_val, tracker):
     sp = _state_path()
     sp.parent.mkdir(parents=True, exist_ok=True)
     sp.write_text(

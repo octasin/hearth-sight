@@ -38,30 +38,30 @@ def main():
     tracker = ErrorTracker(logger)
 
     # Step 1: version detection
-    version_id, version_name, core_hash_value = _step1_version(tracker)
+    version_id, version_name, core_hash_value = step1_version(tracker)
     if version_id is None:
         return
 
     # Step 2: load existing annotations
-    old_tags, old_metadata = _step2_load_existing(tracker)
+    old_tags, old_metadata = step2_load_existing(tracker)
 
     # Step 3: GAME_TAG → tag skeleton
-    tags, seen_in_game_tag, status_changed = _step3_game_tag(tracker, old_tags, version_name)
+    tags, seen_in_game_tag, status_changed = step3_game_tag(tracker, old_tags, version_name)
 
     # Step 4: metadata extraction (builds NEW metadata, separate from old_metadata)
-    metadata = _step4_metadata(tracker, old_metadata)
+    metadata = step4_metadata(tracker, old_metadata)
 
     # Step 5: CARD_RACE → race_id
-    seen_in_card_race, sc5 = _step5_card_race(tracker, tags, metadata, version_name)
+    seen_in_card_race, sc5 = step5_card_race(tracker, tags, metadata, version_name)
     status_changed |= sc5
 
     # Step 6: KEYWORD_TEXT → keyword_text
-    seen_in_keyword_text, sc6 = _step6_keyword_text(tracker, tags, version_name, seen_in_card_race)
+    seen_in_keyword_text, sc6 = step6_keyword_text(tracker, tags, version_name, seen_in_card_race)
     status_changed |= sc6
 
     # Step 7: CARD_TAG layer
     conn = _get_pg_conn(tracker)
-    seen_in_card_tag, sc7 = _step7_card_tag(
+    seen_in_card_tag, sc7 = step7_card_tag(
         tracker, conn, version_id, tags, old_metadata,
         version_name, seen_in_game_tag, seen_in_card_race, seen_in_keyword_text,
     )
@@ -69,17 +69,17 @@ def main():
     conn.close()
 
     # Step 8: finalize status for tags whose status wasn't explicitly changed
-    _step8_finalize(tags, version_name, status_changed)
+    step8_finalize(tags, version_name, status_changed)
 
     # Step 9: atomic write
-    _step9_write(tracker, tags, metadata, version_name, core_hash_value)
+    step9_write(tracker, tags, metadata, version_name, core_hash_value)
 
     tracker.summary_and_exit()
 
 
 # ── Step 1: version detection ───────────────────────────────────────────────────
 
-def _step1_version(tracker):
+def step1_version(tracker):
     """Check PG version table. Return (version_id, version_name, core_hash) or (None, None, None) if skip."""
     tracker.info("Step 1: version detection")
 
@@ -117,7 +117,7 @@ def _step1_version(tracker):
 
 # ── Step 2: load existing annotations ───────────────────────────────────────────
 
-def _step2_load_existing(tracker):
+def step2_load_existing(tracker):
     """Parse existing tag_registry.toml, preprocess defaults. Return (tags, metadata)."""
     tracker.info("Step 2: loading existing annotations")
 
@@ -170,7 +170,7 @@ def _step2_load_existing(tracker):
 
 # ── Step 3: GAME_TAG → tag skeleton ─────────────────────────────────────────────
 
-def _step3_game_tag(tracker, old_tags, version_name):
+def step3_game_tag(tracker, old_tags, version_name):
     """Extract GAME_TAG enum, build tag skeletons. Return (tags, seen_set, status_changed_set)."""
     tracker.info("Step 3: GAME_TAG → tag skeleton")
 
@@ -206,14 +206,14 @@ def _step3_game_tag(tracker, old_tags, version_name):
                 status_changed.add(tag_id)
 
         # Generate/refresh aliases
-        aliases = _build_aliases(enum_name, tags[tag_id].get("aliases", []))
+        aliases = build_aliases(enum_name, tags[tag_id].get("aliases", []))
         tags[tag_id]["aliases"] = aliases
 
     tracker.info(f"GAME_TAG: {len(result)} enum entries, {len(tags)} total tags")
     return tags, seen_in_game_tag, status_changed
 
 
-def _build_aliases(enum_name, existing_aliases):
+def build_aliases(enum_name, existing_aliases):
     """Generate aliases: [lower, UPPER] + preserve human-added entries, dedupe."""
     base = []
     lower = enum_name.lower()
@@ -240,7 +240,7 @@ def _build_aliases(enum_name, existing_aliases):
 
 # ── Step 4: metadata extraction ─────────────────────────────────────────────────
 
-def _step4_metadata(tracker, old_metadata):
+def step4_metadata(tracker, old_metadata):
     """Extract 8 metadata keys via enum → GameStrings → GLOBAL.txt chain. Return new metadata dict."""
     tracker.info("Step 4: metadata extraction")
 
@@ -261,7 +261,7 @@ def _step4_metadata(tracker, old_metadata):
     metadata["core_hash"] = old_metadata.get("core_hash", "")
 
     for key_name, map_var, enum_type, global_prefix in METADATA_KEYS:
-        ok = _extract_one_metadata_key(
+        ok = extract_one_metadata_key(
             tracker, metadata, old_metadata,
             key_name, map_var, enum_type, global_prefix,
             global_txt, gs_available,
@@ -272,7 +272,7 @@ def _step4_metadata(tracker, old_metadata):
     return metadata
 
 
-def _extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var, enum_type, global_prefix, global_txt, gs_available):
+def extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var, enum_type, global_prefix, global_txt, gs_available):
     """Extract one metadata key. Returns True on success, False on error (skip key)."""
     # 1. enum_extractor
     enum_result = enum_extractor.extract(enum_type)
@@ -331,7 +331,7 @@ def _extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var
 
 # ── Step 5: CARD_RACE → race_id ─────────────────────────────────────────────────
 
-def _step5_card_race(tracker, tags, metadata, version_name):
+def step5_card_race(tracker, tags, metadata, version_name):
     """Read CARD_RACE dbf asset, set race_id on matching tags. Return (seen_set, status_changed_set)."""
     tracker.info("Step 5: CARD_RACE → race_id")
 
@@ -392,7 +392,7 @@ def _step5_card_race(tracker, tags, metadata, version_name):
 
 # ── Step 6: KEYWORD_TEXT → keyword_text ─────────────────────────────────────────
 
-def _step6_keyword_text(tracker, tags, version_name, seen_in_card_race):
+def step6_keyword_text(tracker, tags, version_name, seen_in_card_race):
     """Read KEYWORD_TEXT dbf asset, set keyword_name/text on matching tags. Return (seen_set, status_changed_set)."""
     tracker.info("Step 6: KEYWORD_TEXT → keyword_text")
 
@@ -465,7 +465,7 @@ def _step6_keyword_text(tracker, tags, version_name, seen_in_card_race):
 
 # ── Step 7: CARD_TAG layer ──────────────────────────────────────────────────────
 
-def _step7a_card_count(conn, version_id, tags, version_name, tracker):
+def step7a_card_count(conn, version_id, tags, version_name, tracker):
     """Query card_tag for tag→card_count mapping, populate tags dict with new entries."""
     with conn.cursor() as cur:
         cur.execute(
@@ -492,7 +492,7 @@ def _step7a_card_count(conn, version_id, tags, version_name, tracker):
     return card_counts, status_changed
 
 
-def _step7b_tag_inclusion(tags, card_counts):
+def step7b_tag_inclusion(tags, card_counts):
     """Re-activate retired tags that reappear in card_tag data."""
     seen_in_card_tag = set(card_counts.keys())
     status_changed = set()
@@ -505,7 +505,7 @@ def _step7b_tag_inclusion(tags, card_counts):
     return seen_in_card_tag, status_changed
 
 
-def _step7c_validation_targets(tags, old_metadata):
+def step7c_validation_targets(tags, old_metadata):
     """Determine which tags need value validation, build merged metadata view.
 
     Returns (tags_to_validate, merged_meta, status_changed).
@@ -538,7 +538,7 @@ def _step7c_validation_targets(tags, old_metadata):
     return tags_to_validate, merged_meta, status_changed
 
 
-def _step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
+def step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
                        seen_in_keyword_text, seen_in_card_tag):
     """Retire tags not seen in any data source."""
     all_seen = seen_in_game_tag | seen_in_card_race | seen_in_keyword_text | seen_in_card_tag
@@ -552,7 +552,7 @@ def _step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
     return status_changed
 
 
-def _step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
+def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
                     seen_in_game_tag, seen_in_card_race, seen_in_keyword_text):
     """card_count + inclusion + manual change detection + value validation + retirement.
     Returns (seen_in_card_tag, status_changed_set)."""
@@ -560,17 +560,17 @@ def _step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
 
     # 7a: card_count
     tracker.info("Step 7a: card_count")
-    card_counts, changed = _step7a_card_count(conn, version_id, tags, version_name, tracker)
+    card_counts, changed = step7a_card_count(conn, version_id, tags, version_name, tracker)
     status_changed |= changed
 
     # 7b: tag inclusion
     tracker.info("Step 7b: tag inclusion")
-    seen_in_card_tag, changed = _step7b_tag_inclusion(tags, card_counts)
+    seen_in_card_tag, changed = step7b_tag_inclusion(tags, card_counts)
     status_changed |= changed
 
     # 7c/7d: validation targets + value validation
     tracker.info("Step 7c/7d: manual change detection + value validation")
-    tags_to_validate, merged_meta, changed = _step7c_validation_targets(tags, old_metadata)
+    tags_to_validate, merged_meta, changed = step7c_validation_targets(tags, old_metadata)
     status_changed |= changed
 
     if tags_to_validate:
@@ -579,7 +579,7 @@ def _step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
 
     # 7e: retirement
     tracker.info("Step 7e: retirement")
-    changed = _step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
+    changed = step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
                                  seen_in_keyword_text, seen_in_card_tag)
     status_changed |= changed
 
@@ -702,7 +702,7 @@ def _validate_tags(tracker, conn, version_id, tags, merged_meta, tag_ids):
 
 # ── Step 8: finalize status ─────────────────────────────────────────────────────
 
-def _step8_finalize(tags, version_name, status_changed):
+def step8_finalize(tags, version_name, status_changed):
     """For tags whose status was NOT explicitly changed by any step, adjust based on type + first_seen_version."""
     for tid, tag in tags.items():
         if tid in status_changed:
@@ -724,14 +724,14 @@ def _step8_finalize(tags, version_name, status_changed):
 
 # ── Step 9: atomic write ────────────────────────────────────────────────────────
 
-def _step9_write(tracker, tags, metadata, version_name, core_hash_value):
+def step9_write(tracker, tags, metadata, version_name, core_hash_value):
     """Write tag_registry.toml atomically (tmp + os.replace)."""
     tracker.info("Step 9: writing tag_registry.toml")
 
     metadata["version"] = version_name
     metadata["core_hash"] = core_hash_value
 
-    content = _format_toml(metadata, tags)
+    content = format_toml(metadata, tags)
 
     tmp_path = STORE_PATH + ".tmp"
     os.makedirs(os.path.dirname(STORE_PATH) or ".", exist_ok=True)
@@ -744,7 +744,7 @@ def _step9_write(tracker, tags, metadata, version_name, core_hash_value):
 
 # ── TOML formatting ─────────────────────────────────────────────────────────────
 
-def _format_toml(metadata, tags):
+def format_toml(metadata, tags):
     lines = []
 
     # [metadata]

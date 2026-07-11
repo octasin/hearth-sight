@@ -1,6 +1,8 @@
 """Card image export pipeline — scope detection, entry generation, game rendering."""
 
+import os
 import shutil
+import subprocess
 import psycopg2
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from .scope import read_state, determine_scope, detect_changes
 from .entries import load_cards, generate_entries
 from .render import (
     check_injection, run_injection, split_batches, run_render_loop,
-    load_blacklist, _load_checkpoint,
+    load_blacklist, load_checkpoint,
 )
 
 
@@ -28,20 +30,23 @@ IMAGE_STATE = CARD_IMAGES_DIR / "state.toml"
 BLACKLIST_PATH = CARD_IMAGES_DIR / "render_blacklist.toml"
 CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
 
+# 渲染所需 artifacts/ 所在盘最小可用空间 (GB)。覆盖: CARD_IMAGE_MIN_FREE_GB 环境变量。
+MIN_FREE_DISK_GB = 10
+
 
 def main():
     logger = setup_logger("card_image")
     tracker = ErrorTracker(logger)
 
-    conn = _step_get_version(tracker)
-    game_root = _step_get_game_path(tracker)
+    conn = step_get_version(tracker)
+    game_root = step_get_game_path(tracker)
 
     try:
         version_id, version_name, core_hash = _get_latest_version(conn)
-        _step_check_complete(version_name, core_hash, tracker)
-        scope, prev_version_id = _step_determine_scope(conn, tracker)
+        step_check_complete(version_name, core_hash, tracker)
+        scope, prev_version_id = step_determine_scope(conn, tracker)
         blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
-        dbf_ids, deleted_ids = _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
+        dbf_ids, deleted_ids = step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
         cards = load_cards(conn, version_id, dbf_ids)
         entries, filtered_type, filtered_blist = generate_entries(cards, blacklist_dbf_ids)
 
@@ -50,15 +55,17 @@ def main():
             f"(type_blacklisted: {filtered_type}, blist_blacklisted: {filtered_blist})"
         )
 
-        _step_prepare_staging(version_name, core_hash, scope, tracker)
+        _check_disk_space(tracker)
+
+        step_prepare_staging(version_name, core_hash, scope, tracker)
 
         if entries:
-            _step_render(entries, game_root, version_name, core_hash, scope, tracker)
-            _step_finalize_dirs(dbf_ids, deleted_ids, tracker)
+            step_render(entries, game_root, version_name, core_hash, scope, tracker)
+            step_finalize_dirs(dbf_ids, deleted_ids, tracker)
         else:
             tracker.info("No entries to render")
 
-        _step_write_state(version_name, core_hash, tracker)
+        step_write_state(version_name, core_hash, tracker)
 
     finally:
         conn.close()
@@ -68,7 +75,7 @@ def main():
 
 # ── Step helpers ──────────────────────────────────────────────────────────────
 
-def _step_get_version(tracker):
+def step_get_version(tracker):
     tracker.info("Connecting to PostgreSQL...")
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
@@ -77,7 +84,7 @@ def _step_get_version(tracker):
     return conn
 
 
-def _step_get_game_path(tracker):
+def step_get_game_path(tracker):
     result = paths.game()
     if paths.is_error(result):
         tracker.fatal(
@@ -89,7 +96,7 @@ def _step_get_game_path(tracker):
     return result
 
 
-def _step_check_complete(version_name, core_hash, tracker):
+def step_check_complete(version_name, core_hash, tracker):
     """Skip if state.toml version_name + core_hash already matches."""
     state = read_state(IMAGE_STATE)
     if (
@@ -110,7 +117,7 @@ def _get_latest_version(conn):
         return row[0], row[1], row[2]
 
 
-def _step_determine_scope(conn, tracker):
+def step_determine_scope(conn, tracker):
     state = read_state(IMAGE_STATE)
     scope, prev_version_id = determine_scope(conn, state, CURRENT_DIR)
     tracker.info(f"Export scope: {scope.upper()}" +
@@ -118,7 +125,7 @@ def _step_determine_scope(conn, tracker):
     return scope, prev_version_id
 
 
-def _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
+def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
     if scope == "full":
         with conn.cursor() as cur:
             cur.execute(
@@ -146,7 +153,7 @@ def _step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
     return changed, deleted
 
 
-def _step_prepare_staging(version_name, core_hash, scope, tracker):
+def step_prepare_staging(version_name, core_hash, scope, tracker):
     """Prepare staging/ for rendering.
 
     Checks checkpoint metadata — if version_name + core_hash + scope all match,
@@ -157,7 +164,7 @@ def _step_prepare_staging(version_name, core_hash, scope, tracker):
     CURRENT_DIR.mkdir(parents=True, exist_ok=True)
     PREVIOUS_DIR.mkdir(parents=True, exist_ok=True)
 
-    ck = _load_checkpoint(CHECKPOINT_PATH, version_name, core_hash, scope)
+    ck = load_checkpoint(CHECKPOINT_PATH, version_name, core_hash, scope)
     if ck and ck.get("completed"):
         tracker.info(f"Resuming: {len(ck['completed'])} batches already completed")
         # Copy completed batch files from current/ to staging/
@@ -171,8 +178,8 @@ def _step_prepare_staging(version_name, core_hash, scope, tracker):
                 try:
                     shutil.copy2(str(f), str(STAGING_DIR / f.name))
                     copied += 1
-                except OSError:
-                    pass
+                except OSError as e:
+                    tracker.error(f"Failed to copy {f.name} to staging: {e}")
         if copied > 0:
             tracker.info(f"Copied {copied} existing WebP files to staging/")
     else:
@@ -182,7 +189,7 @@ def _step_prepare_staging(version_name, core_hash, scope, tracker):
         STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _step_finalize_dirs(dbf_ids, deleted_ids, tracker):
+def step_finalize_dirs(dbf_ids, deleted_ids, tracker):
     """Move images into place after all batches complete.
 
     Handles three version-change operations:
@@ -231,7 +238,7 @@ def _step_finalize_dirs(dbf_ids, deleted_ids, tracker):
         pass
 
 
-def _step_render(entries, game_root, version_name, core_hash, scope, tracker):
+def step_render(entries, game_root, version_name, core_hash, scope, tracker):
     dll_path = Path(game_root) / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll"
 
     if not dll_path.exists():
@@ -241,7 +248,16 @@ def _step_render(entries, game_root, version_name, core_hash, scope, tracker):
             f"游戏 DLL 不存在: {dll_path}",
         )
 
-    if not check_injection(dll_path):
+    try:
+        already_injected = check_injection(dll_path)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        tracker.fatal(
+            f"Failed to check injection status: {e}",
+            "card_image 失败",
+            f"注入状态检查失败: {e}",
+        )
+
+    if not already_injected:
         tracker.info("DLL not injected — running injector")
         run_injection(game_root, tracker)
     else:
@@ -259,7 +275,7 @@ def _step_render(entries, game_root, version_name, core_hash, scope, tracker):
     tracker.info(f"Render complete: {total_collected} images collected")
 
 
-def _step_write_state(version_name, core_hash, tracker):
+def step_write_state(version_name, core_hash, tracker):
     import tomli_w
     from datetime import datetime, timezone
 
@@ -277,3 +293,19 @@ def _step_write_state(version_name, core_hash, tracker):
         tomli_w.dump(state, f)
 
     tracker.info(f"Export state written: webp_count={webp_count}")
+
+
+def _check_disk_space(tracker):
+    """Fatal if artifacts/ disk has less than MIN_FREE_DISK_GB available."""
+    usage = shutil.disk_usage(ARTIFACTS)
+    free_gb = usage.free / (1024 ** 3)
+    threshold = float(os.environ.get("CARD_IMAGE_MIN_FREE_GB", MIN_FREE_DISK_GB))
+
+    if free_gb < threshold:
+        tracker.fatal(
+            f"Disk space insufficient: {free_gb:.1f} GB free on {ARTIFACTS.drive}, "
+            f"need at least {threshold:.0f} GB",
+            "card_image 失败",
+            f"磁盘空间不足：{ARTIFACTS.drive} 剩余 {free_gb:.1f} GB，需要至少 {threshold:.0f} GB",
+        )
+    tracker.info(f"Disk check OK — {free_gb:.1f} GB free on {ARTIFACTS.drive}")

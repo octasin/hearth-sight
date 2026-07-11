@@ -20,6 +20,23 @@ import psycopg2
 _CFG_PATH = Path(__file__).parent.parent.parent / "config" / "pg_config.toml"
 _SERVICE_NAME = "postgresql-x64-18"
 _DEFAULT_DATA_DIR = Path("D:/app/postgresql/data")
+_LOGGER = None
+
+
+def _get_logger():
+    """Lazy-init logger → logs/infra/pg.log. Separate from pipeline logging."""
+    global _LOGGER
+    if _LOGGER is not None:
+        return _LOGGER
+    log_path = Path(__file__).parent.parent.parent / "logs" / "infra" / "pg.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    _LOGGER = logging.getLogger("infra.pg")
+    _LOGGER.setLevel(logging.DEBUG)
+    fh = logging.FileHandler(str(log_path), encoding="utf-8")
+    fh.setLevel(logging.DEBUG)
+    fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    _LOGGER.addHandler(fh)
+    return _LOGGER
 
 
 def _load_config() -> dict[str, Any]:
@@ -53,8 +70,8 @@ def _detect_data_dir(cfg: dict[str, Any]) -> Path:
                 for i, p in enumerate(parts):
                     if p == "-D" and i + 1 < len(parts):
                         return Path(parts[i + 1])
-    except Exception:
-        pass
+    except Exception as e:
+        _get_logger().warning("sc qc query failed, cannot detect PG data dir: %s", e)
 
     if _DEFAULT_DATA_DIR.exists():
         return _DEFAULT_DATA_DIR
@@ -126,7 +143,8 @@ def _pid_is_alive(pid: int) -> bool:
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5
         )
         return str(pid) in result.stdout
-    except Exception:
+    except Exception as e:
+        _get_logger().warning("tasklist check failed for pid=%s: %s", pid, e)
         return False
 
 
@@ -156,7 +174,10 @@ def is_running() -> bool:
         conn = _connect(cfg, connect_timeout=3)
         conn.close()
         return True
-    except Exception:
+    except (psycopg2.OperationalError, psycopg2.Error, OSError):
+        return False
+    except Exception as e:
+        _get_logger().warning("is_running check failed unexpectedly: %s", e)
         return False
 
 

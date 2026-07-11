@@ -12,20 +12,20 @@ def main():
     logger = setup_logger("full_cs")
     tracker = ErrorTracker(logger)
 
-    if _check_unchanged(tracker):
+    if check_unchanged(tracker):
         tracker.info("Assembly-CSharp unchanged — skipping decompile")
         tracker.summary_and_exit()
         return
 
-    dll = _step_get_dll(tracker)
-    _step_decompile(dll, tracker)
-    _step_verify(tracker)
-    _step_write_version(tracker)
+    dll = step_get_dll(tracker)
+    step_decompile(dll, tracker)
+    step_verify(tracker)
+    step_write_version(tracker)
 
     tracker.summary_and_exit()
 
 
-def _check_unchanged(tracker):
+def check_unchanged(tracker):
     """Return True if version file exists and matches current DLL hash."""
     output_dir = paths.root() / "artifacts" / "full_cs"
     version_file = output_dir / "version"
@@ -49,7 +49,7 @@ def _check_unchanged(tracker):
     return current == expected
 
 
-def _step_get_dll(tracker):
+def step_get_dll(tracker):
     tracker.info("Locating Assembly-CSharp.dll...")
 
     game_path = paths.game()
@@ -72,7 +72,7 @@ def _step_get_dll(tracker):
     return dll
 
 
-def _step_decompile(dll, tracker):
+def step_decompile(dll, tracker):
     tracker.info("Decompiling with ilspycmd...")
 
     if shutil.which("ilspycmd") is None:
@@ -104,7 +104,7 @@ def _step_decompile(dll, tracker):
     return output_dir
 
 
-def _step_verify(tracker):
+def step_verify(tracker):
     tracker.info("Verifying output...")
 
     output_dir = paths.root() / "artifacts" / "full_cs"
@@ -120,7 +120,7 @@ def _step_verify(tracker):
     tracker.info(f"OK — {len(cs_files)} .cs files written to {output_dir}")
 
 
-def _step_write_version(tracker):
+def step_write_version(tracker):
     tracker.info("Writing version file...")
 
     version_str = product_db.read_version_str()

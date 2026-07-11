@@ -34,48 +34,48 @@ def main():
     tracker = ErrorTracker(logger)
 
     # Step 1: version detection
-    version_id, version_name, core_hash_value = _step1_version(tracker)
+    version_id, version_name, core_hash_value = step1_version(tracker)
     if version_id is None:
         return
 
     # Step 2: load existing records
-    old_is_wild, old_names = _step2_load_existing(tracker)
+    old_is_wild, old_names = step2_load_existing(tracker)
 
     # Step 3: extract CARD_SET
-    card_set_records = _step3_card_set(tracker)
+    card_set_records = step3_card_set(tracker)
 
     # Step 4: extract EventMap
-    event_map = _step4_event_map(tracker)
+    event_map = step4_event_map(tracker)
 
     # Step 5: extract TAG_CARD_SET enum
-    tag_card_set = _step5_tag_card_set(tracker)
+    tag_card_set = step5_tag_card_set(tracker)
 
     # Step 6: parse s_cardSetNames
-    card_set_names = _step6_card_set_names(tracker)
+    card_set_names = step6_card_set_names(tracker)
 
     # Step 7: load GLOBAL.txt
-    global_txt = _step7_global(tracker)
+    global_txt = step7_global(tracker)
 
     # Step 8: resolve Chinese names
-    resolved_names = _step8_resolve_names(tracker, card_set_records, tag_card_set,
+    resolved_names = step8_resolve_names(tracker, card_set_records, tag_card_set,
                                           card_set_names, global_txt)
 
     # Step 9: load year names
-    even_year_name, odd_year_name = _step9_year_names(tracker)
+    even_year_name, odd_year_name = step9_year_names(tracker)
 
     # Step 10: build set entries
-    sets = _step10_build(tracker, card_set_records, tag_card_set, event_map,
+    sets = step10_build(tracker, card_set_records, tag_card_set, event_map,
                          resolved_names, old_is_wild, old_names)
 
     # Step 11: write TOML
-    _step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name)
+    step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name)
 
     tracker.summary_and_exit()
 
 
 # ── Step 1: version detection ───────────────────────────────────────────────────
 
-def _step1_version(tracker):
+def step1_version(tracker):
     """Check PG version table. Return (version_id, version_name, core_hash) or (None, None, None) if skip."""
     tracker.info("Step 1: version detection")
 
@@ -112,7 +112,7 @@ def _step1_version(tracker):
 
 # ── Step 2: load existing records ───────────────────────────────────────────────
 
-def _step2_load_existing(tracker):
+def step2_load_existing(tracker):
     """Parse existing set_registry.toml, extract {set_id: is_wild} and {set_id: name} for human-field protection."""
     tracker.info("Step 2: loading existing records")
 
@@ -145,7 +145,7 @@ def _step2_load_existing(tracker):
 
 # ── Step 3: extract CARD_SET ────────────────────────────────────────────────────
 
-def _step3_card_set(tracker):
+def step3_card_set(tracker):
     """dbf.read_records("CARD_SET") → list of records. is_error → fatal."""
     tracker.info("Step 3: extracting CARD_SET")
 
@@ -160,7 +160,7 @@ def _step3_card_set(tracker):
 
 # ── Step 4: extract EventMap ────────────────────────────────────────────────────
 
-def _step4_event_map(tracker):
+def step4_event_map(tracker):
     """dbf.read_event_map() → {event_id: event_key}. is_error → error, return empty."""
     tracker.info("Step 4: extracting EventMap")
 
@@ -175,7 +175,7 @@ def _step4_event_map(tracker):
 
 # ── Step 5: extract TAG_CARD_SET enum ───────────────────────────────────────────
 
-def _step5_tag_card_set(tracker):
+def step5_tag_card_set(tracker):
     """enum_extractor.extract("TAG_CARD_SET") → {set_id: "ENUM_NAME"}. is_error → fatal."""
     tracker.info("Step 5: extracting TAG_CARD_SET enum")
 
@@ -190,7 +190,7 @@ def _step5_tag_card_set(tracker):
 
 # ── Step 6: parse s_cardSetNames ────────────────────────────────────────────────
 
-def _step6_card_set_names(tracker):
+def step6_card_set_names(tracker):
     """game_strings.load_map("s_cardSetNames") → {enum_name: GLOBAL_KEY}. is_error → error, return {}."""
     tracker.info("Step 6: parsing s_cardSetNames")
 
@@ -205,7 +205,7 @@ def _step6_card_set_names(tracker):
 
 # ── Step 7: load GLOBAL.txt ─────────────────────────────────────────────────────
 
-def _step7_global(tracker):
+def step7_global(tracker):
     """strings.load("zhCN", "GLOBAL") → {TAG: TEXT}. is_error → error, return {}."""
     tracker.info("Step 7: loading GLOBAL.txt")
 
@@ -220,7 +220,7 @@ def _step7_global(tracker):
 
 # ── Step 8: resolve Chinese names ───────────────────────────────────────────────
 
-def _step8_resolve_names(tracker, card_set_records, tag_card_set, card_set_names, global_txt):
+def step8_resolve_names(tracker, card_set_records, tag_card_set, card_set_names, global_txt):
     """Three-level lookup: m_ID → TAG_CARD_SET enum → s_cardSetNames → GLOBAL.txt → Chinese name."""
     tracker.info("Step 8: resolving Chinese names")
 
@@ -249,7 +249,7 @@ def _step8_resolve_names(tracker, card_set_records, tag_card_set, card_set_names
 
 # ── Step 9: load year names ─────────────────────────────────────────────────────
 
-def _step9_year_names(tracker):
+def step9_year_names(tracker):
     """strings.load("zhCN", "GLUE") → even/odd year names. is_error → error, return ("", "")."""
     tracker.info("Step 9: loading year names")
 
@@ -266,7 +266,7 @@ def _step9_year_names(tracker):
 
 # ── Step 10: build set entries ──────────────────────────────────────────────────
 
-def _step10_build(tracker, card_set_records, tag_card_set, event_map,
+def step10_build(tracker, card_set_records, tag_card_set, event_map,
                   resolved_names, old_is_wild, old_names):
     """Build set entries with auto-field mapping, human-field protection, is_wild/is_standard derivation."""
     tracker.info("Step 10: building set entries")
@@ -315,10 +315,10 @@ def _step10_build(tracker, card_set_records, tag_card_set, event_map,
         if sid in old_is_wild:
             entry["is_wild"] = old_is_wild[sid]
         else:
-            entry["is_wild"] = _derive_is_wild(sid, entry)
+            entry["is_wild"] = derive_is_wild(sid, entry)
 
         # ── Human field: is_standard ──
-        is_standard = _derive_is_standard(standard_event)
+        is_standard = derive_is_standard(standard_event)
         if is_standard is not None:
             entry["is_standard"] = is_standard
 
@@ -328,7 +328,7 @@ def _step10_build(tracker, card_set_records, tag_card_set, event_map,
     return sets
 
 
-def _derive_is_wild(sid, entry):
+def derive_is_wild(sid, entry):
     """Derive is_wild default for new sets. Mimics CollectionManager.GetDisplayableCardSets()."""
     if not entry.get("is_collectible", False):
         return False
@@ -342,7 +342,7 @@ def _derive_is_wild(sid, entry):
 _IS_STANDARD_PATTERN = re.compile(r"^(pre|post)_set_rotation_(\d{4})$")
 
 
-def _derive_is_standard(standard_event):
+def derive_is_standard(standard_event):
     """Derive is_standard from standard_event pattern. Returns True/False/None (None = omit field)."""
     if not standard_event:
         return None
@@ -367,11 +367,11 @@ def _derive_is_standard(standard_event):
 
 # ── Step 11: write TOML ─────────────────────────────────────────────────────────
 
-def _step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name):
+def step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name):
     """Write set_registry.toml atomically (tmp + os.replace)."""
     tracker.info("Step 11: writing set_registry.toml")
 
-    content = _format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets)
+    content = format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets)
 
     tmp_path = STORE_PATH + ".tmp"
     os.makedirs(os.path.dirname(STORE_PATH) or ".", exist_ok=True)
@@ -396,7 +396,7 @@ _AUTO_FIELDS = ["enum_name", "release_order", "is_collectible", "is_expansion",
                 "craftable_when_wild", "set_filter_event", "standard_event"]
 
 
-def _format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets):
+def format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets):
     lines = []
 
     # [metadata]

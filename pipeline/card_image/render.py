@@ -1,6 +1,7 @@
 """Game interaction — injection, rendering, crash recovery."""
 
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -8,6 +9,10 @@ import subprocess
 import time
 import tomllib
 from pathlib import Path
+
+from src.infra.paths import paths
+
+_log = logging.getLogger(__name__)
 
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -27,12 +32,17 @@ def _get_dll_path(game_root):
 
 
 def check_injection(dll_path):
-    """Return True if DLL already contains AlphaTool (binary scan)."""
-    try:
-        with open(dll_path, "rb") as f:
-            return b"A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00" in f.read()
-    except OSError:
-        return False
+    """Return True if DLL is already injected (delegates to injector.exe --verify).
+
+    Does NOT catch exceptions — timeout / exe not found / OSError are
+    infrastructure failures that the caller should handle (not false negatives).
+    """
+    exe_path = paths.root() / "tools" / "bin" / "injector.exe"
+    result = subprocess.run(
+        [str(exe_path), "--verify", str(dll_path)],
+        capture_output=True, timeout=60,
+    )
+    return result.returncode == 0
 
 
 def run_injection(game_root, tracker):
@@ -161,7 +171,8 @@ def _launch_game(game_root):
             [exe, "-offline", "-launch", "-autoexport", "-export-delay", "10"],
             cwd=str(game_root),
         )
-    except Exception:
+    except Exception as e:
+        _log.error("Failed to launch Hearthstone.exe: %s", e)
         return None
 
 
@@ -178,7 +189,7 @@ def _check_missing_webps(entries, staging_dir, tracker):
     return missing
 
 
-def _run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, tracker):
+def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, tracker):
     """Execute one batch: write JSON → launch game → collect WebP → detect crashes.
 
     Uses per-batch export dir export/batch_{N}_{random}/ to avoid cross-batch
@@ -200,18 +211,24 @@ def _run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, 
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(entries, f, ensure_ascii=False)
     except OSError as e:
-        tracker.error(f"Failed to write change_card.json: {e}")
-        return 0, [], []
+        tracker.fatal(
+            f"Failed to write change_card.json: {e}",
+            "card_image 失败",
+            f"无法写入渲染指令文件: {e}",
+        )
 
     tracker.info(f"Batch {batch_index + 1}/{total_batches}: {len(entries)} entries, launching game...")
 
     proc = _launch_game(game_root)
     if proc is None:
-        tracker.error(f"Batch {batch_index + 1}: game launch failed")
         if json_path.exists():
             json_path.unlink()
         shutil.rmtree(str(export_dir), ignore_errors=True)
-        return 0, [], []
+        tracker.fatal(
+            f"Batch {batch_index + 1}: game launch failed — Hearthstone.exe could not start",
+            "card_image 失败",
+            f"批次 {batch_index + 1} 启动失败，Hearthstone.exe 无法启动",
+        )
 
     try:
         proc.wait(timeout=GAME_TIMEOUT)
@@ -320,7 +337,7 @@ def _preserve_player_log(batch_index, issue_count, crashed, tracker):
             tracker.error(f"Failed to preserve Player{src_label}.log: {e}")
 
 
-def _load_checkpoint(ck_path, version_name, core_hash, scope):
+def load_checkpoint(ck_path, version_name, core_hash, scope):
     """Return checkpoint dict if metadata matches, empty dict otherwise."""
     try:
         with open(ck_path, "rb") as f:
@@ -338,7 +355,7 @@ def _load_checkpoint(ck_path, version_name, core_hash, scope):
     return data
 
 
-def _save_checkpoint(ck_path, version_name, core_hash, scope,
+def save_checkpoint(ck_path, version_name, core_hash, scope,
                      completed, missing, crash_retry):
     """Atomically write checkpoint — tmp + replace to survive blue screen.
 
@@ -379,7 +396,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
     crash_retry = []
     completed = set()
     if checkpoint_path is not None and version_name and scope and core_hash:
-        ck = _load_checkpoint(checkpoint_path, version_name, core_hash, scope)
+        ck = load_checkpoint(checkpoint_path, version_name, core_hash, scope)
         completed = set(ck.get("completed", []))
         missing = list(ck.get("missing", []))
         crash_retry = list(ck.get("crash_retry", []))
@@ -393,7 +410,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
             tracker.info(f"Batch {i + 1}/{len(batches)}: SKIP (already completed)")
             continue
 
-        collected, rendering, unrendered = _run_one_batch(
+        collected, rendering, unrendered = run_one_batch(
             batch, i, len(batches), game_root, staging_dir, tracker,
         )
         total_collected += collected
@@ -414,7 +431,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
         # Checkpoint if any progress made
         if collected > 0 and checkpoint_path is not None:
             completed.add(i)
-            _save_checkpoint(checkpoint_path, version_name, core_hash, scope,
+            save_checkpoint(checkpoint_path, version_name, core_hash, scope,
                              completed, missing, crash_retry)
 
         is_last = (i == len(batches) - 1)
@@ -450,7 +467,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
             break
 
         tracker.info(f"Crash retry: {len(retry_entries)} cards")
-        collected, rendering, unrendered = _run_one_batch(
+        collected, rendering, unrendered = run_one_batch(
             retry_entries, -1, -1, game_root, staging_dir, tracker,
         )
         total_collected += collected
@@ -459,7 +476,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
             crash_retry.append({"rendering": rendering, "unrendered": unrendered})
 
         if checkpoint_path is not None:
-            _save_checkpoint(checkpoint_path, version_name, core_hash, scope,
+            save_checkpoint(checkpoint_path, version_name, core_hash, scope,
                              completed, missing, crash_retry)
 
     # Phase 3 — summary

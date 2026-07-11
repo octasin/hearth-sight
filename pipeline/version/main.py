@@ -11,16 +11,16 @@ def main():
     logger = setup_logger("version")
     tracker = ErrorTracker(logger)
 
-    version_name = _step_get_version_name(tracker)
-    hash_value = _step_compute_core_hash(tracker)
+    version_name = step_get_version_name(tracker)
+    hash_value = step_compute_core_hash(tracker)
     conn = _step_connect_pg(tracker)
-    _step_upsert(conn, version_name, hash_value, tracker)
+    step_upsert(conn, version_name, hash_value, tracker)
 
     conn.close()
     tracker.summary_and_exit()
 
 
-def _step_get_version_name(tracker):
+def step_get_version_name(tracker):
     tracker.info("Reading version from product.db...")
 
     result = product_db.read_version_str()
@@ -35,7 +35,7 @@ def _step_get_version_name(tracker):
     return result
 
 
-def _step_compute_core_hash(tracker):
+def step_compute_core_hash(tracker):
     tracker.info("Computing core_hash...")
 
     result = core_hash.compute()
@@ -80,7 +80,7 @@ def _ensure_table(conn):
     conn.commit()
 
 
-def _step_upsert(conn, version_name, hash_value, tracker):
+def step_upsert(conn, version_name, hash_value, tracker):
     tracker.info("Checking for existing version...")
 
     with conn.cursor() as cur:

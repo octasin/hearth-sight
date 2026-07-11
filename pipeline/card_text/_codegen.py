@@ -7,7 +7,7 @@ from src.infra.paths import paths
 _GIT_TIMEOUT = 30
 
 
-def _step_codegen(tracker):
+def step_codegen(tracker):
     """If builder .cs changed, attempt to auto-fix the Python renderer via ccb."""
     tracker.info("Attempting codegen via ccb...")
 
@@ -126,7 +126,7 @@ Important:
 
 # ── renderer git ────────────────────────────────────────────────────────────────
 
-def _renderer_git_init(tracker):
+def renderer_git_init(tracker):
     """Initialize git repo in renderer/ on first run."""
     renderer = paths.root() / "src" / "pipeline" / "card_text" / "renderer"
     if (renderer / ".git").exists():
@@ -177,7 +177,7 @@ def _renderer_git_init(tracker):
     tracker.info("Git repo initialized in renderer/")
 
 
-def _renderer_git_snapshot(version_name, tracker):
+def renderer_git_snapshot(version_name, tracker):
     """Commit current renderer/ state as pre-codegen baseline."""
     renderer = paths.root() / "src" / "pipeline" / "card_text" / "renderer"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -195,7 +195,7 @@ def _renderer_git_snapshot(version_name, tracker):
         )
 
 
-def _renderer_git_diff(tracker):
+def renderer_git_diff(tracker):
     """Return (stat, full_diff) of uncommitted changes in renderer/."""
     renderer = paths.root() / "src" / "pipeline" / "card_text" / "renderer"
 

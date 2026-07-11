@@ -6,8 +6,11 @@ take this as input — no file I/O or DB access during request handling.
 
 from __future__ import annotations
 
+import logging
 import tomllib
 from dataclasses import dataclass, field
+
+_logger = logging.getLogger(__name__)
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -150,7 +153,7 @@ def build_registry(
                 try:
                     el[vlabel.lower()] = int(vid)
                 except (ValueError, TypeError):
-                    pass
+                    _logger.warning("tag_registry.toml: cannot convert tag %s enum value id=%r to int, skipping", tag_id, vid)
             enum_labels[tag_id] = el
 
         # Synthetic field
@@ -196,7 +199,7 @@ def build_registry(
                 try:
                     el[vlabel.lower()] = int(vid)
                 except (ValueError, TypeError):
-                    pass
+                    _logger.warning("tag_registry.toml: cannot convert tag %s enum value id=%r to int, skipping", tag_id, vid)
             enum_labels[tag_id] = el
 
         fd = FieldDef(

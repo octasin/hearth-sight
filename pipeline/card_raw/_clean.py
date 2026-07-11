@@ -6,13 +6,13 @@ LOCALES = [
 LOCALE_CARD_FIELDS = ["m_name", "m_shortName", "m_flavorText", "m_howToGetCard"]
 
 
-def _clean_card(rec, event_map, tracker):
+def clean_card(rec, event_map, tracker):
     cleaned = {}
     for key, val in rec.items():
         if _is_locale_field(val):
-            cleaned[key] = _expand_locale(val, tracker)
+            cleaned[key] = expand_locale(val, tracker)
         elif key.endswith("Event") and isinstance(val, int):
-            cleaned[key] = _convert_event(val, event_map, tracker)
+            cleaned[key] = convert_event(val, event_map, tracker)
         else:
             cleaned[key] = val
     return cleaned
@@ -22,7 +22,7 @@ def _is_locale_field(val):
     return isinstance(val, dict) and "m_locValues" in val and "m_locId" in val
 
 
-def _expand_locale(field, tracker):
+def expand_locale(field, tracker):
     values = field["m_locValues"]
     if len(values) != len(LOCALES):
         tracker.fatal(
@@ -33,7 +33,7 @@ def _expand_locale(field, tracker):
     return dict(zip(LOCALES, values))
 
 
-def _convert_event(val, event_map, tracker):
+def convert_event(val, event_map, tracker):
     if val in event_map:
         return event_map[val]
     tracker.error(f"Event ID {val} not found in EventMap")
@@ -42,7 +42,7 @@ def _convert_event(val, event_map, tracker):
 
 # ── CARD_SET_TIMING parsing ────────────────────────────────────────────────────
 
-def _step_parse_set_timing(card_ids, event_map, tracker):
+def step_parse_set_timing(card_ids, event_map, tracker):
     from src.infra.dbf import dbf
 
     tracker.info("Reading CARD_SET_TIMING...")
@@ -61,14 +61,14 @@ def _step_parse_set_timing(card_ids, event_map, tracker):
         by_card.setdefault(cid, []).append((eid, sid))
 
     for cid, entries in by_card.items():
-        set_map[cid] = _resolve_set_id(cid, entries, event_map, card_ids, tracker)
+        set_map[cid] = resolve_set_id(cid, entries, event_map, card_ids, tracker)
 
     # Cards without any CARD_SET_TIMING entries: set_id = NULL (no log)
     tracker.info(f"CARD_SET_TIMING resolved — {len(set_map)} cards have set_id")
     return set_map
 
 
-def _resolve_set_id(card_id, entries, event_map, card_ids, tracker):
+def resolve_set_id(card_id, entries, event_map, card_ids, tracker):
     if card_id not in card_ids:
         tracker.error(f"CARD_SET_TIMING orphan: card_id={card_id} not in CARD")
         return None

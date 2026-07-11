@@ -6,7 +6,7 @@ CARDTEXT_CS = Path("artifacts/card_text_cs")
 _GIT_TIMEOUT = 30
 
 
-def _git_init(tracker):
+def git_init(tracker):
     """Initialize git repo in artifacts/card_text_cs/."""
     result = subprocess.run(
         ["git", "init"], cwd=str(CARDTEXT_CS), capture_output=True, text=True,
@@ -36,7 +36,7 @@ def _git_init(tracker):
     return True
 
 
-def _git_check(tracker, version_name):
+def git_check(tracker, version_name):
     """Git diff against baseline. Returns True if .cs files changed."""
     git_dir = CARDTEXT_CS / ".git"
     is_first_run = not git_dir.exists()
@@ -52,7 +52,7 @@ def _git_check(tracker, version_name):
             is_first_run = True
 
     if is_first_run:
-        _git_init(tracker)
+        git_init(tracker)
         subprocess.run(
             ["git", "add", "-A"],
             cwd=str(CARDTEXT_CS), capture_output=True, timeout=_GIT_TIMEOUT,
@@ -111,7 +111,7 @@ def _git_check(tracker, version_name):
     return True
 
 
-def _git_clean(tracker):
+def git_clean(tracker):
     """Reset working tree before copying new .cs files."""
     git_dir = CARDTEXT_CS / ".git"
     if not git_dir.exists():
