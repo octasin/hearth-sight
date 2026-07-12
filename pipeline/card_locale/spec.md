@@ -13,35 +13,7 @@ web 高频查询走此窄表，不碰 `card_raw.data` JSONB。由 `card_raw` 管
 
 ## 输出 — card_locale 表
 
-```sql
-CREATE TABLE card_locale (
-    version_id   INTEGER NOT NULL,
-    dbf_id       INTEGER NOT NULL,
-    locale       TEXT NOT NULL,
-    name         TEXT NOT NULL DEFAULT '',
-    short_name   TEXT NOT NULL DEFAULT '',
-    flavor_text  TEXT NOT NULL DEFAULT '',
-    how_to_get   TEXT NOT NULL DEFAULT '',
-
-    PRIMARY KEY (version_id, dbf_id, locale),
-    FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id)
-);
-
-CREATE INDEX idx_card_locale_v_loc_name ON card_locale (version_id, locale, name);
-CREATE INDEX idx_card_locale_name_trgm ON card_locale USING gin (name gin_trgm_ops);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `version_id` | FK → `version.id` | 所属版本 |
-| `dbf_id` | CARD.`m_ID` | 卡牌 DbfId |
-| `locale` | 14 种语言之一 | 如 `zhCN`、`enUS` |
-| `name` | `m_name[locale]` | 卡牌名 |
-| `short_name` | `m_shortName[locale]` | 短名 |
-| `flavor_text` | `m_flavorText[locale]` | 趣闻 |
-| `how_to_get` | `m_howToGetCard[locale]` | 获取方式 |
-
-同一条 CARD 记录产出最多 14 行（每种语言一行）。某 locale 某字段无文本 → 该字段为 `""`。
+表结构见 `specs/schema/pg/card_locale.md`。同一条 CARD 记录产出最多 14 行（每种语言一行）。某 locale 某字段无文本时该字段为 `""`。
 
 > `card_raw.data` JSONB 中保留原多语言字段——`card_locale` 是冗余抽取，`card_raw.data` 保持自包含。
 
