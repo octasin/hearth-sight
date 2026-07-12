@@ -19,27 +19,7 @@
 
 ## 输出 — card_counterpart 表
 
-```sql
-CREATE TABLE card_counterpart (
-    version_id  INTEGER NOT NULL,
-    src_dbf_id  INTEGER NOT NULL,
-    tgt_dbf_id  INTEGER NOT NULL,
-    PRIMARY KEY (version_id, src_dbf_id, tgt_dbf_id),
-    FOREIGN KEY (version_id, src_dbf_id) REFERENCES card_raw(version_id, dbf_id)
-);
-
-CREATE INDEX idx_card_counterpart_rev ON card_counterpart (version_id, tgt_dbf_id);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `version_id` | FK → `version.id` | 所属版本 |
-| `src_dbf_id` | `m_primaryCardId` | 源卡牌 DbfId |
-| `tgt_dbf_id` | `m_deckEquivalentCardId` | 等效目标卡牌 DbfId |
-
-**索引说明**：
-- PK `(version_id, src_dbf_id, tgt_dbf_id)` — 查某张卡的等效关系
-- `(version_id, tgt_dbf_id)` — 反向查询：哪些卡指向此卡（卡详情页高频）
+表结构见 `specs/schema/pg/card_counterpart.md`。
 
 **为什么 tgt_dbf_id 无 FK**：等价类跨版本稳定，目标卡可能不在当前版本的 card_raw 中（如已退环境的老 token）。src 侧已有 FK + 孤儿检测。
 
