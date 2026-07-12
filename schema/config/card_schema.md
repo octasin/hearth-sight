@@ -54,6 +54,7 @@ source = []       # 待讨论
 | `id` | `card_id` | 卡牌引用 |
 | | `deck_id` | 套牌引用 |
 | | `subset_id` | 子集引用 |
+| | `tag_id` | tag 引用 |
 
 ## source 维度
 
@@ -67,17 +68,17 @@ source 入口指向 tag_registry / card_registry / set_registry 中的条目。�
 |------|--------------|-------------------|------|
 | **tag** | `scalar` | `number` | tag_value 即数值 |
 | | `unknown` | `number` | 退化同 scalar |
-| | `bool` | `boolean` | value ≥ 1 为 true |
-| | `enum` | `enum` | tag_value 查 valueMask → 名字 |
-| | `bitfield` | `enum_set` | 拆 bit，每位查 valueMask → 名字入 set |
+| | `bool` | `boolean` | true/false 判读方式由 tag_registry 的 `bool_kind` 决定（eq1 或 ge1 或 undecided），card_schema 不存 |
+| | `enum` | `enum` | tag_value 查 `metadata.<enum_ref>.values` → 名字 |
+| | `bitfield` | `enum_set` | 拆 bit，每位查 `metadata.<bit_enum>.values` → 名字入 set |
 | | `card_id` | `id` + `card_id` | tag_value 是另一个 dbf_id |
 | | `deck_id` | `id` + `deck_id` | tag_value 是 deck_id |
 | | `subset_id` | `id` + `subset_id` | tag_value 是 subset_id |
-| | `tag_id` | `id` | tag_value 是另一个 tag_id |
+| | `tag_id` | `id` + `tag_id` | tag_value 是另一个 tag_id |
 | **card** | `number` | `number` | 列值即数值 |
 | | `string` | `string` + `plain` | 列值即文本 |
 | | `locale_string` | `string` + `locale` | 列值即文本，按 locale 选择 |
-| **set** | name 字段 | `enum` | 系列名 |
+| **set** | name 字段 | `string` + `plain` | 系列名 |
 | | is_standard | `boolean` | 布尔标记 |
 | | is_wild | `boolean` | 布尔标记 |
 
