@@ -18,7 +18,7 @@
 
 ## 输出
 
-`config/tag_registry.toml` — 数据格式见 `format.md`。
+`config/tag_registry.toml` — 数据格式见 `specs/schema/config/tag_registry.md`。
 
 ---
 
