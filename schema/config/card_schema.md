@@ -63,13 +63,13 @@ source = []       # 待讨论
 
 source 入口指向 tag_registry / card_registry / set_registry 中的条目。引擎查 registry 得到条目的类型，按此表确定该入口在 card_schema 中的语义：
 
-| 来源 | registry type | 在 schema 中等同于 | 说明 |
+| 来源 | registry type | 映射为 schema type | 说明 |
 |------|--------------|-------------------|------|
 | **tag** | `scalar` | `number` | tag_value 即数值 |
 | | `unknown` | `number` | 退化同 scalar |
-| | `bool` | `boolean` 或 `enum_set` 中的一个值 | value ≥ 1 → 字段 true / 名字入 set，看 field.type |
-| | `enum` | `enum` 或 `enum_set` 中的一个值 | tag_value 查 valueMask → 名字 |
-| | `bitfield` | `enum_set` 中的多个值 | 拆 bit，每位查 valueMask → 名字入 set |
+| | `bool` | `boolean` | value ≥ 1 为 true |
+| | `enum` | `enum` | tag_value 查 valueMask → 名字 |
+| | `bitfield` | `enum_set` | 拆 bit，每位查 valueMask → 名字入 set |
 | | `card_id` | `id` + `card_id` | tag_value 是另一个 dbf_id |
 | | `deck_id` | `id` + `deck_id` | tag_value 是 deck_id |
 | | `subset_id` | `id` + `subset_id` | tag_value 是 subset_id |
@@ -81,7 +81,7 @@ source 入口指向 tag_registry / card_registry / set_registry 中的条目。�
 | | is_standard | `boolean` | 布尔标记 |
 | | is_wild | `boolean` | 布尔标记 |
 
-> 同一 registry 类型在 `enum_set` 上下文中灌名入集合，在 `boolean` 上下文中做条件判断。语义由 field.type 决定，不由 registry type 单方面决定。
+> 多 source 入口的值如何合并到字段，是组合规则的事，不属于类型映射范畴。
 
 ### 多 source 组合 — 待讨论
 
