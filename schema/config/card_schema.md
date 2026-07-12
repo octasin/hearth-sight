@@ -59,60 +59,35 @@ source = []       # 待讨论
 
 `source` 描述字段值从哪些数据源获取、如何组合。
 
-### 单 source → 字段值
+### 来源类型映射
 
-字段声明一个 `type`，source 入口指向一个 registry 条目（tag / card 列 / set 字段）。引擎查 registry 拿到条目的类型，按以下矩阵确定如何产出一个值：
+source 入口指向 tag_registry / card_registry / set_registry 中的条目。引擎查 registry 得到条目的类型，按此表确定该入口在 card_schema 中的语义：
 
-#### field.type = number
+| 来源 | registry type | 在 schema 中等同于 | 说明 |
+|------|--------------|-------------------|------|
+| **tag** | `scalar` | `number` | tag_value 即数值 |
+| | `unknown` | `number` | 退化同 scalar |
+| | `bool` | `boolean` 或 `enum_set` 中的一个值 | value ≥ 1 → 字段 true / 名字入 set，看 field.type |
+| | `enum` | `enum` 或 `enum_set` 中的一个值 | tag_value 查 valueMask → 名字 |
+| | `bitfield` | `enum_set` 中的多个值 | 拆 bit，每位查 valueMask → 名字入 set |
+| | `card_id` | `id` + `card_id` | tag_value 是另一个 dbf_id |
+| | `deck_id` | `id` + `deck_id` | tag_value 是 deck_id |
+| | `subset_id` | `id` + `subset_id` | tag_value 是 subset_id |
+| | `tag_id` | `id` | tag_value 是另一个 tag_id |
+| **card** | `number` | `number` | 列值即数值 |
+| | `string` | `string` + `plain` | 列值即文本 |
+| | `locale_string` | `string` + `locale` | 列值即文本，按 locale 选择 |
+| **set** | name 字段 | `enum` | 系列名 |
+| | is_standard | `boolean` | 布尔标记 |
+| | is_wild | `boolean` | 布尔标记 |
 
-| source type | 行为 |
-|-------------|------|
-| tag `scalar` | 值即 tag_value |
-| tag `unknown` | 同 scalar |
-| card `number` | 值即列值 |
-
-#### field.type = enum
-
-| source type | 行为 |
-|-------------|------|
-| tag `enum` | tag_value 查 valueMask → 名字 |
-| tag `scalar` | tag_value 查 metadata.values → 名字 |
-
-#### field.type = enum_set（多 source）
-
-| source type | 行为 |
-|-------------|------|
-| tag `bool` | value ≥ 1 → tag.name 入 set |
-| tag `enum` | tag_value 查 valueMask → 名字入 set |
-| tag `bitfield` | 拆 bit，每位查 valueMask → 名字入 set |
-
-#### field.type = boolean（多 source，AND）
-
-| source type | 行为 |
-|-------------|------|
-| tag `bool` | value ≥ 1 → 条件通过 |
-| tag `scalar` | tag_value op 指定值 → 条件通过 |
-
-#### field.type = string / locale_string
-
-| source type | 行为 |
-|-------------|------|
-| card `string` | 值即列值 |
-| card `locale_string` | 值即列值（按 locale 选择） |
-
-#### field.type = id
-
-| source type | 行为 |
-|-------------|------|
-| tag `card_id` | 值即 tag_value（dbf_id） |
-| tag `deck_id` | 值即 tag_value |
-| tag `subset_id` | 值即 tag_value |
+> 同一 registry 类型在 `enum_set` 上下文中灌名入集合，在 `boolean` 上下文中做条件判断。语义由 field.type 决定，不由 registry type 单方面决定。
 
 ### 多 source 组合 — 待讨论
 
 > ⚠ 待讨论：
-> - 多 tag_source 时如何区分 op（AND `check` / OR `fill`）— 由 field.type 隐式决定，还是 source 入口显式声明？
-> - enum_set 和 boolean 的多 source 行为是否需要 source 入口自身的条件字段（`ne` / `ge`）？
+> - 多 source 时如何区分 AND / OR — 由 field.type 隐式决定，还是 source 入口显式声明？
+> - source 入口是否需要自身条件字段（`ne` / `ge`）？
 > - 动态值集（keyword / race）的 dispatch 如何表达
 
 ## 与其它文件的关系
