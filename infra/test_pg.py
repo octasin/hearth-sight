@@ -341,16 +341,22 @@ class TestDiagnose:
 # ── verify_integrity ───────────────────────────────────────
 
 
+TABLES = [("card_raw",), ("card_tag",), ("card_text",), ("card_counterpart",), ("card_related",)]
+
+
 class TestVerifyIntegrity:
     def test_all_tables_ok(self):
         logger = MagicMock()
         with patch("src.infra.pg.connect") as mock_connect:
             mock_conn = MagicMock()
             mock_cur = MagicMock()
+            mock_cur.fetchall.return_value = TABLES
+            mock_cur.fetchone.return_value = (1234,)
             mock_conn.cursor.return_value = mock_cur
             mock_connect.return_value = mock_conn
             results = verify_integrity(logger)
-        assert results == {"card_raw": "ok", "card_locale": "ok", "card_tag": "ok", "card_text": "ok", "card_counterpart": "ok", "card_related": "ok"}
+        assert results == {"card_raw": "ok", "card_tag": "ok", "card_text": "ok", "card_counterpart": "ok", "card_related": "ok"}
+        # 1 discover query + 5 COUNT queries
         assert mock_cur.execute.call_count == 6
 
     def test_one_table_corrupt(self):
@@ -358,6 +364,8 @@ class TestVerifyIntegrity:
         with patch("src.infra.pg.connect") as mock_connect:
             mock_conn = MagicMock()
             mock_cur = MagicMock()
+            mock_cur.fetchall.return_value = TABLES
+            # side_effect: discover query + COUNT(card_raw) + COUNT(card_tag)=corrupt + COUNT(card_text) + COUNT(card_counterpart) + COUNT(card_related)
             mock_cur.execute.side_effect = [None, None, Exception("checksum verification failed"), None, None, None]
             mock_cur.fetchone.return_value = (0,)
             mock_conn.cursor.return_value = mock_cur
@@ -383,7 +391,6 @@ class TestVerifyIntegrity:
         except Exception:
             pytest.skip("PG not accessible")
         assert results["card_raw"] == "ok"
-        assert results["card_locale"] == "ok"
         assert results["card_tag"] == "ok"
         assert results["card_text"] == "ok"
         assert results["card_counterpart"] == "ok"

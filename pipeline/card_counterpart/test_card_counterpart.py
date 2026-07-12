@@ -9,10 +9,7 @@ from src.infra.dbf import dbf
 from src.pipeline.card_counterpart.main import (
     step_parse_counterpart_cards,
     step_load_card_ids,
-    step_check_complete,
-    step_write,
 )
-import src.pipeline.card_counterpart.main as _counterpart_mod
 
 
 @pytest.fixture
@@ -86,39 +83,3 @@ class TestLoadCardIds:
         conn.cursor.return_value.__enter__.return_value.fetchall.return_value = []
         with pytest.raises(_Fatal):
             step_load_card_ids(conn, 1, tracker)
-
-
-class TestCheckComplete:
-    def test_does_not_exit_when_zero_rows(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (0,)
-        step_check_complete(conn, 1, tracker)
-
-    def test_exits_when_rows_exist(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (5,)
-        try:
-            step_check_complete(conn, 1, tracker)
-        except SystemExit:
-            pass
-
-
-class TestWrite:
-    def test_writes_tagged_rows(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.connection.encoding = "UTF8"
-        rows = [(1, 100), (2, 200)]
-        with patch.object(_counterpart_mod, "execute_values") as mock_exec:
-            step_write(conn, 1, rows, tracker)
-            mock_exec.assert_called_once()
-            tagged = mock_exec.call_args[0][2]
-            assert (1, 1, 100) in tagged
-            assert (1, 2, 200) in tagged
-
-    def test_empty_rows(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.connection.encoding = "UTF8"
-        with patch.object(_counterpart_mod, "execute_values") as mock_exec:
-            step_write(conn, 1, [], tracker)
-            tagged = mock_exec.call_args[0][2]
-            assert tagged == []

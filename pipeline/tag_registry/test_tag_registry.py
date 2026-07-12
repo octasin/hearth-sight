@@ -250,29 +250,19 @@ class TestValidationTargets:
 class TestRetirement:
     def test_retires_unseen_tag(self):
         tags = {"48": {"status": "done", "card_count": 100}}
-        changed = step7e_retirement(tags, set(), set(), set(), set())
+        changed = step7e_retirement(tags, set(), set())
         assert tags["48"]["status"] == "retired"
         assert tags["48"]["card_count"] == 0
         assert "48" in changed
 
     def test_seen_in_game_tag_kept(self):
         tags = {"48": {"status": "done", "card_count": 100}}
-        changed = step7e_retirement(tags, {"48"}, set(), set(), set())
-        assert tags["48"]["status"] == "done"
-
-    def test_seen_in_card_race_kept(self):
-        tags = {"48": {"status": "done"}}
-        changed = step7e_retirement(tags, set(), {"48"}, set(), set())
-        assert tags["48"]["status"] == "done"
-
-    def test_seen_in_keyword_text_kept(self):
-        tags = {"48": {"status": "done"}}
-        changed = step7e_retirement(tags, set(), set(), {"48"}, set())
+        changed = step7e_retirement(tags, {"48"}, set())
         assert tags["48"]["status"] == "done"
 
     def test_seen_in_card_tag_kept(self):
         tags = {"48": {"status": "done"}}
-        changed = step7e_retirement(tags, set(), set(), set(), {"48"})
+        changed = step7e_retirement(tags, set(), {"48"})
         assert tags["48"]["status"] == "done"
 
     def test_mixed_seen_and_unseen(self):
@@ -281,12 +271,14 @@ class TestRetirement:
             "2": {"status": "done"},
             "3": {"status": "done"},
         }
-        changed = step7e_retirement(tags, {"1"}, {"2"}, set(), {"3"})
-        assert all(tags[t]["status"] == "done" for t in ["1", "2", "3"])
+        changed = step7e_retirement(tags, {"1"}, {"3"})
+        assert tags["1"]["status"] == "done"
+        assert tags["3"]["status"] == "done"
+        assert tags["2"]["status"] == "retired"
 
     def test_partial_sources(self):
         tags = {"1": {"status": "done"}, "2": {"status": "done"}}
         # 1 seen in game_tag, 2 nowhere
-        changed = step7e_retirement(tags, {"1"}, set(), set(), set())
+        changed = step7e_retirement(tags, {"1"}, set())
         assert tags["1"]["status"] == "done"
         assert tags["2"]["status"] == "retired"
