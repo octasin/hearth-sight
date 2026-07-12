@@ -16,30 +16,13 @@
 
 ## 输出 — card_raw 表
 
-```sql
-CREATE TABLE card_raw (
-    version_id   INTEGER NOT NULL REFERENCES version(id),
-    dbf_id       INTEGER NOT NULL,
-    set_id       INTEGER,
-    guid         TEXT,
-    artist_name  TEXT,
-    data         JSONB NOT NULL,
-    PRIMARY KEY (version_id, dbf_id)
-);
-```
+表结构见 `specs/schema/pg/card_raw.md`。
 
-| 字段 | 说明 |
-|------|------|
-| `version_id` | FK → `version.id` |
-| `dbf_id` | CARD.`m_ID`，卡牌 DbfId |
-| `set_id` | CARD_SET_TIMING 过滤去重后的系列 ID。无归属时为 NULL |
-| `guid` | CARD.`m_noteMiniGuid`。跨版本稳定的卡牌标识，用于 card_image 渲染和全文搜索。可能存在 NULL（部分旧卡无 GUID） |
-| `artist_name` | CARD.`m_artistName`。单字符串（非多语言），画师署名。NULL 表示无画师信息 |
-| `data` | CARD asset typetree 的清洗结果（仅 CARD 记录本身）。多语言字段已展开、Event 字段已转换。结构见下方「data 字段格式」 |
+`data` 保留为 JSONB 而非拆散到列：CARD asset 有 ~200 个字段且随版本增减，JSONB 不需要 schema migration。
 
 ## 输出 — card_locale 表
 
-多语言文本独立存储，DDL 和字段说明见 [`pipeline/card_locale/spec.md`](../card_locale/spec.md)。由本管道在写入 `card_raw` 时同步产出，同一事务提交。
+多语言文本独立存储。表结构见 `specs/schema/pg/card_locale.md`。由本管道在写入 `card_raw` 时同步产出，同一事务提交。
 
 ## data 字段格式
 
