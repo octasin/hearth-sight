@@ -18,7 +18,7 @@
 
 ## 输出
 
-`config/set_registry.toml` — 数据格式见 `format.md`。
+`config/set_registry.toml` — 数据格式见 `specs/schema/config/set_registry.md`。
 
 ## 管道常量
 
@@ -95,12 +95,12 @@ m_ID → TAG_CARD_SET 枚举值 → enum_name
 - `name` — Step 8 解析值。解析出非空 → 覆盖。解析为空 → 回退到 Step 2 加载的已有非空 name。两者都空 → `""`
 - `aliases` — 若 Step 2 已有非空值 → 保留。否则不写（key 缺失）
 - `description` — 若 Step 2 已有非空值 → 保留。否则不写（key 缺失）
-- `is_wild` — 若 set 在 Step 2 已有记录中 → 保留原值。新系列 → 按 `format.md` 定义的规则推导默认值
+- `is_wild` — 若 set 在 Step 2 已有记录中 → 保留原值。新系列 → 按 `specs/schema/config/set_registry.md` 定义的规则推导默认值
 - `is_standard` — `standard_event` 匹配已知 pattern（`always` / `never` / `pre_set_rotation_N` / `post_set_rotation_N`）→ 写入推导值。其他/空 → 不写入（字段缺失）
 
 ### 11. 写入 TOML
 
-按 `[metadata]` → `[set.<id>]` 顺序输出，set 按 ID 升序。字段按 `format.md` 定义的顺序。原子写入：先写 `.tmp`，`os.replace()` 替换。
+按 `[metadata]` → `[set.<id>]` 顺序输出，set 按 ID 升序。字段按 `specs/schema/config/set_registry.md` 定义的顺序。原子写入：先写 `.tmp`，`os.replace()` 替换。
 
 ---
 
