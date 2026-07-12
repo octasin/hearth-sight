@@ -41,19 +41,19 @@ source = []       # 待讨论
 
 ## type 枚举
 
-`type` 决定消费端的通用处理——值的计算语义和搜索行为。
+`type` 决定字段值的计算语义。搜索和展示行为不在本文件定义——见 `specs/web/card_behavior.md`（临时讨论文档）。
 
-| type | subtype | 计算语义 | 搜索行为 |
-|------|---------|---------|---------|
-| `number` | — | 数值 | `=` `>` `<` `>=` `<=` `n-m` `n\|m` `null` `n?` |
-| `enum` | — | 单值标签 | `=` `!` |
-| `enum_set` | — | 多值集合 | `∈` `∉` |
-| `boolean` | — | 真/假 | `true` `false` |
-| `string` | `plain` | 单语言文本 | 子串、精确、前缀、正则 |
-| | `locale` | 多语言文本 | 同上，跨 zhCN + enUS |
-| `id` | `card_id` | 卡牌引用 | 数值比较，展示可穿透引用链 |
-| | `deck_id` | 套牌引用 | 数值比较 |
-| | `subset_id` | 子集引用 | 数值比较 |
+| type | subtype | 计算语义 |
+|------|---------|---------|
+| `number` | — | 数值 |
+| `enum` | — | 单值标签 |
+| `enum_set` | — | 多值集合 |
+| `boolean` | — | 真/假 |
+| `string` | `plain` | 单语言文本 |
+| | `locale` | 多语言文本 |
+| `id` | `card_id` | 卡牌引用 |
+| | `deck_id` | 套牌引用 |
+| | `subset_id` | 子集引用 |
 
 ## source 维度
 
