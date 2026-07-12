@@ -13,7 +13,7 @@
 
 ## 输出 — artifacts/card_registry.toml
 
-格式定义见 [`format.md`](format.md)。
+格式定义见 `specs/schema/config/card_registry.md`。
 
 ---
 
