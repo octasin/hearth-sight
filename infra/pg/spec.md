@@ -170,14 +170,14 @@ SELECT count(*) FROM card_related;
 
 ## 全局 Schema 总览
 
-所有 PG 表及其归属，供参考。各表的字段定义和 CREATE TABLE 语句见对应 asset 的 spec。
+各表 DDL、列定义、索引、消费者见 `specs/schema/pg/`。
 
-| 表 | 归属 asset | 说明 |
-|----|-----------|------|
-| `version` | `pipeline/version/` | 版本元数据 |
-| `card_raw` | `pipeline/card_raw/` | CARD 记录 + set_id + guid + data JSONB |
-| `card_locale` | `pipeline/card_locale/` | 多语言文本独立存储（version_id, dbf_id, locale, name, short_name, flavor_text, how_to_get），避免 web 高频查询触碰 JSONB |
-| `card_tag` | `pipeline/card_tag/` | tag 独立存储（dbf_id, tag_id, tag_value, is_power_keyword, is_reference） |
-| `card_text` | `pipeline/card_text/` | 渲染后卡牌文本 + 模板原文（raw_text, html_text, plain_text, export_text） |
-| `card_counterpart` | `pipeline/card_counterpart/` | 牌库等效（同一张牌的不同版本） |
-| `card_related` | `pipeline/card_related/` | 卡牌关联（衍生/召唤/变形等） |
+| 表 | 格式定义 | 说明 |
+|----|---------|------|
+| `version` | `schema/pg/version.md` | 版本元数据 |
+| `card_raw` | `schema/pg/card_raw.md` | CARD 记录 + set_id + guid + data JSONB |
+| `card_locale` | `schema/pg/card_locale.md` | 多语言文本独立存储 |
+| `card_tag` | `schema/pg/card_tag.md` | tag 独立存储 |
+| `card_text` | `schema/pg/card_text.md` | 渲染后卡牌文本 + 模板原文 |
+| `card_counterpart` | `schema/pg/card_counterpart.md` | 牌库等效 |
+| `card_related` | `schema/pg/card_related.md` | 卡牌关联 |

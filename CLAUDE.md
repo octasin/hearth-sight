@@ -13,12 +13,27 @@ specs/
 │   ├── card_locale/           #   多语言文本独立存储（card_raw 管道同步产出）
 │   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
 │   ├── full_cs/               #   全量 C# 反编译（每次覆盖，供工具和 AI 读取）
-│   ├── card_text/             #   文本渲染管线 + card_text 表结构
+│   ├── card_text/             #   文本渲染管线
 │   ├── card_image/            #   卡图渲染管线
-│   ├── tag_registry/            #   tag 发现 → 标注 → tag_registry.toml
-│   ├── set_registry/          #   系列提取 → set_registry.toml 格式
-│   ├── card_counterpart/       #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
-│   └── card_related/           #   dbf RELATED_CARDS → card_related 表（卡牌关联）
+│   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
+│   ├── set_registry/          #   系列提取 → set_registry.toml
+│   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
+│   └── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
+│
+├── schema/                    # 跨层数据格式 — 配置文件格式 + PG 表定义
+│   ├── config/                #   人手可编辑的 TOML 格式定义
+│   │   ├── tag_registry.md
+│   │   ├── card_registry.md
+│   │   ├── set_registry.md
+│   │   └── card_schema.md
+│   └── pg/                    #   PG 表 DDL 与列定义
+│       ├── version.md
+│       ├── card_raw.md
+│       ├── card_locale.md
+│       ├── card_tag.md
+│       ├── card_text.md
+│       ├── card_counterpart.md
+│       └── card_related.md
 │
 ├── web/                       # Web 应用
 │   ├── editor/                #   tag 标注编辑器
@@ -35,15 +50,17 @@ specs/
     ├── strings/               #   游戏文本 TSV 加载
     ├── dbf/                   #   dbf.unity3d asset 提取
     ├── base/                  #   InfraModule 基类（哨兵 + is_error + error_message + _err）
-    ├── enum_extractor/         #   enum_extractor.exe 子进程封装
+    ├── enum_extractor/        #   enum_extractor.exe 子进程封装
     └── logging/               #   日志与错误追踪
 ```
 
 ## 分层逻辑
 
-**pipeline/** — 数据从哪里来、怎么处理、存成什么样。包含管道逻辑 + 数据格式。每个 step 目录自包含，不引用其他 step 的内部细节。
+**pipeline/** — 数据从哪里来、怎么处理、存成什么样。每个 step 目录自包含处理逻辑，不引用其他 step 的内部细节。表定义和数据格式引用 `schema/` 而非内联。
 
-**web/** — 用户界面。API route + 前端页面 + 交互逻辑。依赖 pipeline 的数据格式，但不参与数据处理。
+**schema/** — 跨层数据格式定义。配置文件格式（TOML 字段/类型/约束）和 PG 表定义（DDL/列/索引）。无需管道即可独立理解数据结构，被 pipeline 和 web 共同依赖。
+
+**web/** — 用户界面。API route + 前端页面 + 交互逻辑。依赖 schema/ 的数据格式，但不参与数据处理。
 
 **infra/** — 横切关注点。PG 连接管理、product.db 解析、版本管理。被多个资产和 web 共用。
 
@@ -51,7 +68,7 @@ specs/
 
 ```
 pipeline/<name>/
-├── spec.md              # 主 spec：管道处理逻辑 + 数据格式定义
+├── spec.md              # 主 spec：管道处理逻辑
 ├── spec.bdd.md          # Given-When-Then 验收场景（可选）
 └── <topic>.md           # 复杂子话题的独立文件（可选）
 ```
