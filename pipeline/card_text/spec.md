@@ -17,37 +17,7 @@
 
 ## 输出 — card_text 表
 
-```sql
-CREATE TABLE card_text (
-    version_id        INTEGER NOT NULL,
-    dbf_id            INTEGER NOT NULL,
-    text_builder_type INTEGER NOT NULL,
-    locale            TEXT NOT NULL,
-    raw_text          TEXT NOT NULL DEFAULT '',
-    html_text         TEXT NOT NULL DEFAULT '',
-    plain_text        TEXT NOT NULL DEFAULT '',
-    export_text       TEXT NOT NULL DEFAULT '',
-
-    PRIMARY KEY (version_id, dbf_id, locale),
-    FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
-    FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id) ON DELETE CASCADE
-);
-
-CREATE INDEX idx_card_text_v_loc_type ON card_text (version_id, locale, text_builder_type);
-CREATE INDEX idx_card_text_plain_trgm ON card_text USING gin (plain_text gin_trgm_ops);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `version_id` | FK → `version.id` | 所属版本 |
-| `dbf_id` | `card_raw.dbf_id` | 卡牌 DbfId |
-| `text_builder_type` | CARD.`m_cardTextBuilderType` | 渲染该文本的 builder type，冗余存储便于按 type 查询 |
-| `locale` | 14 种语言之一 | 如 `zhCN`、`enUS` |
-| `raw_text` | CARD.`m_textInHand[locale]` 原文 | 模板原文（含 `$1`/`$2` 占位符），用于搜索匹配。与 `data` JSONB 中的值完全一致，冗余存储避免搜索触碰 JSONB |
-| `html_text` | card_text_renderer 输出 | 渲染后的富文本，含 `<b>` `<i>` 等 HTML 标签 |
-| `plain_text` | html_text 剥离 HTML 标签 | 纯文本，用于全文搜索和 diff |
-| `export_text` | html_text 经 brace escaping | 供 AlphaTool 渲染卡图使用 |
-
+表结构见 `specs/schema/pg/card_text.md`。
 **设计决策**：
 - `text_builder_type` 冗余存储：此值已存于 `card_raw.data.CARD.m_cardTextBuilderType`，但冗余一列可避免 JSONB 深层取值，便于按 type 批量查询
 - 空文本用 `''` 而非 NULL：部分卡某些 locale 无文本，统一用空字符串避免 NULL 检查
