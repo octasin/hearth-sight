@@ -1,6 +1,6 @@
 """tag_registry pipeline — auto-discover tags, infer metadata, validate annotations.
 
-9-step pipeline. See specs/pipeline/tag_registry/spec.md for the full design.
+7-step pipeline. See specs/pipeline/tag_registry/spec.md for the full design.
 """
 
 import os
@@ -10,7 +10,6 @@ import psycopg2
 
 from src.infra.toml_format import escape_str as _escape_str, format_toml_value as _format_toml_value
 
-from src.infra.dbf import dbf
 from src.infra.enum_extractor import enum_extractor
 from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
@@ -51,27 +50,19 @@ def run():
     # Step 4: metadata extraction (builds NEW metadata, separate from old_metadata)
     metadata = step4_metadata(tracker, old_metadata)
 
-    # Step 5: CARD_RACE → race_id
-    seen_in_card_race, sc5 = step5_card_race(tracker, tags, metadata, version_name)
-    status_changed |= sc5
-
-    # Step 6: KEYWORD_TEXT → keyword_text
-    seen_in_keyword_text, sc6 = step6_keyword_text(tracker, tags, version_name, seen_in_card_race)
-    status_changed |= sc6
-
-    # Step 7: CARD_TAG layer
+    # Step 5: CARD_TAG layer
     conn = _get_pg_conn(tracker)
     seen_in_card_tag, sc7 = step7_card_tag(
         tracker, conn, version_id, tags, old_metadata,
-        version_name, seen_in_game_tag, seen_in_card_race, seen_in_keyword_text,
+        version_name, seen_in_game_tag,
     )
     status_changed |= sc7
     conn.close()
 
-    # Step 8: finalize status for tags whose status wasn't explicitly changed
+    # Step 6: finalize status for tags whose status wasn't explicitly changed
     step8_finalize(tags, version_name, status_changed)
 
-    # Step 9: atomic write
+    # Step 7: atomic write
     step9_write(tracker, tags, metadata, version_name, core_hash_value)
 
     tracker.summary_and_exit()
@@ -328,141 +319,7 @@ def extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var,
     return True
 
 
-# ── Step 5: CARD_RACE → race_id ─────────────────────────────────────────────────
-
-def step5_card_race(tracker, tags, metadata, version_name):
-    """Read CARD_RACE dbf asset, set race_id on matching tags. Return (seen_set, status_changed_set)."""
-    tracker.info("Step 5: CARD_RACE → race_id")
-
-    records = dbf.read_records("CARD_RACE")
-    if dbf.is_error(records):
-        tracker.error(f"CARD_RACE: {dbf.error_message(records)} — skipping Step 5")
-        return set(), set()
-
-    # Get TAG_RACE enum for name fallback
-    tag_race_enum = enum_extractor.extract("TAG_RACE")
-    if enum_extractor.is_error(tag_race_enum):
-        tag_race_enum = {}
-
-    minion_type_meta = metadata.get("minion_type", {})
-
-    seen = set()
-    status_changed = set()
-    for rec in records:
-        race_id = rec.get("m_ID")
-        is_race_tag_id = rec.get("m_isRaceTagId")
-        if is_race_tag_id is None or is_race_tag_id == 0:
-            continue
-
-        tag_id = is_race_tag_id
-        seen.add(tag_id)
-
-        if tag_id not in tags:
-            tags[tag_id] = {
-                "name": "",
-                "type": "unknown",
-                "status": "new",
-                "first_seen_version": version_name,
-            }
-            status_changed.add(tag_id)
-
-        tag = tags[tag_id]
-        tag["race_id"] = race_id
-
-        # Set type if unknown; ensure bool_kind invariant regardless
-        if tag.get("type") == "unknown":
-            tag["type"] = "bool"
-        if tag.get("type") == "bool" and "bool_kind" not in tag:
-            tag["bool_kind"] = "undecided"
-
-        # Set name with fallback chain: minion_type Chinese → TAG_RACE enum name → m_ID string
-        if not tag.get("name"):
-            name = minion_type_meta.get(race_id) or tag_race_enum.get(race_id) or str(race_id)
-            tag["name"] = name
-
-    # Clear race_id for tags that had it but are no longer in CARD_RACE
-    for tid, tag in tags.items():
-        if "race_id" in tag and tid not in seen:
-            del tag["race_id"]
-
-    tracker.info(f"CARD_RACE: {len(records)} records, {len(seen)} tag IDs matched")
-    return seen, status_changed
-
-
-# ── Step 6: KEYWORD_TEXT → keyword_text ─────────────────────────────────────────
-
-def step6_keyword_text(tracker, tags, version_name, seen_in_card_race):
-    """Read KEYWORD_TEXT dbf asset, set keyword_name/text on matching tags. Return (seen_set, status_changed_set)."""
-    tracker.info("Step 6: KEYWORD_TEXT → keyword_text")
-
-    records = dbf.read_records("KEYWORD_TEXT")
-    if dbf.is_error(records):
-        tracker.error(f"KEYWORD_TEXT: {dbf.error_message(records)} — skipping Step 6")
-        return set(), set()
-
-    # Load GLOBAL.txt for Chinese translation
-    global_txt = strings.load("zhCN", "GLOBAL")
-    if strings.is_error(global_txt):
-        global_txt = {}
-
-    seen = set()
-    for rec in records:
-        tag_id = rec.get("m_tagId")
-        if tag_id is None:
-            continue
-        seen.add(tag_id)
-
-    # Check overlap with CARD_RACE
-    overlap = seen & seen_in_card_race
-    if overlap:
-        tracker.error(f"CARD_RACE ∩ KEYWORD_TEXT tag ID overlap: {sorted(overlap)} — KEYWORD_TEXT will overwrite")
-
-    # Process KEYWORD_TEXT records
-    status_changed = set()
-    for rec in records:
-        tag_id = rec.get("m_tagId")
-        if tag_id is None:
-            continue
-
-        m_name = rec.get("m_name", "")
-        m_text = rec.get("m_text", "")
-
-        if tag_id not in tags:
-            tags[tag_id] = {
-                "name": "",
-                "type": "unknown",
-                "status": "new",
-                "first_seen_version": version_name,
-            }
-            status_changed.add(tag_id)
-
-        tag = tags[tag_id]
-
-        # keyword_name with fallback: Chinese → m_name → tag_id string
-        kw_name = global_txt.get(m_name) or m_name or str(tag_id)
-        tag["keyword_name"] = kw_name
-
-        # keyword_text with fallback: Chinese → m_text → tag_id string
-        kw_text = global_txt.get(m_text) or m_text or str(tag_id)
-        tag["keyword_text"] = kw_text
-
-        # Set type if unknown
-        if tag.get("type") == "unknown":
-            tag["type"] = "bool"
-            if "bool_kind" not in tag:
-                tag["bool_kind"] = "undecided"
-
-    # Remove keyword fields for tags no longer in KEYWORD_TEXT
-    for tid, tag in tags.items():
-        if tid not in seen:
-            tag.pop("keyword_name", None)
-            tag.pop("keyword_text", None)
-
-    tracker.info(f"KEYWORD_TEXT: {len(records)} records, {len(seen)} tag IDs matched")
-    return seen, status_changed
-
-
-# ── Step 7: CARD_TAG layer ──────────────────────────────────────────────────────
+# ── Step 5: CARD_TAG layer ──────────────────────────────────────────────────────
 
 def step7a_card_count(conn, version_id, tags, version_name, tracker):
     """Query card_tag for tag→card_count mapping, populate tags dict with new entries."""
@@ -537,10 +394,9 @@ def step7c_validation_targets(tags, old_metadata):
     return tags_to_validate, merged_meta, status_changed
 
 
-def step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
-                       seen_in_keyword_text, seen_in_card_tag):
+def step7e_retirement(tags, seen_in_game_tag, seen_in_card_tag):
     """Retire tags not seen in any data source."""
-    all_seen = seen_in_game_tag | seen_in_card_race | seen_in_keyword_text | seen_in_card_tag
+    all_seen = seen_in_game_tag | seen_in_card_tag
     status_changed = set()
     for tid, tag in tags.items():
         if tid not in all_seen:
@@ -552,23 +408,23 @@ def step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
 
 
 def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
-                    seen_in_game_tag, seen_in_card_race, seen_in_keyword_text):
+                    seen_in_game_tag):
     """card_count + inclusion + manual change detection + value validation + retirement.
     Returns (seen_in_card_tag, status_changed_set)."""
     status_changed = set()
 
-    # 7a: card_count
-    tracker.info("Step 7a: card_count")
+    # 5a: card_count
+    tracker.info("Step 5a: card_count")
     card_counts, changed = step7a_card_count(conn, version_id, tags, version_name, tracker)
     status_changed |= changed
 
-    # 7b: tag inclusion
-    tracker.info("Step 7b: tag inclusion")
+    # 5b: tag inclusion
+    tracker.info("Step 5b: tag inclusion")
     seen_in_card_tag, changed = step7b_tag_inclusion(tags, card_counts)
     status_changed |= changed
 
-    # 7c/7d: validation targets + value validation
-    tracker.info("Step 7c/7d: manual change detection + value validation")
+    # 5c/5d: validation targets + value validation
+    tracker.info("Step 5c/5d: manual change detection + value validation")
     tags_to_validate, merged_meta, changed = step7c_validation_targets(tags, old_metadata)
     status_changed |= changed
 
@@ -576,16 +432,15 @@ def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
         _validate_tags(tracker, conn, version_id, tags, merged_meta, tags_to_validate)
         status_changed |= tags_to_validate
 
-    # 7e: retirement
-    tracker.info("Step 7e: retirement")
-    changed = step7e_retirement(tags, seen_in_game_tag, seen_in_card_race,
-                                 seen_in_keyword_text, seen_in_card_tag)
+    # 5e: retirement
+    tracker.info("Step 5e: retirement")
+    changed = step7e_retirement(tags, seen_in_game_tag, seen_in_card_tag)
     status_changed |= changed
 
-    tracker.info(f"7a: {len(card_counts)} tags with card_count")
-    tracker.info(f"7b: {len(seen_in_card_tag)} tags in card_tag")
-    tracker.info(f"7d: {len(tags_to_validate)} tags validated")
-    tracker.info(f"7e: retired {sum(1 for t in tags.values() if t.get('status') == 'retired')} tags")
+    tracker.info(f"5a: {len(card_counts)} tags with card_count")
+    tracker.info(f"5b: {len(seen_in_card_tag)} tags in card_tag")
+    tracker.info(f"5d: {len(tags_to_validate)} tags validated")
+    tracker.info(f"5e: retired {sum(1 for t in tags.values() if t.get('status') == 'retired')} tags")
 
     return seen_in_card_tag, status_changed
 
@@ -798,12 +653,6 @@ def format_toml(metadata, tags):
         lines.append(f'card_count = {tag.get("card_count", 0)}')
         if "review_reason" in tag:
             lines.append(f'review_reason = {_format_toml_value(tag["review_reason"])}')
-        if "keyword_name" in tag:
-            lines.append(f'keyword_name = {_format_toml_value(tag["keyword_name"])}')
-        if "keyword_text" in tag:
-            lines.append(f'keyword_text = {_format_toml_value(tag["keyword_text"])}')
-        if "race_id" in tag:
-            lines.append(f'race_id = {tag["race_id"]}')
         lines.append("")
 
     return "\n".join(lines)

@@ -1,9 +1,30 @@
 import psycopg2
-from psycopg2.extras import execute_values
 
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
+
+DDL_CARD_RELATED = """
+    CREATE TABLE IF NOT EXISTS card_related (
+        src_dbf_id  INTEGER NOT NULL,
+        tgt_dbf_id  INTEGER NOT NULL,
+        PRIMARY KEY (src_dbf_id, tgt_dbf_id)
+    )
+"""
+
+DDL_IDX_RELATED = """
+    CREATE INDEX IF NOT EXISTS idx_card_related_rev
+    ON card_related (tgt_dbf_id)
+"""
+
+DDL_PIPELINE_META = """
+    CREATE TABLE IF NOT EXISTS pipeline_meta (
+        table_name   TEXT PRIMARY KEY,
+        version_name TEXT NOT NULL,
+        core_hash    TEXT NOT NULL,
+        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+"""
 
 
 def run():
@@ -11,17 +32,17 @@ def run():
     tracker = ErrorTracker(logger)
 
     conn = step_connect(tracker)
-    version_id = step_get_version(conn, tracker)
-    step_check_complete(conn, version_id, tracker)
+    version_id, version_name, core_hash = step_get_version(conn, tracker)
     card_ids = step_load_card_ids(conn, version_id, tracker)
     rows = step_parse_related_cards(card_ids, tracker)
-    step_write(conn, version_id, rows, tracker)
+    step_write(conn, rows, tracker)
+    step_write_meta(conn, version_name, core_hash, tracker)
 
     conn.close()
     tracker.summary_and_exit()
 
 
-# ── Step 1: PG connection ──────────────────────────────────────────────────────
+# ── Step 1: PG connection + DDL ──────────────────────────────────────────────
 
 def step_connect(tracker):
     tracker.info("Connecting to PostgreSQL...")
@@ -31,29 +52,19 @@ def step_connect(tracker):
         tracker.fatal(f"PG connection failed: {e}", "card_related 失败", f"PG 连接失败: {e}")
 
     with conn.cursor() as cur:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS card_related (
-                version_id  INTEGER NOT NULL,
-                src_dbf_id  INTEGER NOT NULL,
-                tgt_dbf_id  INTEGER NOT NULL,
-                PRIMARY KEY (version_id, src_dbf_id, tgt_dbf_id),
-                FOREIGN KEY (version_id, src_dbf_id) REFERENCES card_raw(version_id, dbf_id)
-            )
-        """)
-        cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_card_related_rev
-            ON card_related (version_id, tgt_dbf_id)
-        """)
+        cur.execute(DDL_CARD_RELATED)
+        cur.execute(DDL_IDX_RELATED)
+        cur.execute(DDL_PIPELINE_META)
     conn.commit()
     return conn
 
 
-# ── Step 2: version lookup ─────────────────────────────────────────────────────
+# ── Step 2: version lookup ───────────────────────────────────────────────────
 
 def step_get_version(conn, tracker):
     tracker.info("Looking up latest version...")
     with conn.cursor() as cur:
-        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute("SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
         if row is None:
             tracker.fatal(
@@ -61,25 +72,12 @@ def step_get_version(conn, tracker):
                 "card_related 失败",
                 "version 表为空，请先运行 version 管道",
             )
-        version_id = row[0]
-        tracker.info(f"version_id = {version_id}")
-        return version_id
+        version_id, version_name, core_hash = row
+        tracker.info(f"version_id = {version_id}, version_name = {version_name}")
+        return version_id, version_name, core_hash
 
 
-# ── Step 3: integrity check ────────────────────────────────────────────────────
-
-def step_check_complete(conn, version_id, tracker):
-    tracker.info("Checking if already imported...")
-    with conn.cursor() as cur:
-        cur.execute("SELECT COUNT(*) FROM card_related WHERE version_id = %s", (version_id,))
-        count = cur.fetchone()[0]
-        if count > 0:
-            tracker.info(f"Already complete — {count} rows exist for version_id={version_id}")
-            conn.close()
-            tracker.summary_and_exit()
-
-
-# ── Step 4: load valid dbf_ids ─────────────────────────────────────────────────
+# ── Step 3: load valid dbf_ids ───────────────────────────────────────────────
 
 def step_load_card_ids(conn, version_id, tracker):
     tracker.info("Loading valid dbf_ids from card_raw...")
@@ -97,7 +95,7 @@ def step_load_card_ids(conn, version_id, tracker):
         return card_ids
 
 
-# ── Step 5: parse RELATED_CARDS ────────────────────────────────────────────────
+# ── Step 4: parse RELATED_CARDS ──────────────────────────────────────────────
 
 def step_parse_related_cards(card_ids, tracker):
     tracker.info("Reading RELATED_CARDS records...")
@@ -133,23 +131,41 @@ def step_parse_related_cards(card_ids, tracker):
     return rows
 
 
-# ── Step 6: write ──────────────────────────────────────────────────────────────
+# ── Step 5: TRUNCATE + INSERT ────────────────────────────────────────────────
 
-def step_write(conn, version_id, rows, tracker):
+def step_write(conn, rows, tracker):
     tracker.info(f"Writing {len(rows)} rows...")
 
-    tagged = [(version_id, src_id, tgt_id) for src_id, tgt_id in rows]
+    value_lines = [f"({src},{tgt})" for src, tgt in rows]
 
     try:
         with conn.cursor() as cur:
-            execute_values(cur,
-                "INSERT INTO card_related (version_id, src_dbf_id, tgt_dbf_id) VALUES %s",
-                tagged,
-                page_size=1000,
-            )
+            cur.execute("TRUNCATE card_related")
+            if value_lines:
+                sql = ("INSERT INTO card_related (src_dbf_id, tgt_dbf_id) VALUES "
+                       + ",".join(value_lines))
+                cur.execute(sql)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    tracker.info(f"Wrote {len(tagged)} rows")
+    tracker.info(f"Wrote {len(value_lines)} rows to card_related")
+
+
+# ── Step 6: write pipeline_meta ─────────────────────────────────────────────
+
+def step_write_meta(conn, version_name, core_hash, tracker):
+    tracker.info("Writing pipeline_meta...")
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
+            "VALUES ('card_related', %s, %s, now()) "
+            "ON CONFLICT (table_name) DO UPDATE SET "
+            "    version_name = EXCLUDED.version_name, "
+            "    core_hash = EXCLUDED.core_hash, "
+            "    refreshed_at = now()",
+            (version_name, core_hash),
+        )
+    conn.commit()
+    tracker.info("pipeline_meta updated for card_related")

@@ -1,0 +1,220 @@
+"""keyword_text pipeline — import KEYWORD_TEXT into PG keyword_text table."""
+
+import psycopg2
+
+from src.infra.dbf import dbf
+from src.infra.locale_text import LOCALES, build_locale_text, _pg_escape
+from src.infra.logging import setup_logger, ErrorTracker
+from src.infra.pg import get_pg_connection_with_retry
+from src.infra.strings import strings
+
+DDL_LOCALE_TEXT_TYPE = """
+    DO $$ BEGIN
+        CREATE TYPE locale_text AS (
+            "enUS" TEXT, "deDE" TEXT, "esES" TEXT, "esMX" TEXT,
+            "frFR" TEXT, "itIT" TEXT, "jaJP" TEXT, "koKR" TEXT,
+            "plPL" TEXT, "ptBR" TEXT, "ruRU" TEXT, "thTH" TEXT,
+            "zhCN" TEXT, "zhTW" TEXT
+        );
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
+"""
+
+DDL_KEYWORD_TEXT = """
+    CREATE TABLE IF NOT EXISTS keyword_text (
+        tag_id     INTEGER PRIMARY KEY,
+        name       locale_text NOT NULL,
+        text       locale_text NOT NULL,
+        ref_text   locale_text NOT NULL,
+        note       TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0
+    )
+"""
+
+DDL_PIPELINE_META = """
+    CREATE TABLE IF NOT EXISTS pipeline_meta (
+        table_name   TEXT PRIMARY KEY,
+        version_name TEXT NOT NULL,
+        core_hash    TEXT NOT NULL,
+        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+"""
+
+MAX_WARN = 10
+
+
+def run():
+    logger = setup_logger("keyword_text")
+    tracker = ErrorTracker(logger)
+    tracker.info("keyword_text pipeline started")
+
+    conn = step_connect(tracker)
+    version_name, core_hash = step_get_version(conn, tracker)
+    records = step_load_dbf(tracker)
+    global_txts = step_load_global_txts(tracker)
+    step_write(conn, records, global_txts, tracker)
+    step_write_meta(conn, version_name, core_hash, tracker)
+
+    conn.close()
+    tracker.summary_and_exit()
+
+
+# ── Step 1: PG connection + DDL ──────────────────────────────────────────────
+
+def step_connect(tracker):
+    tracker.info("Connecting to PostgreSQL...")
+    try:
+        conn = get_pg_connection_with_retry(tracker.logger)
+    except (psycopg2.Error, RuntimeError) as e:
+        tracker.fatal(f"PG connection failed: {e}", "keyword_text 失败", f"PG 连接失败: {e}")
+
+    with conn.cursor() as cur:
+        cur.execute(DDL_LOCALE_TEXT_TYPE)
+        cur.execute(DDL_KEYWORD_TEXT)
+        cur.execute(DDL_PIPELINE_META)
+    conn.commit()
+    return conn
+
+
+# ── Step 2: version lookup ───────────────────────────────────────────────────
+
+def step_get_version(conn, tracker):
+    tracker.info("Looking up latest version...")
+    with conn.cursor() as cur:
+        cur.execute("SELECT version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
+        row = cur.fetchone()
+
+    if row is None:
+        tracker.fatal("No version row — run version pipeline first",
+                      "keyword_text 失败", "version 表为空，请先运行 version 管道")
+
+    version_name, core_hash = row
+    tracker.info(f"Version: {version_name} ({core_hash})")
+    return version_name, core_hash
+
+
+# ── Step 3: read KEYWORD_TEXT dbf ────────────────────────────────────────────
+
+def step_load_dbf(tracker):
+    tracker.info("Reading KEYWORD_TEXT dbf asset...")
+    records = dbf.read_records("KEYWORD_TEXT")
+    if dbf.is_error(records):
+        tracker.fatal(f"KEYWORD_TEXT: {dbf.error_message(records)}",
+                      "keyword_text 失败", f"KEYWORD_TEXT 读取失败: {dbf.error_message(records)}")
+    tracker.info(f"KEYWORD_TEXT: {len(records)} records")
+    return records
+
+
+# ── Step 4: load 14 locale GLOBAL.txt ────────────────────────────────────────
+
+def step_load_global_txts(tracker):
+    tracker.info("Loading 14 locale GLOBAL.txt files...")
+    global_txts = {}
+    for loc in LOCALES:
+        result = strings.load(loc, "GLOBAL")
+        if strings.is_error(result):
+            tracker.error(f"GLOBAL.txt not available for locale '{loc}': {strings.error_message(result)} "
+                          f"— all translations for this locale will fall back to GLOBAL_KEY")
+            global_txts[loc] = {}
+        else:
+            global_txts[loc] = result
+    return global_txts
+
+
+# ── Step 5: TRUNCATE + INSERT ────────────────────────────────────────────────
+
+def step_write(conn, records, global_txts, tracker):
+    tracker.info("Writing keyword_text table...")
+
+    # Per-locale warning counters (warned, total missed) — keyed by (locale, field)
+    missed = {}
+
+    value_lines = []
+    for rec in records:
+        tag_id = rec["m_tagId"]
+        m_name = rec.get("m_name", "")
+        m_text = rec.get("m_text", "")
+        m_ref_text = rec.get("m_refText", "")
+
+        name_lt = _build_lt_with_warn(global_txts, m_name, tag_id, "name", missed, tracker)
+        text_lt = _build_lt_with_warn(global_txts, m_text, tag_id, "text", missed, tracker)
+        ref_text_lt = _build_lt_with_warn(global_txts, m_ref_text, tag_id, "ref_text", missed, tracker)
+
+        note = rec.get("m_noteDesc", "")
+        sort_order = rec.get("m_tooltipInitOrder", 0)
+
+        value_lines.append(
+            f"({tag_id},{name_lt},{text_lt},{ref_text_lt},"
+            f"{_pg_escape(note)},{sort_order})"
+        )
+
+    # Summary of missed translations
+    for (loc, field), (warned, total) in sorted(missed.items()):
+        if total > 0:
+            tracker.info(f"GLOBAL_KEY miss summary [{field}]: {total} keys not found in {loc} "
+                         f"(fallback to GLOBAL_KEY value)")
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("TRUNCATE keyword_text")
+            if value_lines:
+                sql = ("INSERT INTO keyword_text (tag_id, name, text, ref_text, note, sort_order) VALUES "
+                       + ",".join(value_lines))
+                cur.execute(sql)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    # Verify
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM keyword_text")
+        count = cur.fetchone()[0]
+
+    if count == 0:
+        tracker.fatal("keyword_text table is empty after write — KEYWORD_TEXT should not be empty",
+                      "keyword_text 失败", "keyword_text 写入后为空，KEYWORD_TEXT 不应为空")
+
+    tracker.info(f"Written {count} rows to keyword_text")
+
+
+def _build_lt_with_warn(global_txts, global_key, tag_id, field_name, missed, tracker):
+    """Build a locale_text SQL expression with GLOBAL_KEY fallback and warning tracking.
+    If global_key is empty, quietly returns empty string (source data has no value).
+    """
+    def getter(loc):
+        if not global_key:
+            return ""
+        val = global_txts[loc].get(global_key)
+        if val is not None:
+            return val
+        # Fallback to GLOBAL_KEY itself
+        key = (loc, field_name)
+        warned, total = missed.get(key, (0, 0))
+        total += 1
+        if warned < MAX_WARN:
+            tracker.warn(f"tag_id={tag_id} {field_name} '{global_key}': not in {loc} GLOBAL.txt — "
+                         f"falling back to GLOBAL_KEY")
+            warned += 1
+        missed[key] = (warned, total)
+        return global_key
+
+    return build_locale_text(getter)
+
+
+# ── Step 6: write pipeline_meta ──────────────────────────────────────────────
+
+def step_write_meta(conn, version_name, core_hash, tracker):
+    tracker.info("Writing pipeline_meta...")
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
+            "VALUES ('keyword_text', %s, %s, now()) "
+            "ON CONFLICT (table_name) DO UPDATE SET "
+            "    version_name = EXCLUDED.version_name, "
+            "    core_hash = EXCLUDED.core_hash, "
+            "    refreshed_at = now()",
+            (version_name, core_hash),
+        )
+    conn.commit()
+    tracker.info("pipeline_meta updated for keyword_text")

@@ -1,10 +1,12 @@
-LOCALES = [
-    "enUS", "deDE", "esES", "esMX", "frFR", "itIT",
-    "jaJP", "koKR", "plPL", "ptBR", "ruRU", "thTH", "zhCN", "zhTW",
-]
+from src.infra.locale_text import LOCALES, _pg_escape, build_locale_text  # noqa: F401 — re-export
 
 LOCALE_CARD_FIELDS = ["m_name", "m_shortName", "m_flavorText", "m_howToGetCard"]
 
+# Composite type field names match LOCALES — use lowercase for PG field access.
+# When building ROW expressions, PG field names are case-folded to lowercase
+# unless quoted.  We use the lowercase form so that (col)."zhCN" access works
+# via double-quoted mixed-case, but the ROW constructor uses positional matching.
+LOCALE_FIELD_NAMES = [f'"{loc}"' for loc in LOCALES]
 
 def clean_card(rec, event_map, tracker):
     cleaned = {}
