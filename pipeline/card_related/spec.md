@@ -19,27 +19,7 @@
 
 ## 输出 — card_related 表
 
-```sql
-CREATE TABLE card_related (
-    version_id  INTEGER NOT NULL,
-    src_dbf_id  INTEGER NOT NULL,
-    tgt_dbf_id  INTEGER NOT NULL,
-    PRIMARY KEY (version_id, src_dbf_id, tgt_dbf_id),
-    FOREIGN KEY (version_id, src_dbf_id) REFERENCES card_raw(version_id, dbf_id)
-);
-
-CREATE INDEX idx_card_related_rev ON card_related (version_id, tgt_dbf_id);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `version_id` | FK → `version.id` | 所属版本 |
-| `src_dbf_id` | `m_cardId` | 源卡牌 DbfId |
-| `tgt_dbf_id` | `m_relatedCardDatabaseId` | 关联目标卡牌 DbfId |
-
-**索引说明**：
-- PK `(version_id, src_dbf_id, tgt_dbf_id)` — 查某张卡的关联关系
-- `(version_id, tgt_dbf_id)` — 反向查询：哪些卡指向此卡
+表结构见 `specs/schema/pg/card_related.md`。
 
 ---
 
