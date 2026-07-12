@@ -14,35 +14,28 @@
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
 | RELATED_CARDS asset | `infra/dbf/` | `read_records("RELATED_CARDS")` |
-| `version_id` | PG `version` 表 | 取最新 `id` |
+| `version_name` + `core_hash` | PG `version` 表 | 写 `pipeline_meta` 用 |
 | 有效 `dbf_id` 集合 | PG `card_raw` 表 | `SELECT dbf_id FROM card_raw WHERE version_id = %s` |
 
 ## 输出 — card_related 表
 
 表结构见 `specs/schema/pg/card_related.md`。
 
+每轮运行策略：`TRUNCATE` + `INSERT` 全量覆盖，不做版本检测。
+
 ---
 
 ## 处理流程
 
-### 1. 获取 version_id
+### 1. 获取版本信息
 
 ```sql
-SELECT id FROM version ORDER BY id DESC LIMIT 1;
+SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 ```
 
 无 version 行 → fatal。
 
-### 2. 完整性验证
-
-```sql
-SELECT COUNT(*) FROM card_related WHERE version_id = %s;
-```
-
-- 有数据 → 已完成，跳过
-- 无数据 → 正常导入
-
-### 3. 加载有效 dbf_id 集合
+### 2. 加载有效 dbf_id 集合
 
 ```sql
 SELECT dbf_id FROM card_raw WHERE version_id = %s;
@@ -50,7 +43,7 @@ SELECT dbf_id FROM card_raw WHERE version_id = %s;
 
 构建 `set[int]` 用于孤儿检测。card_raw 无数据 → fatal。
 
-### 4. 解析 RELATED_CARDS
+### 3. 解析 RELATED_CARDS
 
 调用 `dbf.read_records("RELATED_CARDS")`。`dbf.is_error(records)` → fatal。
 
@@ -60,22 +53,26 @@ SELECT dbf_id FROM card_raw WHERE version_id = %s;
 
 去重：同 `(src_dbf_id, tgt_dbf_id)` 出现多次 → 只保留一条。
 
-### 5. 批量写入
+### 4. 批量写入
 
-```python
-conn = get_pg_connection()
-try:
-    execute_values(cur,
-        "INSERT INTO card_related (version_id, src_dbf_id, tgt_dbf_id) "
-        "VALUES %s",
-        rows)
-    conn.commit()
-except Exception:
-    conn.rollback()
-    raise
+```sql
+BEGIN;
+TRUNCATE card_related;
+INSERT INTO card_related (src_dbf_id, tgt_dbf_id)
+VALUES (...), (...), ...;
+COMMIT;
 ```
 
-> 约 3200 行，单条 SQL 完成。
+### 5. 版本元数据
+
+```sql
+INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at)
+VALUES ('card_related', %s, %s, now())
+ON CONFLICT (table_name) DO UPDATE SET
+    version_name = EXCLUDED.version_name,
+    core_hash = EXCLUDED.core_hash,
+    refreshed_at = now();
+```
 
 ## 日志与错误处理
 
@@ -89,5 +86,4 @@ except Exception:
 ## 边界情况
 
 - **某卡无关联**：该卡不产生任何行（正常，不 log）
-- **重复运行**：card_related 已有同版本数据 → 跳过
-- **card_raw 被重建**：DELETE card_related 行后重跑本管道
+- **card_raw 被重建**：重跑本管道即可，TRUNCATE 自动清空旧数据

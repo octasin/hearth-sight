@@ -1,28 +1,27 @@
 # card_counterpart — PG 表定义
 
-`card_counterpart` 表存储牌库等效关系——同一张牌的不同版本（如普通版和金卡版共享同一套牌构建槽位）。由 `pipeline/card_counterpart/` 写入。
+`card_counterpart` 表存储牌库等效关系——多张卡是"同一张牌"的不同版本（如不同时期的树人），组牌时互相替代。仅绑定当前版本，每次管道重跑时 TRUNCATE + 全量覆盖。由 `pipeline/card_counterpart/` 写入。
 
 ## DDL
 
 ```sql
 CREATE TABLE card_counterpart (
-    version_id  INTEGER NOT NULL,
     src_dbf_id  INTEGER NOT NULL,
     tgt_dbf_id  INTEGER NOT NULL,
-    PRIMARY KEY (version_id, src_dbf_id, tgt_dbf_id),
-    FOREIGN KEY (version_id, src_dbf_id) REFERENCES card_raw(version_id, dbf_id)
+    PRIMARY KEY (src_dbf_id, tgt_dbf_id)
 );
 
-CREATE INDEX idx_card_counterpart_rev ON card_counterpart (version_id, tgt_dbf_id);
+CREATE INDEX idx_card_counterpart_rev ON card_counterpart (tgt_dbf_id);
 ```
 
 ## 列
 
 | 列 | 类型 | 约束 | 来源 | 说明 |
 |----|------|------|------|------|
-| `version_id` | `INTEGER` | NOT NULL, PK | PG `version` 表 | 版本锚点 |
 | `src_dbf_id` | `INTEGER` | NOT NULL, PK | COUNTERPART_CARDS | 主卡牌 DbfId |
 | `tgt_dbf_id` | `INTEGER` | NOT NULL, PK | COUNTERPART_CARDS | 等效卡牌 DbfId |
+
+无 FK —— `card_raw` 的 PK 含 `version_id`，全量覆盖表无法建立单列 FK。孤儿检测由管道代码完成。
 
 ## 索引
 

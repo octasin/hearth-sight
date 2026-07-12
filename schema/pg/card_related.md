@@ -1,28 +1,27 @@
 # card_related — PG 表定义
 
-`card_related` 表存储卡牌关联关系——衍生、召唤、变形等关系。由 `pipeline/card_related/` 写入。
+`card_related` 表存储卡牌关联关系——衍生、召唤、变形等有向关系。仅绑定当前版本，每次管道重跑时 TRUNCATE + 全量覆盖。由 `pipeline/card_related/` 写入。
 
 ## DDL
 
 ```sql
 CREATE TABLE card_related (
-    version_id  INTEGER NOT NULL,
     src_dbf_id  INTEGER NOT NULL,
     tgt_dbf_id  INTEGER NOT NULL,
-    PRIMARY KEY (version_id, src_dbf_id, tgt_dbf_id),
-    FOREIGN KEY (version_id, src_dbf_id) REFERENCES card_raw(version_id, dbf_id)
+    PRIMARY KEY (src_dbf_id, tgt_dbf_id)
 );
 
-CREATE INDEX idx_card_related_rev ON card_related (version_id, tgt_dbf_id);
+CREATE INDEX idx_card_related_rev ON card_related (tgt_dbf_id);
 ```
 
 ## 列
 
 | 列 | 类型 | 约束 | 来源 | 说明 |
 |----|------|------|------|------|
-| `version_id` | `INTEGER` | NOT NULL, PK | PG `version` 表 | 版本锚点 |
 | `src_dbf_id` | `INTEGER` | NOT NULL, PK | RELATED_CARDS | 源卡牌 DbfId |
 | `tgt_dbf_id` | `INTEGER` | NOT NULL, PK | RELATED_CARDS | 关联目标卡牌 DbfId |
+
+无 FK —— `card_raw` 的 PK 含 `version_id`，全量覆盖表无法建立单列 FK。孤儿检测由管道代码完成。
 
 ## 索引
 
