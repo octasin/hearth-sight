@@ -13,22 +13,7 @@
 
 ## 输出 — version 表
 
-```sql
-CREATE TABLE version (
-    id              SERIAL PRIMARY KEY,
-    version_name    TEXT NOT NULL,
-    core_hash       TEXT NOT NULL,
-    extracted_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (version_name, core_hash)
-);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `id` | 自增 | 内部主键，被 card_raw / card_tag / card_text 等通过 FK 引用。仅 PG 内部使用，不暴露给 TOML 等外部消费者 |
-| `version_name` | product.db → f4.f1.f7 | 完整版本号字符串，如 `36.0.0.245258`。不拆段，不解析 |
-| `core_hash` | 自算 | `md5(dbf.unity3d + Strings/* 全部文件)`。与 `version_name` 联合判重 |
-| `extracted_at` | `NOW()` | 管道执行时间 |
+表结构见 `specs/schema/pg/version.md`。
 
 ---
 
