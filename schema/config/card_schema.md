@@ -59,60 +59,61 @@ source = []       # 待讨论
 
 `source` 描述字段值从哪些数据源获取、如何组合。
 
-### source 输入类型
+### 单 source → 字段值
 
-source 入口从 tag_registry / card_registry / set_registry 读取原始数据，但引擎不直接消费 registry 的类型系统。引擎先将其映射为少数几种**输入类型**，再按字段的 `type`（number / boolean / enum_set 等）决定如何合并。
+字段声明一个 `type`，source 入口指向一个 registry 条目（tag / card 列 / set 字段）。引擎查 registry 拿到条目的类型，按以下矩阵确定如何产出一个值：
 
-#### tag → 输入类型映射
+#### field.type = number
 
-| tag_registry type | 输入类型 | 形态 | 说明 |
-|-------------------|---------|------|------|
-| `scalar` | `scalar_value` | int | 一个数字 |
-| `unknown` | `scalar_value` | int | 退化同 scalar |
-| `bool` | `boolean_flag` | 0→absent, ≥1→present + tag 名 | 布尔标记 |
-| `enum` | `named_value` | tag 名 | 查 valueMask 得到单个名字 |
-| `bitfield` | `named_set` | tag 名集合 | 拆 bit 查 valueMask 得到多个名字 |
-| `card_id` | `card_ref` | dbf_id | 引用另一张卡 |
-| `deck_id` | `deck_ref` | deck_id | 引用套牌 |
-| `subset_id` | `subset_ref` | subset_id | 引用子集 |
-| `tag_id` | `tag_ref` | tag_id | 引用另一个 tag |
+| source type | 行为 |
+|-------------|------|
+| tag `scalar` | 值即 tag_value |
+| tag `unknown` | 同 scalar |
+| card `number` | 值即列值 |
 
-#### card → 输入类型映射
+#### field.type = enum
 
-| card_registry type | 输入类型 | 形态 | 说明 |
-|-------------------|---------|------|------|
-| `number` | `scalar_value` | int | 一个数字 |
-| `string` | `text` | str | 单语言文本 |
-| `locale_string` | `text` + locale 标记 | str | 多语言文本 |
+| source type | 行为 |
+|-------------|------|
+| tag `enum` | tag_value 查 valueMask → 名字 |
+| tag `scalar` | tag_value 查 metadata.values → 名字 |
 
-#### set → 输入类型映射
+#### field.type = enum_set（多 source）
 
-| set 字段 | 输入类型 | 形态 |
-|----------|---------|------|
-| set name | `named_value` | 系列名 |
-| is_standard | `boolean_flag` | 布尔标记 |
-| is_wild | `boolean_flag` | 布尔标记 |
+| source type | 行为 |
+|-------------|------|
+| tag `bool` | value ≥ 1 → tag.name 入 set |
+| tag `enum` | tag_value 查 valueMask → 名字入 set |
+| tag `bitfield` | 拆 bit，每位查 valueMask → 名字入 set |
 
-#### 输入类型总览
+#### field.type = boolean（多 source，AND）
 
-引擎只处理这 6 种输入类型：
+| source type | 行为 |
+|-------------|------|
+| tag `bool` | value ≥ 1 → 条件通过 |
+| tag `scalar` | tag_value op 指定值 → 条件通过 |
 
-| 输入类型 | 形态 | 来源 |
-|---------|------|------|
-| `scalar_value` | int | tag(scalar/unknown) / card(number) |
-| `boolean_flag` | absent | present + tag 名 | tag(bool) / set(bool) |
-| `named_value` | 一个名字 | tag(enum) / set(name) |
-| `named_set` | 名字集合 | tag(bitfield) |
-| `text` | str | card(string/locale_string) |
-| `*_ref` | int | tag(card_id/deck_id/subset_id/tag_id) |
+#### field.type = string / locale_string
 
-### 合并规则 — 待讨论
+| source type | 行为 |
+|-------------|------|
+| card `string` | 值即列值 |
+| card `locale_string` | 值即列值（按 locale 选择） |
 
-> ⚠ **合并规则待讨论。** 输入类型 + 字段 type 共同决定如何把多个 source 入口合并成一个字段值：
-> - 单 source + field.type = number / string / enum → 值即字段值
-> - 多 source + field.type = boolean → 所有 boolean_flag 入口 AND
-> - 多 source + field.type = enum_set → boolean_flag/named_value/named_set 各自贡献名字入 set
-> - 多 source的 TOML 表达见「数据源组合」节
+#### field.type = id
+
+| source type | 行为 |
+|-------------|------|
+| tag `card_id` | 值即 tag_value（dbf_id） |
+| tag `deck_id` | 值即 tag_value |
+| tag `subset_id` | 值即 tag_value |
+
+### 多 source 组合 — 待讨论
+
+> ⚠ 待讨论：
+> - 多 tag_source 时如何区分 op（AND `check` / OR `fill`）— 由 field.type 隐式决定，还是 source 入口显式声明？
+> - enum_set 和 boolean 的多 source 行为是否需要 source 入口自身的条件字段（`ne` / `ge`）？
+> - 动态值集（keyword / race）的 dispatch 如何表达
 
 ## 与其它文件的关系
 
