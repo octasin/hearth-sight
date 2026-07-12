@@ -17,37 +17,7 @@
 
 ## 输出 — card_tag 表
 
-```sql
-CREATE TABLE card_tag (
-    version_id       INTEGER NOT NULL,
-    dbf_id           INTEGER NOT NULL,
-    tag_id           INTEGER NOT NULL,
-    tag_value        INTEGER NOT NULL,
-    is_power_keyword BOOLEAN NOT NULL DEFAULT FALSE,
-    is_reference     BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (version_id, dbf_id, tag_id),
-    FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id)
-);
-
-CREATE INDEX idx_card_tag_v_t ON card_tag (version_id, tag_id);
-CREATE INDEX idx_card_tag_v_t_v ON card_tag (version_id, tag_id, tag_value);
-```
-
-| 字段 | 来源 | 说明 |
-|------|------|------|
-| `version_id` | FK → `version.id` | 所属版本 |
-| `dbf_id` | CARD_TAG.`m_cardId` | 卡牌 DbfId |
-| `tag_id` | CARD_TAG.`m_tagId` | tag 枚举 ID |
-| `tag_value` | CARD_TAG.`m_tagValue` | tag 值（整数） |
-| `is_power_keyword` | CARD_TAG.`m_isPowerKeywordTag` | 不存在时默认 FALSE |
-| `is_reference` | CARD_TAG.`m_isReferenceTag` | 不存在时默认 FALSE |
-
-**索引说明**：
-- PK `(version_id, dbf_id, tag_id)` — 查某张卡的全部 tag，version 前缀匹配绝大多数查询
-- `(version_id, tag_id)` — tag 分布统计（`GROUP BY tag_id`）
-- `(version_id, tag_id, tag_value)` — tag 值过滤（`WHERE tag_id = T AND tag_value = V`）
-
-tags 不再是 JSONB 内嵌的 TOAST 压缩数据。每条 tag 一个 INTEGER 行，纯 btree 索引覆盖所有查询模式，无 TOAST / pglz 损坏风险。
+表结构见 `specs/schema/pg/card_tag.md`。
 
 ---
 
