@@ -16,11 +16,12 @@
 
 ```
 generate_view_sql(
-  card_schema_path: str,
-  lock_path: str,
-  card_registry_path: str,
+    schema: dict,
+    lock: dict,
+    card_registry: dict,
 ) -> str
-  读三个 TOML，校验，返回 SELECT 子句（不含外层 DDL）。
+    纯函数。入三个 TOML 解析后的 dict，校验，返回 SELECT 子句（不含外层 DDL）。
+    不读文件——由调用方负责加载和解析 TOML。
 ```
 
 ### 校验规则
@@ -29,18 +30,18 @@ generate_view_sql(
 - `type` 与 `special` 匹配（如 `special="keyword"` 必须 `type="enum_set"`）
 - `source="tag"` 的 `id` 在 `[tag_types]` 中存在，且其声明的类型与 field type + 运算符组合在 source × field 矩阵中有对应条目（如 tag type=number 不能用于 boolean field 的无运算符 entry——tag type 必须是 boolean）
 - `via` hop 的 `tag` 在 `[tag_types]` 中存在且类型为 `card_id`
-- enum_set fill 入口的 `name`（如有）被 lock 的 type 支持
+- bitfield fill 的 bit 位置对应 enum value 在 lock 的 `[tag.enum]` + `tag_enum` 中存在
 - `source="card_data"` 的 `id` 必须在 card_registry 中存在，且其注册类型与 entry 语境兼容（如 check 中 number entry → card_registry 类型必须为 number）
 
 不做中间对象。校验通过后直接进入翻译。
 
-内部按翻译规则逐字段生成 SELECT 子句。`tag_types` 和 lock 的 enum 标签、bit 映射在生成时内联到 SQL 中。
+内部按翻译规则逐字段生成 SELECT 子句。check 语境中的 enum 值、bitfield 掩码以及 standard/wild 的 set_id 列表在生成时内联到 SQL 中。enum 标签（label）不再内联——`enum` / `enum_set` 列存原始 int，翻译由消费端查 `tag_enum` 完成。
 
 ---
 
 ## SQL 翻译规则
 
-翻译时需要的 tag 元数据从 `card_schema.lock.toml` 取，**直接内联到生成的 SQL 中**（CASE 表达式、VALUES 子句等），不依赖运行时的 Python 对象。
+翻译时需要的 tag 元数据从 `card_schema.lock.toml` 取。check 语境中的 enum 值、bitfield 掩码以及 standard/wild 的 set_id 列表内联到 SQL 中。enum 标签翻译走运行时 `tag_enum` JOIN（special 字段）或消费端查 `tag_enum`（常规 enum/enum_set 字段），不在 SQL 中硬编码 label。
 
 ### 类型 → PG 类型
 
@@ -48,10 +49,10 @@ generate_view_sql(
 |-----------|---------|
 | `number` | `integer` |
 | `boolean` | `boolean` |
-| `enum` | `text` |
-| `enum_set` | `text[]` |
+| `enum` | `integer` |
+| `enum_set` | `int[]` |
+| `label_set` | `text[]` |
 | `string` | `text` |
-| `id_set` | `int[]` |
 | `locale` | `locale_text` |
 | `id` | `integer` |
 
@@ -82,17 +83,23 @@ cr.{column_name}
 cr.data ->> '{key}'
 ```
 
+**tag → boolean**：
+```sql
+COALESCE(
+  (SELECT ct.tag_value FROM card_tag ct
+   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
+  ) {bool_op},
+  FALSE
+)
+```
+`bool_op` 来自 lock 的 `bool_kind`（`= 1` 或 `>= 1`）。tag 不存在时 COALESCE 退至 FALSE。
+
 **tag → enum**：
 ```sql
-(SELECT CASE ct.tag_value
-  WHEN 0 THEN NULL
-  WHEN {v1} THEN '{label1}'
-  WHEN {v2} THEN '{label2}'
-  ...
-  ELSE '!UNKNOWN:' || ct.tag_value::text
-END FROM card_tag ct
-WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id})
+(SELECT ct.tag_value FROM card_tag ct
+ WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id})
 ```
+列中存 `int`（原始 tag_value），标签由消费端按需查 `tag_enum` 翻译。
 
 ### check — boolean sources（OR of AND groups）
 
@@ -148,45 +155,50 @@ cr.{column_name} IN ('{v1}', '{v2}', ...)
 
 `not = true` → 整个条件前加 NOT（tag entry 在 EXISTS 前加，card_data entry 在表达式前加）。
 
-### fill — enum_set sources（并集）
+### fill — 多值 sources（并集）
 
-各 entry 独立贡献名字入 set。用 UNION 合并，外层 `ARRAY(SELECT DISTINCT ...)` 去重。
+各 entry 独立贡献值入 set。用 UNION 合并，外层 `ARRAY(SELECT DISTINCT ...)` 去重。
 
-**boolean tag fill**（tag_value 满足 → 灌名）：
+field type 决定值的类型和来源：
+
+- `enum_set`（`int[]`）：entry 贡献枚举整数值，消费端查 `tag_enum` 翻译
+- `label_set`（`text[]`）：entry 贡献自定义文本标签，直接展示，不经翻译
+
+**label fill**（boolean tag 满足 → 灌自定义标签）：
+
+`label_set` 字段使用。条件满足时将固定标签文本加入 set：
+
 ```sql
-SELECT '{tag_name}' FROM card_tag ct
+SELECT '{label}' FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
   AND ct.tag_value {bool_op}
 ```
-名字优先用 source entry 显式声明的 `name`，否则 fallback 到 `tags.<id>.name`。
+`{label}` 优先用 source entry 显式声明的 `name`，否则 fallback 到 `tags.<id>.name`。
 
-**enum tag fill**（tag_value → 枚举名）：
+**enum tag fill**（tag_value → 枚举值）：
+
+`enum_set` 字段使用：
 ```sql
-SELECT CASE ct.tag_value
-  WHEN {v1} THEN '{label1}'
-  WHEN {v2} THEN '{label2}'
-  ...
-  ELSE '!UNKNOWN:' || ct.tag_value::text
-END FROM card_tag ct
+SELECT ct.tag_value FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
   AND ct.tag_value > 0
 ```
 
-所有 enum 翻译的 CASE 统一加 `ELSE '!UNKNOWN:' || ct.tag_value::text`。dbf 里出现 DLL 枚举之外的 tag_value（设计师打错、版本差异等）时，输出 `!UNKNOWN:156` 而非静默 NULL——不崩溃、可搜索、可溯源。管道日志记 warn 统计 `!UNKNOWN:` 出现次数，不阻断。
+**bitfield tag fill**（按位拆开灌枚举值）：
 
-**bitfield tag fill**（按位拆开灌名）：
+`enum_set` 字段使用。每 bit 一个独立 UNION 分支：
 ```sql
-SELECT '{bit_name}' FROM card_tag ct
+SELECT {enum_value} FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
   AND (ct.tag_value & {bit_mask}) > 0
 ```
-每 bit 一个独立 UNION 分支。`{bit_mask}` = `1 << (bit_position - 1)`。
+`{bit_mask}` = `1 << (bit_position - 1)`，`{enum_value}` = 该 bit 对应的枚举整数值（从 tag_enum 获取，非 label）。
 
 ### special — 引擎计算
 
 不为每个 special 设计通用语法，由生成器内置固定 SQL 片段。keyword / race 不依赖 lock 中的 tag 列表——所有取值 JOIN PG lookup table（`keyword_text` / `card_race`），新条目加入表后自动生效。
 
-**keyword**（`special = "keyword"`，field type = `id_set`）：
+**keyword**（`special = "keyword"`，field type = `enum_set`）：
 
 列中存 `tag_id`（`int[]`）。对每张卡查 `card_tag`，条件 `NOT is_reference OR is_power_keyword`（只引用不具关键词 → 排除；引用且具关键词 → 保留）。JOIN `keyword_text` 取 `sort_order` 排序：
 
@@ -201,7 +213,7 @@ ARRAY(SELECT ct.tag_id FROM card_tag ct
 
 不枚举已知 keyword——`keyword_text` 表中有哪些 tag，card_tag 中有对应记录就入 set。名字由消费端按需查 `keyword_text` 翻译。
 
-**ref_keyword**（`special = "ref_keyword"`，field type = `id_set`）：
+**ref_keyword**（`special = "ref_keyword"`，field type = `enum_set`）：
 
 与 keyword 对称，筛选 `is_reference = TRUE`：
 
@@ -216,55 +228,52 @@ ARRAY(SELECT ct.tag_id FROM card_tag ct
 
 同一 `tag_id` 可同时出现在 keyword 和 ref_keyword 中（`is_reference = TRUE` 且 `is_power_keyword = TRUE`）。
 
-**race**（`special = "race"`，field type = `id_set`）：
+**race**（`special = "race"`，field type = `enum_set`）：
 
 列中存 `race_id`（`int[]`）。两步求并集后按 `card_race.sort_order, race_id` 排序：
 
-1. 主种族——取 tag 200 的值，若 `> 0` 且 `≠ 26`（ALL），即 `race_id`
-2. 多种族标记——遍历 `card_race` 表，卡上有对应 `tag_id = 1` 则入 set
+1. 主种族——取 tag 200 的值，若 `> 0` 即 `race_id`
+2. 多种族标记——遍历 `card_race` 表，卡上有对应 `tag_id >= 1` 则入 set
 
 ```sql
 ARRAY(
   SELECT ct.tag_value FROM card_tag ct
-  JOIN card_race cr ON ct.tag_value = cr.race_id
+  JOIN card_race crace ON ct.tag_value = crace.race_id
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 200
-    AND ct.tag_value > 0 AND ct.tag_value != 26
+    AND ct.tag_value > 0
   UNION
-  SELECT cr.race_id FROM card_race cr
-  JOIN card_tag ct ON ct.tag_id = cr.tag_id
+  SELECT crace.race_id FROM card_race crace
+  JOIN card_tag ct ON ct.tag_id = crace.tag_id
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_value >= 1
   ORDER BY sort_order, race_id
 )
 ```
 
-名字由消费端按需查 `card_race` 翻译。新种族加入 `card_race` 表后自动生效，不依赖 lock。
+名字由消费端按需查 `tag_enum`（`TAG_RACE` / `s_raceNames`）翻译。新种族加入 `card_race` + `tag_enum` 后自动生效，不依赖 lock。
 
 **class**：
 ```sql
 CASE
   WHEN (SELECT ct.tag_value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) > 0
-  THEN ARRAY(SELECT DISTINCT className FROM (
-    -- bitfield 展开 tag 476
-    SELECT '{class_name}' WHERE (SELECT ct.tag_value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) & {bit_mask} > 0
-    UNION ALL ...
-  ) t)
-  ELSE ARRAY(SELECT DISTINCT className FROM (
-    -- tag 199 enum 翻译
-    SELECT CASE ct.tag_value WHEN {v} THEN '{name}' ... ELSE '!UNKNOWN:' || ct.tag_value::text END
-    FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199
-  ) t)
+  THEN ARRAY(
+    SELECT e.value FROM tag_enum e
+    WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'
+      AND (SELECT ct.tag_value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) & (1 << (e.value - 1)) > 0
+    ORDER BY e.value
+  )
+  ELSE ARRAY(
+    SELECT ct.tag_value FROM card_tag ct
+    WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199 AND ct.tag_value > 0
+  )
 END
 ```
+列中存 `int[]`（TAG_CLASS 的 enum value）。名字由消费端按需查 `tag_enum` 翻译，不依赖 lock 内联。
 
 **set**：
 ```sql
-CASE cr.set_id
-  WHEN {id1} THEN '{name1}'
-  WHEN {id2} THEN '{name2}'
-  ...
-END
+cr.set_id
 ```
-set_id → name 映射从 lock 的 `[set.name]` 取，未锁定的 set_id 回退到 set_registry。
+列中存 `set_id`（int）。名字由消费端按需查 `tag_enum`（`TAG_CARD_SET` / `s_cardSetNames`）翻译，不依赖 lock 内联。
 
 **standard**：
 ```sql
@@ -305,21 +314,23 @@ EXISTS(
 ```
 
 **反向单跳**（`{tag: 362, reverse: true}`）：
-找到 tag_362 = 本卡 dbf_id 的那些卡：
+找到 tag_362 = 本卡 dbf_id 的卡。反向跳强制 1:1——匹配到多张卡时视为无匹配：
 ```sql
 -- source entry: {source="tag", id=251, via=[{tag:362, reverse:true}]}
 -- 找到 tag_362 指向本卡的卡（即英雄）→ 在英雄上检查 tag_251
+-- 反向跳 COUNT 校验：匹配到 0 或 >1 张卡 → 整个条件为 false
 EXISTS(
   SELECT 1 FROM card_tag ct_ref
   JOIN card_tag ct_target ON ct_target.dbf_id = ct_ref.dbf_id
   WHERE ct_ref.tag_id = 362 AND ct_ref.tag_value = cr.dbf_id
     AND ct_target.tag_id = 251 AND ct_target.tag_value >= 1
+    AND (SELECT COUNT(*) FROM card_tag WHERE tag_id = 362 AND tag_value = cr.dbf_id) = 1
 )
 ```
 
-**多级 hop**：每跳增加一个 JOIN。
+**多级 hop**：每跳增加一个 JOIN。反向 hop 在链中任意位置均追加 COUNT = 1 校验。
 
-**1:1 约束**：SQL 中跳转解析出 0 行 → EXISTS 返回 false / 子查询返回 NULL；>1 行 → EXISTS 仍为 true（需额外防范？反向跳可能匹配多张卡）。生成器在 via 链的最后一跳外不做 COUNT 校验——PG 层面不做 1:1 强制，逻辑正确性由 TOML 作者保证。
+**正向跳不做 COUNT 校验**——正向 hop 的 hop tag 本身就是 1:1 关系（每张卡只有一个 tag_362 值），不会出现多匹配。
 
 ### guard 中的 via
 

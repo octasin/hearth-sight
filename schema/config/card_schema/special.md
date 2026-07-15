@@ -22,11 +22,11 @@ special = "ref_keyword"
 
 | special | field type | PG 列类型 | 行为 |
 |---------|-----------|----------|------|
-| `keyword` | `id_set` | `int[]` | 扫 card_tag 中满足 `NOT is_reference OR is_power_keyword` 且 `tag_value >= 1` 的 tag_id 入 set |
+| `keyword` | `enum_set` | `int[]` | 扫 card_tag 中满足 `NOT is_reference OR is_power_keyword` 且 `tag_value >= 1` 的 tag_id 入 set |
 | `ref_keyword` | `id_set` | `int[]` | 扫 card_tag 中 `is_reference = TRUE` 且 `tag_value >= 1` 的 tag_id 入 set |
-| `race` | `id_set` | `int[]` | tag 200 → race_id + 所有 card_race 的 tag_value = 1 → race_id，按 `card_race.sort_order` 排序 |
-| `class` | `enum_set` | `text[]` | CASE 分支：IF tag_476 > 0 THEN bitmask(476) ELSE tag_199 |
-| `set` | `enum` | `text` | `card_raw.set_id` → `set_registry` 查系列名 |
+| `race` | `enum_set` | `int[]` | tag 200 → race_id + 所有 card_race 的 tag_value = 1 → race_id，按 `card_race.sort_order` 排序 |
+| `class` | `enum_set` | `int[]` | CASE 分支：IF tag_476 > 0 THEN bitmask(476) ELSE tag_199。存 class 的 TAG_CLASS enum value，翻译由消费端按需查 `tag_enum` |
+| `set` | `id` | `int` | `card_raw.set_id`。翻译由消费端按需查 `tag_enum`（`TAG_CARD_SET` / `s_cardSetNames`） |
 | `standard` | `boolean` | `boolean` | `card_raw.set_id` IN `set_registry` 中 `is_standard = true` 的集合 |
 | `wild` | `boolean` | `boolean` | `card_raw.set_id` IN `set_registry` 中 `is_wild = true` 的集合 |
 
@@ -128,24 +128,24 @@ ORDER BY kt.sort_order
 
 对每一张卡：
 
-1. 取 `tag 200`（CARDRACE）的值，若 `> 0` 且 `≠ 26`（ALL），其值即 `race_id`，入 set。若 `= 26` → 只取 ALL，不加入 isRaceTags
-2. 遍历 `card_race` 表所有条目，若该卡的 `tag_{race.tag_id} = 1` → 对应 `race_id` 入 set
-3. 去重后按 `sort_order, race_id` 排序
+1. 取 `tag 200`（CARDRACE）的值，若 `> 0` 则 `race_id` 入 set
+2. 遍历 `card_race` 表所有条目，若该卡的 `tag_{race.tag_id} >= 1` → 对应 `race_id` 入 set
+3. UNION 去重后按 `sort_order, race_id` 排序
 
 ```sql
 -- 主种族
-SELECT ct.tag_value AS race_id, cr.sort_order
+SELECT ct.tag_value AS race_id, crace.sort_order
 FROM card_tag ct
-JOIN card_race cr ON ct.tag_value = cr.race_id
+JOIN card_race crace ON ct.tag_value = crace.race_id
 WHERE ct.dbf_id = <当前卡> AND ct.tag_id = 200
-  AND ct.tag_value > 0 AND ct.tag_value != 26
+  AND ct.tag_value > 0
 
 UNION
 
 -- 多种族标记
-SELECT cr.race_id, cr.sort_order
-FROM card_race cr
-JOIN card_tag ct ON ct.tag_id = cr.tag_id
+SELECT crace.race_id, crace.sort_order
+FROM card_race crace
+JOIN card_tag ct ON ct.tag_id = crace.tag_id
 WHERE ct.dbf_id = <当前卡> AND ct.tag_value >= 1
 
 ORDER BY sort_order, race_id
@@ -186,21 +186,33 @@ ORDER BY value
 
 ```
 IF tag_476 > 0 THEN
-    对 tag_476 做 bitmask 展开，每位查 metadata.<bit_enum>.values → 名字入 set
+    对 tag_476 在 tag_enum 中做 bitmask 展开（`TAG_CLASS` / `s_classNames`），
+    `(tag_value & (1 << (value - 1))) > 0` → value 入 set
 ELSE
-    取 tag_199 的值，查 metadata.<enum_ref>.values → 名字入 set
+    取 tag_199 的值，value 入 set
 ```
+
+列中存 `int[]`（TAG_CLASS 的 enum value），不存名字。翻译由消费端按需查 `tag_enum`。
 
 ### 数据依赖
 
-- `tag_registry.toml` — tag 476 的 bit_enum 引用 + tag 199 的 enum_ref 引用
+- PG `tag_enum` 表 — `WHERE enum_class='TAG_CLASS' AND variant='s_classNames'`
 - `card_tag` 表 — tag 476 + tag 199
+
+### 消费端翻译
+
+```
+SELECT value, (label)."<locale>"
+FROM tag_enum
+WHERE enum_class = 'TAG_CLASS' AND variant = 's_classNames'
+  AND value = ANY($1)
+ORDER BY value
+```
 
 ### 边界
 
 - tag_476 > 0 且 tag_199 也有值：忽略 tag_199，走 bitmask 路径
 - tag_476 = 0 且 tag_199 = 0/不存在 → 空 set
-- 中文：tag_199 = 12 → set 含"中立"
 
 ---
 
@@ -208,17 +220,24 @@ ELSE
 
 ### 计算规则
 
-取 `card_raw.set_id`，在 `set_registry.toml` 中查 `[set.<id>].name`，返回系列名。
+取 `card_raw.set_id`，直接作为列值（`int`）。
 
 ### 数据依赖
 
-- `set_registry.toml` — 启动时加载
 - `card_raw` 表 — `set_id` 列
+
+### 消费端翻译
+
+```
+SELECT value, (label)."<locale>"
+FROM tag_enum
+WHERE enum_class = 'TAG_CARD_SET' AND variant = 's_cardSetNames'
+  AND value = $1
+```
 
 ### 边界
 
-- `set_id` 在 set_registry 中不存在 → 字段 absent（该卡不属于任何已知系列）
-- 与 source 的区别：不用手写 `source = { source = "set" }`，引擎内建
+- `set_id` 为 NULL → 字段 absent（该卡不属于任何已知系列）
 
 ---
 
@@ -263,11 +282,11 @@ ELSE
 
 | special | 合法 type |
 |---------|----------|
-| `keyword` | `id_set` |
-| `ref_keyword` | `id_set` |
-| `race` | `id_set` |
+| `keyword` | `enum_set` |
+| `ref_keyword` | `enum_set` |
+| `race` | `enum_set` |
 | `class` | `enum_set` |
-| `set` | `enum` |
+| `set` | `id` |
 | `standard` | `boolean` |
 | `wild` | `boolean` |
 

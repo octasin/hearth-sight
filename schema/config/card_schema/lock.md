@@ -28,7 +28,7 @@ m_ID = number
 name = locale_text
 data = jsonb
 
-# 系列值判决 — 只包含已确认的值，缺失即 false/使用 registry
+# 系列值判决 — 只包含已确认的值，缺失即 false
 [set.standard]
 2 = true
 3 = true
@@ -36,9 +36,6 @@ data = jsonb
 [set.wild]
 5 = true
 6 = true
-
-[set.name]
-2 = "经典"
 
 # 枚举注册表 — 自动从 enum_ref 引用收集
 [tag.enum]
@@ -83,19 +80,15 @@ card_registry.toml 是自动生成文件，列类型由规则约束，lock 中�
 
 ## `[set.*]` 节
 
-锁定 card_schema `special = "set"` / `special = "standard"` / `special = "wild"` 所依赖的系列值判决。
+锁定 card_schema `special = "standard"` / `special = "wild"` 所依赖的系列值判决。`special = "set"` 的系列名不在 lock 中——统一走 `tag_enum` 运行时 JOIN。
 
 ### `[set.standard]` / `[set.wild]`
 
 set_id → bool 映射。只包含已确认的条目，缺失等价于 `false`。
 
-### `[set.name]`
-
-set_id → string 映射。仅包含人手动覆盖的名称，缺失时 generator 回退到 set_registry 的值。
-
 ### 编辑规则
 
-- **初始化**：从 set_registry 提取当前 `is_standard` / `is_wild` / `name` 状态写入 lock
+- **初始化**：从 set_registry 提取当前 `is_standard` / `is_wild` 状态写入 lock
 - **变更**：人在编辑器修改 set_registry 的上述字段 → 编辑器标出差异 → 人确认后更新 lock
 - **不自动同步**：set_registry 变化不自动反映到 lock
 
@@ -162,7 +155,7 @@ generator 加载 lock 时做以下校验，不通过 → fatal：
 - `type = "number"` / `card_id` / `deck_id` / `subset_id` / `tag_id` 禁止有 `bool_kind` 和 `enum_ref`
 - card_schema 中所有 `source = "tag"` 的 `id` 必须在 `[tag.id.*]` 中存在
 - card_schema 中所有 `source = "card_data"` 引用的列必须在 `[card]` 中存在
-- card_schema 中所有 `special = "set"` / `"standard"` / `"wild"` → `[set.*]` 的对应条目必须可读（值缺失 → 回退 registry，不报错）
+- card_schema 中所有 `special = "standard"` / `"wild"` → `[set.*]` 的对应条目必须可读（值缺失 → 回退 registry，不报错）
 
 ## 与 card_schema.toml 的关系
 

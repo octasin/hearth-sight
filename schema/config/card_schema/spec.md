@@ -116,9 +116,9 @@ section 名即 PG 列名（ASCII 标识符），`label` 即 UI 显示名。`sour
 | type | PG 类型 | 计算语义 |
 |------|---------|---------|
 | `number` | `int` | 数值 |
-| `enum` | `text` | 单值标签 |
-| `enum_set` | `text[]` | 多值集合（名已内联） |
-| `id_set` | `int[]` | ID 集合（名由消费端按需查 lookup table 翻译） |
+| `enum` | `int` | 单值枚举（消费端按需查 lookup table 翻译） |
+| `enum_set` | `int[]` | 枚举值集合（消费端按需查 lookup table 翻译） |
+| `label_set` | `text[]` | 自定义标签集合（非枚举，如"树人""小鬼"） |
 | `boolean` | `boolean` | 真/假 |
 | `string` | `text` | 单语言文本 |
 | `locale` | `locale_text` | 多语言文本（14 locale） |
@@ -154,5 +154,5 @@ source 入口指向 tag 或 card_data。引擎查 `[tag_types]` 或 `card_regist
 |------|------|
 | `tag_registry.toml` | tag 的 enum_ref / bit_enum / bool_kind / keyword_name / race_id 等元数据，求值时查 |
 | `card_registry.toml` | card_data source 通过路径引用 card_raw / card_text 列 |
-| `set_registry.toml` | set / standard / wild special 字段求值时查 |
+| `set_registry.toml` | standard / wild special 字段求值时查 |
 | PG | `card_raw` / `card_tag` / `card_text` → VIEW 基表；`card_field` VIEW → 搜索入口 |
