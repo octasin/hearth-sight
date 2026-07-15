@@ -41,9 +41,9 @@ def make_test_registry() -> Registry:
         set_wild_ids=[3, 1453],
         card_fields={
             "m_name": FieldDef(name="m_name", type="string", source="card",
-                               db_table="card_locale", db_column="name"),
+                               db_table="card_raw", db_column="name"),
             "名称": FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card",
-                             db_table="card_locale", db_column="name"),
+                             db_table="card_raw", db_column="name"),
             "m_artistname": FieldDef(
                 name="m_artistName",
                 aliases=["艺术家", "artist"],
@@ -82,7 +82,7 @@ def make_test_registry() -> Registry:
                      synthetic={"primary": 200, "mode": "bool_tags", "race_tags": {93: 1440}}),
             FieldDef(name="可收藏", aliases=["collectible"], type="boolean", source="tag", tag_id=321),
             FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card",
-                     db_table="card_locale", db_column="name"),
+                     db_table="card_raw", db_column="name"),
             FieldDef(name="描述", aliases=["text"], type="string", source="card_text",
                      db_table="card_text", db_column="plain_text"),
             FieldDef(name="set_id", aliases=[], type="number", source="set"),
@@ -230,8 +230,8 @@ def test_sql_nullable():
 def test_sql_fulltext():
     ast = parse("火球", REG)
     sql, params = build_where(ast, REG)
-    assert "cl_zh.name ILIKE" in sql
-    assert "ct_zh.plain_text ILIKE" in sql
+    assert '(cr.name)."zhCN" ILIKE' in sql
+    assert '(ct.plain_text)."zhCN" ILIKE' in sql
     assert "cr.guid ILIKE" in sql
     assert params["ft_1"] == "%火球%"
 
@@ -266,7 +266,6 @@ def test_sql_guid():
 
 def test_join_detection_fulltext():
     jn = needs_join(parse("火球", REG), REG)
-    assert jn["card_locale"] is True
     assert jn["card_text"] is True
     assert jn["card_tag"] is False
 
@@ -274,14 +273,12 @@ def test_join_detection_fulltext():
 def test_join_detection_tag():
     jn = needs_join(parse("费用:>5", REG), REG)
     assert jn["card_tag"] is True
-    assert jn["card_locale"] is False
     assert jn["card_text"] is False
 
 
 def test_join_detection_set_only():
     jn = needs_join(parse("set_id:17&dbfid:12345", REG), REG)
     assert jn["card_tag"] is False
-    assert jn["card_locale"] is False
     assert jn["card_text"] is False
 
 
@@ -558,7 +555,7 @@ def test_card_text_with_question_mark():
     """描述:100? — 字符串字段，? 不特殊，字面 ILIKE %100?%."""
     ast = parse("描述:100?", REG)
     sql, params = build_where(ast, REG)
-    assert "plain_text ILIKE" in sql
+    assert 'plain_text)."zhCN" ILIKE' in sql
     assert params["ct_1"] == "%100?%"
     assert "NOT EXISTS" not in sql
 

@@ -63,7 +63,7 @@ class TestCleanCard:
     def test_event_not_in_map_keeps_value(self, tracker):
         rec = {"m_gameplayEvent": 99}
         result = clean_card(rec, {}, tracker)
-        assert result["m_gameplayEvent"] == 99
+        assert result["m_gameplayEvent"] == "!UNKNOWN:99"
         assert tracker.error_count == 1
 
     def test_non_event_int_not_converted(self, tracker):
@@ -95,7 +95,7 @@ class TestConvertEvent:
 
     def test_unknown_event_logs_error(self, tracker):
         result = convert_event(99, {}, tracker)
-        assert result == 99
+        assert result == "!UNKNOWN:99"
         assert tracker.error_count == 1
 
 

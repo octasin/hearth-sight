@@ -689,7 +689,7 @@ class TestDetectChanges:
         assert result == {10}
 
     def test_name_changed(self):
-        """Same locale, different name in card_locale → changed."""
+        """Different name in card_raw locale_text → changed."""
         from src.pipeline.card_image.scope import detect_changes
         conn, cur = self._make_cursor(
             [], [], [], [], [(12,)],

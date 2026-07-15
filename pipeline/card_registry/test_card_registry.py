@@ -49,10 +49,10 @@ class TestStep4Classify:
         assert result["m_ID"]["storage"] == "card_raw.dbf_id"
         assert result["m_noteMiniGuid"]["storage"] == "card_raw.guid"
         assert result["m_artistName"]["storage"] == "card_raw.artist_name"
-        assert result["m_name"]["storage"] == "card_locale.name"
-        assert result["m_shortName"]["storage"] == "card_locale.short_name"
-        assert result["m_flavorText"]["storage"] == "card_locale.flavor_text"
-        assert result["m_howToGetCard"]["storage"] == "card_locale.how_to_get"
+        assert result["m_name"]["storage"] == "card_raw.name"
+        assert result["m_shortName"]["storage"] == "card_raw.short_name"
+        assert result["m_flavorText"]["storage"] == "card_raw.flavor_text"
+        assert result["m_howToGetCard"]["storage"] == "card_raw.how_to_get"
         assert result["m_textInHand"]["storage"] == "card_text.raw_text"
 
     def test_fallback_storage(self, tracker):
@@ -185,7 +185,7 @@ class TestFormatToml:
     def test_fields_sorted_alphabetically(self):
         """[fields.*] sections sorted by field name."""
         fields = {
-            "m_name": {"type": "locale_string", "storage": "card_locale.name", "name": ""},
+            "m_name": {"type": "locale_string", "storage": "card_raw.name", "name": ""},
             "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": ""},
         }
         result = format_toml(fields, "1.0", "abc")
@@ -197,7 +197,7 @@ class TestFormatToml:
         """aliases and description only present when non-empty."""
         fields = {
             "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": "", "aliases": ["id"]},
-            "m_name": {"type": "locale_string", "storage": "card_locale.name", "name": ""},
+            "m_name": {"type": "locale_string", "storage": "card_raw.name", "name": ""},
         }
         result = format_toml(fields, "1.0", "abc")
         # m_ID has aliases
@@ -230,7 +230,7 @@ class TestFormatToml:
 
     def test_string_values_quoted(self):
         """String values are double-quoted in TOML output."""
-        fields = {"m_name": {"type": "locale_string", "storage": "card_locale.name", "name": "名称"}}
+        fields = {"m_name": {"type": "locale_string", "storage": "card_raw.name", "name": "名称"}}
         result = format_toml(fields, "1.0", "abc")
         assert 'name = "名称"' in result
         assert 'type = "locale_string"' in result
@@ -272,7 +272,7 @@ description = "卡牌数据库ID"
 
 [fields.m_name]
 type = "locale_string"
-storage = "card_locale.name"
+storage = "card_raw.name"
 name = "名称"
 """, encoding="utf-8")
 
