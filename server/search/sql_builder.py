@@ -113,14 +113,13 @@ def build_where(
 def needs_join(ast: QueryAST, registry: Registry) -> dict[str, bool]:
     """Determine which extra tables need to be JOINed for this query.
 
-    Returns dict with keys: card_locale, card_text, card_tag
+    Returns dict with keys: card_text, card_tag
     """
-    result = {"card_locale": False, "card_text": False, "card_tag": False}
+    result = {"card_text": False, "card_tag": False}
 
     for group in ast.or_groups:
         for node in group:
             if isinstance(node, TextNode):
-                result["card_locale"] = True
                 result["card_text"] = True
             elif isinstance(node, FieldNode):
                 _check_field_node(node, registry, result)
@@ -137,8 +136,8 @@ def _check_field_node(node: FieldNode, registry: Registry, result: dict[str, boo
     if fd.source in ("tag", "tag_raw"):
         result["card_tag"] = True
     elif fd.source == "card":
-        if fd.db_table != "card_raw":
-            result["card_locale"] = True
+        # card fields are now on card_raw locale_text columns — no extra JOIN needed
+        pass
     elif fd.source == "card_text":
         result["card_text"] = True
 
@@ -150,8 +149,7 @@ def _check_field_node_for_scope(node: ScopeNode, registry: Registry, result: dic
     if fd.source in ("tag", "tag_raw"):
         result["card_tag"] = True
     elif fd.source == "card":
-        if fd.db_table != "card_raw":
-            result["card_locale"] = True
+        pass
     elif fd.source == "card_text":
         result["card_text"] = True
 
@@ -184,10 +182,10 @@ def _build_fulltext(value: str, params: dict) -> str:
     params[p_like] = f"%{value}%"
 
     parts = [
-        f"cl_zh.name ILIKE %({p_like})s",
-        f"cl_en.name ILIKE %({p_like})s",
-        f"ct_zh.plain_text ILIKE %({p_like})s",
-        f"ct_en.plain_text ILIKE %({p_like})s",
+        f'(cr.name)."zhCN" ILIKE %({p_like})s',
+        f'(cr.name)."enUS" ILIKE %({p_like})s',
+        f'(ct.plain_text)."zhCN" ILIKE %({p_like})s',
+        f'(ct.plain_text)."enUS" ILIKE %({p_like})s',
     ]
 
     # GUID
@@ -558,7 +556,7 @@ def _expand_synthetic(
     return inner
 
 
-# ── Card field SQL (card_locale / card_raw) ─────────────────────────────────
+# ── Card field SQL (card_raw locale_text columns) ───────────────────────────
 
 
 def _build_card_field(
@@ -570,11 +568,12 @@ def _build_card_field(
     if col is None:
         return None
 
-    if fd.db_table == "card_raw":
+    if fd.db_table == "card_raw" and col == "artist_name":
         expr = _build_string_expr(node.value, f"cr.{col}", params, "card")
     else:
         expr = _build_string_expr(
-            node.value, f"cl_zh.{col}", params, "card", f"cl_en.{col}"
+            node.value, f'(cr.{col})."zhCN"', params, "card",
+            f'(cr.{col})."enUS"'
         )
 
     if not expr:
@@ -589,7 +588,8 @@ def _build_card_text(
 ) -> str | None:
     col = fd.db_column or "plain_text"
     expr = _build_string_expr(
-        node.value, f"ct_zh.{col}", params, "ct", f"ct_en.{col}"
+        node.value, f'(ct.{col})."zhCN"', params, "ct",
+        f'(ct.{col})."enUS"'
     )
     if not expr:
         return None

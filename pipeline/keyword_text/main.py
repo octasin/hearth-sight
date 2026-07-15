@@ -40,7 +40,6 @@ DDL_PIPELINE_META = """
     )
 """
 
-MAX_WARN = 10
 
 
 def run():
@@ -50,6 +49,10 @@ def run():
 
     conn = step_connect(tracker)
     version_name, core_hash = step_get_version(conn, tracker)
+    if step_check_version(conn, version_name, core_hash, tracker):
+        conn.close()
+        tracker.info("keyword_text is up to date — skipping")
+        return
     records = step_load_dbf(tracker)
     global_txts = step_load_global_txts(tracker)
     step_write(conn, records, global_txts, tracker)
@@ -93,6 +96,30 @@ def step_get_version(conn, tracker):
     return version_name, core_hash
 
 
+# ── Step 2b: version check ────────────────────────────────────────────────────
+
+def step_check_version(conn, version_name, core_hash, tracker):
+    """Check if keyword_text is already up to date. Returns True to skip."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'keyword_text'"
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        tracker.info("keyword_text: first run, no pipeline_meta record")
+        return False
+
+    meta_version, meta_hash = row
+    if meta_version == version_name and meta_hash == core_hash:
+        tracker.info(f"keyword_text already up to date ({version_name} / {core_hash})")
+        return True
+
+    tracker.info(f"keyword_text outdated — meta: {meta_version} / {meta_hash}, "
+                 f"current: {version_name} / {core_hash}")
+    return False
+
+
 # ── Step 3: read KEYWORD_TEXT dbf ────────────────────────────────────────────
 
 def step_load_dbf(tracker):
@@ -126,8 +153,7 @@ def step_load_global_txts(tracker):
 def step_write(conn, records, global_txts, tracker):
     tracker.info("Writing keyword_text table...")
 
-    # Per-locale warning counters (warned, total missed) — keyed by (locale, field)
-    missed = {}
+    missed = {"name": {}, "text": {}, "ref_text": {}}
 
     value_lines = []
     for rec in records:
@@ -136,9 +162,9 @@ def step_write(conn, records, global_txts, tracker):
         m_text = rec.get("m_text", "")
         m_ref_text = rec.get("m_refText", "")
 
-        name_lt = _build_lt_with_warn(global_txts, m_name, tag_id, "name", missed, tracker)
-        text_lt = _build_lt_with_warn(global_txts, m_text, tag_id, "text", missed, tracker)
-        ref_text_lt = _build_lt_with_warn(global_txts, m_ref_text, tag_id, "ref_text", missed, tracker)
+        name_lt = _build_lt_silent(global_txts, m_name, missed["name"])
+        text_lt = _build_lt_silent(global_txts, m_text, missed["text"])
+        ref_text_lt = _build_lt_silent(global_txts, m_ref_text, missed["ref_text"])
 
         note = rec.get("m_noteDesc", "")
         sort_order = rec.get("m_tooltipInitOrder", 0)
@@ -148,11 +174,16 @@ def step_write(conn, records, global_txts, tracker):
             f"{_pg_escape(note)},{sort_order})"
         )
 
-    # Summary of missed translations
-    for (loc, field), (warned, total) in sorted(missed.items()):
-        if total > 0:
-            tracker.info(f"GLOBAL_KEY miss summary [{field}]: {total} keys not found in {loc} "
-                         f"(fallback to GLOBAL_KEY value)")
+    for field in ["name", "text", "ref_text"]:
+        entries = missed[field]
+        if not entries:
+            continue
+        tracker.warn(f"{len(entries)} GLOBAL_KEYs not found for '{field}'")
+        for global_key, locales in sorted(entries.items()):
+            if len(locales) == 14:
+                tracker.warn(f"  {global_key}: all 14 locales")
+            else:
+                tracker.warn(f"  {global_key}: missing in {', '.join(sorted(locales))}")
 
     try:
         with conn.cursor() as cur:
@@ -178,9 +209,11 @@ def step_write(conn, records, global_txts, tracker):
     tracker.info(f"Written {count} rows to keyword_text")
 
 
-def _build_lt_with_warn(global_txts, global_key, tag_id, field_name, missed, tracker):
-    """Build a locale_text SQL expression with GLOBAL_KEY fallback and warning tracking.
-    If global_key is empty, quietly returns empty string (source data has no value).
+def _build_lt_silent(global_txts, global_key, missed):
+    """Build a locale_text SQL expression with GLOBAL_KEY fallback.
+
+    missed: {global_key: set(missing_locales)} dict, mutated in place.
+    If global_key is empty, returns empty string (source data has no value).
     """
     def getter(loc):
         if not global_key:
@@ -188,15 +221,7 @@ def _build_lt_with_warn(global_txts, global_key, tag_id, field_name, missed, tra
         val = global_txts[loc].get(global_key)
         if val is not None:
             return val
-        # Fallback to GLOBAL_KEY itself
-        key = (loc, field_name)
-        warned, total = missed.get(key, (0, 0))
-        total += 1
-        if warned < MAX_WARN:
-            tracker.warn(f"tag_id={tag_id} {field_name} '{global_key}': not in {loc} GLOBAL.txt — "
-                         f"falling back to GLOBAL_KEY")
-            warned += 1
-        missed[key] = (warned, total)
+        missed.setdefault(global_key, set()).add(loc)
         return global_key
 
     return build_locale_text(getter)

@@ -39,7 +39,7 @@ STEPS = [
     ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
     # tag_registry: card_raw/card_tag 数据依赖 + full_cs/card_text 顺序锁
     ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
-                                              "full_cs", "card_text"],                                    "src.pipeline.tag_registry"),
+                                              "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),
     # set_registry: version 数据依赖 + full_cs/card_text 顺序锁
     ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.pipeline.set_registry"),
     # card_image: backup/version/card_raw/card_tag/card_text 数据依赖 + tag_registry/set_registry 顺序锁（末端锚点）

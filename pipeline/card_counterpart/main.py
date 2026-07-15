@@ -33,6 +33,10 @@ def run():
 
     conn = step_connect(tracker)
     version_id, version_name, core_hash = step_get_version(conn, tracker)
+    if step_check_version(conn, version_name, core_hash, tracker):
+        conn.close()
+        tracker.info("card_counterpart is up to date — skipping")
+        return
     card_ids = step_load_card_ids(conn, version_id, tracker)
     rows = step_parse_counterpart_cards(card_ids, tracker)
     step_write(conn, rows, tracker)
@@ -75,6 +79,30 @@ def step_get_version(conn, tracker):
         version_id, version_name, core_hash = row
         tracker.info(f"version_id = {version_id}, version_name = {version_name}")
         return version_id, version_name, core_hash
+
+
+# ── Step 2b: version check ────────────────────────────────────────────────────
+
+def step_check_version(conn, version_name, core_hash, tracker):
+    """Check if card_counterpart is already up to date. Returns True to skip."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'card_counterpart'"
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        tracker.info("card_counterpart: first run, no pipeline_meta record")
+        return False
+
+    meta_version, meta_hash = row
+    if meta_version == version_name and meta_hash == core_hash:
+        tracker.info(f"card_counterpart already up to date ({version_name} / {core_hash})")
+        return True
+
+    tracker.info(f"card_counterpart outdated — meta: {meta_version} / {meta_hash}, "
+                 f"current: {version_name} / {core_hash}")
+    return False
 
 
 # ── Step 3: load valid dbf_ids ───────────────────────────────────────────────

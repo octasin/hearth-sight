@@ -1,6 +1,6 @@
 """tag_registry pipeline — auto-discover tags, infer metadata, validate annotations.
 
-7-step pipeline. See specs/pipeline/tag_registry/spec.md for the full design.
+5-step pipeline. See specs/pipeline/tag_registry/spec.md for the full design.
 """
 
 import os
@@ -8,27 +8,14 @@ import tomllib
 
 import psycopg2
 
-from src.infra.toml_format import escape_str as _escape_str, format_toml_value as _format_toml_value
+from src.infra.toml_format import format_toml_value as _format_toml_value
 
-from src.infra.enum_extractor import enum_extractor
 from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
-from src.infra.strings import strings
 
 STORE_PATH = "config/tag_registry.toml"
 
-# (metadata_key, game_strings_map_var, enum_type, global_prefix)
-METADATA_KEYS = [
-    ("class",              "s_classNames",              "TAG_CLASS",           "CLASS"),
-    ("minion_type",        "s_raceNames",               "TAG_RACE",            "RACE"),
-    ("rarity",             "s_rarityNames",             "TAG_RARITY",          "RARITY"),
-    ("card_type",          "s_cardTypeNames",           "TAG_CARDTYPE",        "CARDTYPE"),
-    ("spell_school",       "s_spellSchoolNames",        "TAG_SPELL_SCHOOL",    "SPELL_SCHOOL"),
-    ("role",               "s_roleNames",               "TAG_ROLE",            "ROLE"),
-    ("premium",            "s_premiumNames",            "TAG_PREMIUM",         "COLLECTION"),
-    ("mercenary_faction",  "s_mercenaryFactionNames",   "TAG_LETTUCE_FACTION", "LETTUCE_FACTION"),
-]
 
 # ── main ────────────────────────────────────────────────────────────────────────
 
@@ -47,23 +34,23 @@ def run():
     # Step 3: GAME_TAG → tag skeleton
     tags, seen_in_game_tag, status_changed = step3_game_tag(tracker, old_tags, version_name)
 
-    # Step 4: metadata extraction (builds NEW metadata, separate from old_metadata)
-    metadata = step4_metadata(tracker, old_metadata)
+    # Step 4: metadata registration (s_*Names → enum_class)
+    metadata = step4_metadata_registry(tracker, old_metadata)
 
     # Step 5: CARD_TAG layer
     conn = _get_pg_conn(tracker)
-    seen_in_card_tag, sc7 = step7_card_tag(
+    seen_in_card_tag, sc5 = step5_card_tag(
         tracker, conn, version_id, tags, old_metadata,
         version_name, seen_in_game_tag,
     )
-    status_changed |= sc7
+    status_changed |= sc5
     conn.close()
 
     # Step 6: finalize status for tags whose status wasn't explicitly changed
-    step8_finalize(tags, version_name, status_changed)
+    step6_finalize(tags, version_name, status_changed)
 
     # Step 7: atomic write
-    step9_write(tracker, tags, metadata, version_name, core_hash_value)
+    step7_write(tracker, tags, metadata, version_name, core_hash_value)
 
     tracker.summary_and_exit()
 
@@ -130,7 +117,6 @@ def step2_load_existing(tracker):
     raw_tags = data.get("tags", {})
     for key, tag in raw_tags.items():
         tid = int(key)
-        # Preprocess: type missing/null → "unknown", name missing → ""
         normalized = dict(tag)
         if "type" not in normalized or normalized["type"] is None:
             normalized["type"] = "unknown"
@@ -138,24 +124,16 @@ def step2_load_existing(tracker):
             normalized["name"] = ""
         tags[tid] = normalized
 
-    # Parse metadata
+    # Parse metadata: version, core_hash, and s_*Names registry
     raw_meta = data.get("metadata", {})
     metadata["version"] = raw_meta.get("version", "")
     metadata["core_hash"] = raw_meta.get("core_hash", "")
+    # Copy s_*Names = ENUM_CLASS entries (everything not version/core_hash)
+    for k, v in raw_meta.items():
+        if k not in ("version", "core_hash"):
+            metadata[k] = v
 
-    for key_name, _, _, _ in METADATA_KEYS:
-        if key_name in raw_meta:
-            section = raw_meta[key_name]
-            if isinstance(section, dict):
-                # values layer: filter out "fallback" sub-table key
-                metadata[key_name] = {int(k): v for k, v in section.items() if k != "fallback"}
-                # fallback layer: tomllib merges [metadata.class.fallback] into
-                # raw_meta["class"]["fallback"]
-                fb = section.get("fallback")
-                if isinstance(fb, dict):
-                    metadata[f"{key_name}.fallback"] = {int(k): v for k, v in fb.items()}
-
-    tracker.info(f"Loaded {len(tags)} tags, metadata keys: {[k for k in metadata if not k.startswith('_')]}")
+    tracker.info(f"Loaded {len(tags)} tags, metadata registry: {len(metadata) - 2} entries")
     return tags, metadata
 
 
@@ -164,6 +142,8 @@ def step2_load_existing(tracker):
 def step3_game_tag(tracker, old_tags, version_name):
     """Extract GAME_TAG enum, build tag skeletons. Return (tags, seen_set, status_changed_set)."""
     tracker.info("Step 3: GAME_TAG → tag skeleton")
+
+    from src.infra.enum_extractor import enum_extractor
 
     result = enum_extractor.extract("GAME_TAG")
     if enum_extractor.is_error(result):
@@ -214,12 +194,10 @@ def build_aliases(enum_name, existing_aliases):
     if upper not in base:
         base.append(upper)
 
-    # Preserve human-added entries (entries not auto-generated)
     auto_set = {lower, upper}
     preserved = [a for a in existing_aliases if a not in auto_set]
 
     result = base + preserved
-    # Dedupe while preserving order
     seen = set()
     deduped = []
     for a in result:
@@ -229,99 +207,33 @@ def build_aliases(enum_name, existing_aliases):
     return deduped
 
 
-# ── Step 4: metadata extraction ─────────────────────────────────────────────────
+# ── Step 4: metadata registration ───────────────────────────────────────────────
 
-def step4_metadata(tracker, old_metadata):
-    """Extract 8 metadata keys via enum → GameStrings → GLOBAL.txt chain. Return new metadata dict."""
-    tracker.info("Step 4: metadata extraction")
+def step4_metadata_registry(tracker, old_metadata):
+    """Write s_*Names → enum_class registry into [metadata] section.
 
-    # Load GLOBAL.txt once
-    global_txt = strings.load("zhCN", "GLOBAL")
-    if strings.is_error(global_txt):
-        tracker.error(f"GLOBAL.txt not available: {strings.error_message(global_txt)} — using enum_name fallback")
-        global_txt = {}
+    Reads discover_maps() from GameStrings.cs, keeps version/core_hash from old.
+    """
+    tracker.info("Step 4: metadata registration")
 
-    # GameStrings.cs available?
-    gs_available = game_strings.is_available()
-    if not gs_available:
-        tracker.error(f"GameStrings.cs not available — using GLOBAL_<PREFIX>_<NAME> fallback")
+    maps = game_strings.discover_maps()
+    if game_strings.is_error(maps):
+        tracker.fatal(f"discover_maps() failed: {game_strings.error_message(maps)}",
+                      "tag_registry 失败", f"GameStrings.cs 扫描失败: {game_strings.error_message(maps)}")
 
     metadata = {}
     metadata["version"] = old_metadata.get("version", "")
     metadata["core_hash"] = old_metadata.get("core_hash", "")
+    for variant, enum_class in sorted(maps.items()):
+        metadata[variant] = enum_class
 
-    for key_name, map_var, enum_type, global_prefix in METADATA_KEYS:
-        ok = extract_one_metadata_key(
-            tracker, metadata, old_metadata,
-            key_name, map_var, enum_type, global_prefix,
-            global_txt, gs_available,
-        )
-        if not ok:
-            tracker.error(f"Metadata key '{key_name}' failed — skipping")
-
+    tracker.info(f"Registered {len(maps)} s_*Names → enum_class entries")
     return metadata
-
-
-def extract_one_metadata_key(tracker, metadata, old_metadata, key_name, map_var, enum_type, global_prefix, global_txt, gs_available):
-    """Extract one metadata key. Returns True on success, False on error (skip key)."""
-    # 1. enum_extractor
-    enum_result = enum_extractor.extract(enum_type)
-    if enum_extractor.is_error(enum_result):
-        tracker.error(f"enum_extractor({enum_type}) failed: {enum_extractor.error_message(enum_result)}")
-        return False
-
-    # 2. GameStrings map (for enum_name → GLOBAL_KEY)
-    gs_map = {}
-    if gs_available:
-        gs_result = game_strings.load_map(map_var)
-        if game_strings.is_error(gs_result):
-            tracker.error(f"game_strings.load_map({map_var}) failed: {game_strings.error_message(gs_result)}")
-            # Continue with fallback
-        else:
-            gs_map = gs_result
-
-    # 3. Three-table join: enum_value → enum_name → GLOBAL_KEY → Chinese label
-    values = {}
-    for enum_value, enum_name in enum_result.items():
-        global_key = gs_map.get(enum_name)
-        if global_key is None:
-            # Fallback: construct GLOBAL_<PREFIX>_<ENUM_NAME>
-            global_key = f"GLOBAL_{global_prefix}_{enum_name}"
-
-        label = global_txt.get(global_key, enum_name)
-        values[enum_value] = label
-
-    metadata[key_name] = values
-
-    # 4. Fallback layer maintenance
-    fallback_key = f"{key_name}.fallback"
-    old_values = old_metadata.get(key_name, {})
-    old_fallback = old_metadata.get(fallback_key, {})
-
-    new_fallback = dict(old_fallback)
-
-    if not old_metadata or not old_values:
-        # First run: fallback = full copy of values
-        new_fallback = dict(values)
-    else:
-        # Subsequent runs: append values that disappeared from current values
-        for v, label in old_values.items():
-            if v not in values and v not in new_fallback:
-                new_fallback[v] = label
-        # Also check old fallback for values not in current values
-        for v, label in old_fallback.items():
-            if v not in values and v not in new_fallback:
-                new_fallback[v] = label
-
-    if new_fallback:
-        metadata[fallback_key] = new_fallback
-
-    return True
 
 
 # ── Step 5: CARD_TAG layer ──────────────────────────────────────────────────────
 
-def step7a_card_count(conn, version_id, tags, version_name, tracker):
+def step5a_card_count(conn, version_id, tags, version_name, tracker):
     """Query card_tag for tag→card_count mapping, populate tags dict with new entries."""
     with conn.cursor() as cur:
         cur.execute(
@@ -348,11 +260,13 @@ def step7a_card_count(conn, version_id, tags, version_name, tracker):
     return card_counts, status_changed
 
 
-def step7b_tag_inclusion(tags, card_counts):
+def step5b_tag_inclusion(tags, card_counts):
     """Re-activate retired tags that reappear in card_tag data."""
     seen_in_card_tag = set(card_counts.keys())
     status_changed = set()
     for tid in seen_in_card_tag:
+        if tid not in tags:
+            continue
         tag = tags[tid]
         if tag.get("status") == "retired":
             tag["status"] = "review"
@@ -361,17 +275,11 @@ def step7b_tag_inclusion(tags, card_counts):
     return seen_in_card_tag, status_changed
 
 
-def step7c_validation_targets(tags, old_metadata):
-    """Determine which tags need value validation, build merged metadata view.
+def step5c_validation_targets(tags):
+    """Determine which tags need value validation.
 
-    Returns (tags_to_validate, merged_meta, status_changed).
+    Returns tags_to_validate set + status_changed.
     """
-    merged_meta = {}
-    for key_name, _, _, _ in METADATA_KEYS:
-        fb = old_metadata.get(f"{key_name}.fallback", {})
-        vals = old_metadata.get(key_name, {})
-        merged_meta[key_name] = {**fb, **vals}
-
     tags_to_validate = set()
     status_changed = set()
 
@@ -391,10 +299,10 @@ def step7c_validation_targets(tags, old_metadata):
             else:
                 tags_to_validate.add(tid)
 
-    return tags_to_validate, merged_meta, status_changed
+    return tags_to_validate, status_changed
 
 
-def step7e_retirement(tags, seen_in_game_tag, seen_in_card_tag):
+def step5e_retirement(tags, seen_in_game_tag, seen_in_card_tag):
     """Retire tags not seen in any data source."""
     all_seen = seen_in_game_tag | seen_in_card_tag
     status_changed = set()
@@ -407,7 +315,7 @@ def step7e_retirement(tags, seen_in_game_tag, seen_in_card_tag):
     return status_changed
 
 
-def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
+def step5_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
                     seen_in_game_tag):
     """card_count + inclusion + manual change detection + value validation + retirement.
     Returns (seen_in_card_tag, status_changed_set)."""
@@ -415,26 +323,26 @@ def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
 
     # 5a: card_count
     tracker.info("Step 5a: card_count")
-    card_counts, changed = step7a_card_count(conn, version_id, tags, version_name, tracker)
+    card_counts, changed = step5a_card_count(conn, version_id, tags, version_name, tracker)
     status_changed |= changed
 
     # 5b: tag inclusion
     tracker.info("Step 5b: tag inclusion")
-    seen_in_card_tag, changed = step7b_tag_inclusion(tags, card_counts)
+    seen_in_card_tag, changed = step5b_tag_inclusion(tags, card_counts)
     status_changed |= changed
 
     # 5c/5d: validation targets + value validation
     tracker.info("Step 5c/5d: manual change detection + value validation")
-    tags_to_validate, merged_meta, changed = step7c_validation_targets(tags, old_metadata)
+    tags_to_validate, changed = step5c_validation_targets(tags)
     status_changed |= changed
 
     if tags_to_validate:
-        _validate_tags(tracker, conn, version_id, tags, merged_meta, tags_to_validate)
+        _validate_tags(tracker, conn, version_id, tags, old_metadata, tags_to_validate)
         status_changed |= tags_to_validate
 
     # 5e: retirement
     tracker.info("Step 5e: retirement")
-    changed = step7e_retirement(tags, seen_in_game_tag, seen_in_card_tag)
+    changed = step5e_retirement(tags, seen_in_game_tag, seen_in_card_tag)
     status_changed |= changed
 
     tracker.info(f"5a: {len(card_counts)} tags with card_count")
@@ -443,6 +351,36 @@ def step7_card_tag(tracker, conn, version_id, tags, old_metadata, version_name,
     tracker.info(f"5e: retired {sum(1 for t in tags.values() if t.get('status') == 'retired')} tags")
 
     return seen_in_card_tag, status_changed
+
+
+# ── Value validation helpers ────────────────────────────────────────────────────
+
+def _get_known_values(conn, old_metadata, tag, tag_type):
+    """Query tag_enum for known values of a given enum_ref or bit_enum.
+
+    Returns set of known integer values, or None if the reference can't be resolved.
+    """
+    if tag_type == "enum":
+        ref = tag.get("enum_ref")
+    elif tag_type == "bitfield":
+        ref = tag.get("bit_enum")
+    else:
+        return None
+
+    if not ref:
+        return None
+
+    # ref is a variant name like "s_classNames"
+    enum_class = old_metadata.get(ref)
+    if not enum_class:
+        return None
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT value FROM tag_enum WHERE enum_class = %s AND variant = %s",
+            (enum_class, ref),
+        )
+        return {row[0] for row in cur.fetchall()}
 
 
 def _fetch_tag_values(conn, version_id, tag_ids):
@@ -460,34 +398,38 @@ def _fetch_tag_values(conn, version_id, tag_ids):
     return tag_values
 
 
-def _check_type_violations(tag_type, tag, distinct_values, merged_meta):
+def _check_type_violations(tag_type, tag, distinct_values, conn, old_metadata):
     """Return list of type-violation reason strings for a single tag."""
     reasons = []
 
     if tag_type == "enum":
-        enum_ref = tag.get("enum_ref")
-        known_values = set(merged_meta.get(enum_ref, {}).keys()) if enum_ref else set()
-        new_vals = [v for v in distinct_values if v not in known_values]
-        if new_vals:
-            reasons.append(f"新枚举值: {new_vals}")
+        known_values = _get_known_values(conn, old_metadata, tag, "enum")
+        if known_values is not None:
+            new_vals = [v for v in distinct_values if v not in known_values]
+            if new_vals:
+                reasons.append(f"新枚举值: {new_vals}")
+        else:
+            reasons.append("enum_ref 无法解析（tag_enum 中无对应 variant）")
 
     elif tag_type == "bitfield":
-        bit_enum = tag.get("bit_enum")
-        known_bits = set(merged_meta.get(bit_enum, {}).keys()) if bit_enum else set()
-        all_bits = set()
-        for v in distinct_values:
-            if v <= 0:
-                continue
-            bit_pos = 0
-            val = v
-            while val:
-                if val & 1:
-                    all_bits.add(1 << bit_pos)
-                val >>= 1
-                bit_pos += 1
-        new_bits = [b for b in all_bits if b not in known_bits]
-        if new_bits:
-            reasons.append(f"新 bit 位: {new_bits}")
+        known_bits = _get_known_values(conn, old_metadata, tag, "bitfield")
+        if known_bits is not None:
+            all_bits = set()
+            for v in distinct_values:
+                if v <= 0:
+                    continue
+                bit_pos = 0
+                val = v
+                while val:
+                    if val & 1:
+                        all_bits.add(1 << bit_pos)
+                    val >>= 1
+                    bit_pos += 1
+            new_bits = [b for b in all_bits if b not in known_bits]
+            if new_bits:
+                reasons.append(f"新 bit 位: {new_bits}")
+        else:
+            reasons.append("bit_enum 无法解析（tag_enum 中无对应 variant）")
 
     elif tag_type == "bool" and tag.get("bool_kind") == "undecided":
         if len(distinct_values) >= 2:
@@ -496,7 +438,7 @@ def _check_type_violations(tag_type, tag, distinct_values, merged_meta):
     return reasons
 
 
-def _check_reference_integrity(tag_type, tag, merged_meta):
+def _check_reference_integrity(tag_type, tag):
     """Return list of reference-integrity reason strings."""
     reasons = []
 
@@ -504,15 +446,6 @@ def _check_reference_integrity(tag_type, tag, merged_meta):
         reasons.append("enum_ref 未设置")
     if tag_type == "bitfield" and not tag.get("bit_enum"):
         reasons.append("bit_enum 未设置")
-
-    if tag_type == "enum" and tag.get("enum_ref"):
-        ref = tag["enum_ref"]
-        if ref not in merged_meta:
-            reasons.append(f"metadata key {ref} 不存在")
-    if tag_type == "bitfield" and tag.get("bit_enum"):
-        ref = tag["bit_enum"]
-        if ref not in merged_meta:
-            reasons.append(f"metadata key {ref} 不存在")
 
     return reasons
 
@@ -530,7 +463,7 @@ def _apply_validation_result(tag, reasons):
         tag.pop("review_reason", None)
 
 
-def _validate_tags(tracker, conn, version_id, tags, merged_meta, tag_ids):
+def _validate_tags(tracker, conn, version_id, tags, old_metadata, tag_ids):
     """Run value validation (type violations + reference integrity) for given tag IDs."""
     if not tag_ids:
         return
@@ -549,14 +482,14 @@ def _validate_tags(tracker, conn, version_id, tags, merged_meta, tag_ids):
         distinct_values = sorted(set(v for v, _ in values))
 
         reasons = []
-        reasons.extend(_check_type_violations(tag_type, tag, distinct_values, merged_meta))
-        reasons.extend(_check_reference_integrity(tag_type, tag, merged_meta))
+        reasons.extend(_check_type_violations(tag_type, tag, distinct_values, conn, old_metadata))
+        reasons.extend(_check_reference_integrity(tag_type, tag))
         _apply_validation_result(tag, reasons)
 
 
-# ── Step 8: finalize status ─────────────────────────────────────────────────────
+# ── Step 6: finalize status ─────────────────────────────────────────────────────
 
-def step8_finalize(tags, version_name, status_changed):
+def step6_finalize(tags, version_name, status_changed):
     """For tags whose status was NOT explicitly changed by any step, adjust based on type + first_seen_version."""
     for tid, tag in tags.items():
         if tid in status_changed:
@@ -576,11 +509,11 @@ def step8_finalize(tags, version_name, status_changed):
             tag["status"] = "done"
 
 
-# ── Step 9: atomic write ────────────────────────────────────────────────────────
+# ── Step 7: atomic write ───────────────────────────────────────────────────────
 
-def step9_write(tracker, tags, metadata, version_name, core_hash_value):
+def step7_write(tracker, tags, metadata, version_name, core_hash_value):
     """Write tag_registry.toml atomically (tmp + os.replace)."""
-    tracker.info("Step 9: writing tag_registry.toml")
+    tracker.info("Step 7: writing tag_registry.toml")
 
     metadata["version"] = version_name
     metadata["core_hash"] = core_hash_value
@@ -605,23 +538,12 @@ def format_toml(metadata, tags):
     lines.append("[metadata]")
     lines.append(f'version = {_format_toml_value(metadata["version"])}')
     lines.append(f'core_hash = {_format_toml_value(metadata["core_hash"])}')
+    # s_*Names = "ENUM_CLASS" registry
+    for key, value in sorted(metadata.items()):
+        if key in ("version", "core_hash"):
+            continue
+        lines.append(f'{key} = {_format_toml_value(value)}')
     lines.append("")
-
-    # [metadata.<key>] and [metadata.<key>.fallback]
-    for key_name, _, _, _ in METADATA_KEYS:
-        values = metadata.get(key_name, {})
-        if values:
-            lines.append(f"[metadata.{key_name}]")
-            for v in sorted(values):
-                lines.append(f"{v} = {_format_toml_value(values[v])}")
-            lines.append("")
-
-        fallback = metadata.get(f"{key_name}.fallback", {})
-        if fallback:
-            lines.append(f"[metadata.{key_name}.fallback]")
-            for v in sorted(fallback):
-                lines.append(f"{v} = {_format_toml_value(fallback[v])}")
-            lines.append("")
 
     # [tags.<id>] — sorted by tag ID numerically
     for tag_id in sorted(tags, key=int):

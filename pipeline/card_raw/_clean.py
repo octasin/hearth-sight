@@ -39,7 +39,7 @@ def convert_event(val, event_map, tracker):
     if val in event_map:
         return event_map[val]
     tracker.error(f"Event ID {val} not found in EventMap")
-    return val
+    return f"!UNKNOWN:{val}"
 
 
 # ── CARD_SET_TIMING parsing ────────────────────────────────────────────────────

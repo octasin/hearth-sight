@@ -114,9 +114,12 @@ def _do_backup(version_name, tracker):
 
     for src, dst, label in sources:
         tracker.info(f"Copying {label}...")
-        if src.is_dir():
-            shutil.copytree(src, dst)
-        else:
-            shutil.copy2(src, dst)
+        try:
+            if src.is_dir():
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+        except OSError as e:
+            tracker.fatal(f"Failed to copy {label}: {e}", "backup 失败", f"复制 {label} 失败: {e}")
 
     tracker.info(f"Backup complete: {dest}")

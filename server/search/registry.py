@@ -31,7 +31,7 @@ class FieldDef:
     bool_kind: str | None = None  # "eq1" | "ge1" — only for type="boolean"
     note: str | None = None
     synthetic: dict | None = None  # expansion rules for synthetic fields
-    db_table: str | None = None   # "card_locale" | "card_raw" | "card_text"
+    db_table: str | None = None   # "card_raw" | "card_text"
     db_column: str | None = None  # "name" | "artist_name" | "raw_text" | "plain_text"
 
 
@@ -295,15 +295,15 @@ def build_registry(
         # Fallback: no card_registry.toml available
         _fallback_card_defs = [
             FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card",
-                     db_table="card_locale", db_column="name"),
+                     db_table="card_raw", db_column="name"),
             FieldDef(name="m_textInHand", aliases=["模板", "raw_text"], type="string", source="card_text",
                      db_table="card_text", db_column="raw_text"),
             FieldDef(name="m_flavorText", aliases=["趣味描述", "flavor"], type="string", source="card",
-                     db_table="card_locale", db_column="flavor_text"),
+                     db_table="card_raw", db_column="flavor_text"),
             FieldDef(name="m_artistName", aliases=["艺术家", "artist"], type="string", source="card",
                      db_table="card_raw", db_column="artist_name"),
             FieldDef(name="m_howToGetCard", aliases=[], type="string", source="card",
-                     db_table="card_locale", db_column="how_to_get"),
+                     db_table="card_raw", db_column="how_to_get"),
         ]
         for fd in _fallback_card_defs:
             card_fields[fd.name.lower()] = fd
@@ -417,7 +417,7 @@ def _is_identifier(s: str) -> bool:
 
 
 def _parse_storage(storage: str) -> tuple[str | None, str | None]:
-    """Parse storage path (e.g. 'card_locale.name') into (db_table, db_column).
+    """Parse storage path (e.g. 'card_raw.name') into (db_table, db_column).
 
     Returns (None, None) for JSONB paths (card_raw.data.*) which are not
     directly queryable in the current SQL architecture.  Also rejects values

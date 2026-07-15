@@ -18,7 +18,7 @@ from ._codegen import (
     renderer_git_snapshot,
     step_codegen,
 )
-from src.pipeline.card_raw._clean import LOCALES
+from src.pipeline.card_raw._clean import LOCALES, build_locale_text, _pg_escape
 
 from ._git import CARDTEXT_CS, git_check, git_clean
 from ._report import generate_report
@@ -93,26 +93,25 @@ def step_connect(tracker):
     with conn.cursor() as cur:
         cur.execute("""
             CREATE TABLE IF NOT EXISTS card_text (
-                version_id        INTEGER NOT NULL,
-                dbf_id            INTEGER NOT NULL,
-                text_builder_type INTEGER NOT NULL,
-                locale            TEXT NOT NULL,
-                raw_text          TEXT NOT NULL DEFAULT '',
-                html_text         TEXT NOT NULL DEFAULT '',
-                plain_text        TEXT NOT NULL DEFAULT '',
-                export_text       TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (version_id, dbf_id, locale),
+                version_id         INTEGER NOT NULL,
+                dbf_id             INTEGER NOT NULL,
+                text_builder_type  INTEGER NOT NULL,
+                raw_text           locale_text NOT NULL,
+                html_text          locale_text NOT NULL,
+                plain_text         locale_text NOT NULL,
+                export_text        locale_text NOT NULL,
+                PRIMARY KEY (version_id, dbf_id),
                 FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
                 FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id) ON DELETE CASCADE
             )
         """)
         cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_card_text_v_loc_type
-            ON card_text (version_id, locale, text_builder_type)
+            CREATE INDEX IF NOT EXISTS idx_card_text_plain_zhcn_trgm
+            ON card_text USING gin (((plain_text).\"zhCN\") gin_trgm_ops)
         """)
         cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_card_text_plain_trgm
-            ON card_text USING gin (plain_text gin_trgm_ops)
+            CREATE INDEX IF NOT EXISTS idx_card_text_plain_enus_trgm
+            ON card_text USING gin (((plain_text).\"enUS\") gin_trgm_ops)
         """)
     conn.commit()
     return conn
@@ -246,8 +245,8 @@ def _render_cards(conn, version_id, tracker):
         for dbf_id, tag_id, tag_value in cur.fetchall():
             tags_by_card.setdefault(dbf_id, {})[str(tag_id)] = tag_value
 
-    total = len(cards) * len(LOCALES)
-    tracker.info(f"Rendering {len(cards)} cards × {len(LOCALES)} locales = {total} rows...")
+    total = len(cards)
+    tracker.info(f"Rendering {len(cards)} cards = {total} rows...")
 
     rows = []
     for dbf_id, data in cards:
@@ -269,14 +268,22 @@ def _diff_results(rows_before, rows_after, tracker):
     Returns list of (dbf_id, locale, tb_type, raw_text, before_html, after_html)
     for changed rows.
     """
-    before_map = {(r[1], r[3]): r[5] for r in rows_before}  # (dbf_id, locale) → html_text
+    # Build lookup: (dbf_id, locale) → html_text
+    before_map = {}
+    for r in rows_before:
+        html_by_loc = r[7]  # {locale: html_text} dict
+        for loc, html_text in html_by_loc.items():
+            before_map[(r[1], loc)] = html_text
 
     changed = []
     for r in rows_after:
-        dbf_id, locale, raw_text, html_text, tb_type = r[1], r[3], r[4], r[5], r[2]
-        before_text = before_map.get((dbf_id, locale), "")
-        if before_text != html_text:
-            changed.append((dbf_id, locale, tb_type, raw_text, before_text, html_text))
+        dbf_id, tb_type = r[1], r[2]
+        html_by_loc = r[7]
+        raw_by_loc = r[8]
+        for loc, html_text in html_by_loc.items():
+            before_text = before_map.get((dbf_id, loc), "")
+            if before_text != html_text:
+                changed.append((dbf_id, loc, tb_type, raw_by_loc.get(loc, ""), before_text, html_text))
 
     n_cards = len({c[0] for c in changed})
     tracker.info(f"Render diff: {len(changed)} changes across {n_cards} cards")
@@ -287,22 +294,31 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
     card = card_data.get("CARD")
     if not isinstance(card, dict):
         tracker.error(f"Card {dbf_id}: missing CARD data")
-        for loc in LOCALES:
-            rows.append((version_id, dbf_id, 0, loc, "", "", "", ""))
+        rows.append((version_id, dbf_id, 0, _empty_locale_text(), _empty_locale_text(),
+                     _empty_locale_text(), _empty_locale_text(), {}, {}))
         return
 
     tb_type = card.get("m_cardTextBuilderType", 0)
     m_text = card.get("m_textInHand")
     if not isinstance(m_text, dict):
         tracker.error(f"Card {dbf_id}: missing m_textInHand")
-        for loc in LOCALES:
-            rows.append((version_id, dbf_id, tb_type, loc, "", "", "", ""))
+        rows.append((version_id, dbf_id, tb_type, _empty_locale_text(), _empty_locale_text(),
+                     _empty_locale_text(), _empty_locale_text(), {}, {}))
         return
+
+    raw_by_loc = {}
+    html_by_loc = {}
+    plain_by_loc = {}
+    export_by_loc = {}
 
     for loc in LOCALES:
         raw_text = m_text.get(loc, "")
+        raw_by_loc[loc] = raw_text or ""
+
         if not raw_text:
-            rows.append((version_id, dbf_id, tb_type, loc, "", "", "", ""))
+            html_by_loc[loc] = ""
+            plain_by_loc[loc] = ""
+            export_by_loc[loc] = ""
             continue
 
         try:
@@ -314,10 +330,26 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
             )
             html_text = raw_text
 
-        plain_text = strip_html_tags(html_text)
-        export_text = brace_escape(html_text)
+        html_by_loc[loc] = html_text
+        plain_by_loc[loc] = strip_html_tags(html_text)
+        export_by_loc[loc] = brace_escape(html_text)
 
-        rows.append((version_id, dbf_id, tb_type, loc, raw_text, html_text, plain_text, export_text))
+    raw_lt = _locale_text_expr(raw_by_loc)
+    html_lt = _locale_text_expr(html_by_loc)
+    plain_lt = _locale_text_expr(plain_by_loc)
+    export_lt = _locale_text_expr(export_by_loc)
+
+    rows.append((version_id, dbf_id, tb_type, raw_lt, html_lt, plain_lt, export_lt, html_by_loc, raw_by_loc))
+
+
+def _locale_text_expr(by_locale):
+    """Build ROW(...)::locale_text SQL expression from a {locale: text} dict."""
+    return build_locale_text(lambda loc: by_locale.get(loc, ""))
+
+
+def _empty_locale_text():
+    """Return SQL expression for an all-empty locale_text."""
+    return "ROW('','','','','','','','','','','','','','')::locale_text"
 
 
 def _write_rows(conn, version_id, rows, tracker):
@@ -326,12 +358,18 @@ def _write_rows(conn, version_id, rows, tracker):
     try:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM card_text WHERE version_id = %s", (version_id,))
-            execute_values(cur,
-                "INSERT INTO card_text (version_id, dbf_id, text_builder_type, locale, "
-                "raw_text, html_text, plain_text, export_text) VALUES %s",
-                rows,
-                page_size=1000,
-            )
+            if rows:
+                value_lines = []
+                for r in rows:
+                    value_lines.append(
+                        f"({r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]},{r[6]})"
+                    )
+                sql = (
+                    "INSERT INTO card_text (version_id, dbf_id, text_builder_type, "
+                    "raw_text, html_text, plain_text, export_text) VALUES "
+                    + ",".join(value_lines)
+                )
+                cur.execute(sql)
         conn.commit()
         tracker.info(f"Wrote {len(rows)} rows")
     except Exception:

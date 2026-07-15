@@ -13,7 +13,7 @@ from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
 
-OUTPUT_PATH = "artifacts/card_registry.toml"
+OUTPUT_PATH = "config/card_registry.toml"
 
 # ── Field → storage mapping ──────────────────────────────────────────────────
 #
@@ -26,13 +26,14 @@ STORAGE = {
     "m_ID":                "card_raw.dbf_id",
     "m_noteMiniGuid":      "card_raw.guid",
     "m_artistName":        "card_raw.artist_name",
-    # card_locale 独立列
-    "m_name":              "card_locale.name",
-    "m_shortName":         "card_locale.short_name",
-    "m_flavorText":        "card_locale.flavor_text",
-    "m_howToGetCard":      "card_locale.how_to_get",
+    # card_raw locale_text 列
+    "m_name":              "card_raw.name",
+    "m_shortName":         "card_raw.short_name",
+    "m_flavorText":        "card_raw.flavor_text",
+    "m_howToGetCard":      "card_raw.how_to_get",
     # card_text 独立列
     "m_textInHand":        "card_text.raw_text",
+    "m_cardTextBuilderType": "card_text.text_builder_type",
 }
 
 

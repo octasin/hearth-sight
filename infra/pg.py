@@ -283,15 +283,23 @@ def get_pg_connection_with_retry(logger: logging.Logger) -> Any:
 
 # ── 完整性校验 ─────────────────────────────────────────────
 
-_TOAST_TABLES = (
-    "card_raw", "card_locale", "card_tag", "card_text",
-    "card_counterpart", "card_related",
-)
+def _discover_user_tables(cur) -> list[str]:
+    """Discover all user tables and materialized views in the ``public`` schema."""
+    cur.execute("""
+        SELECT tablename FROM pg_catalog.pg_tables
+        WHERE schemaname = 'public'
+        UNION
+        SELECT matviewname FROM pg_catalog.pg_matviews
+        WHERE schemaname = 'public'
+        ORDER BY 1
+    """)
+    return [row[0] for row in cur.fetchall()]
 
 
 def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
-    """Full-scan each TOAST-bearing table, relying on data_checksums to catch
-    page-level corruption.  Returns ``{table_name: "ok" | error_message}``.
+    """Full-scan every user table / materialized view in ``public``, relying on
+    data_checksums to catch page-level corruption.  Returns
+    ``{table_name: "ok" | error_message}``.
     """
     if logger is None:
         logger = logging.getLogger("pg_verify")
@@ -304,9 +312,10 @@ def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
         return {"_connect": msg}
     try:
         cur = conn.cursor()
-        for table in _TOAST_TABLES:
+        tables = _discover_user_tables(cur)
+        for table in tables:
             try:
-                cur.execute(f"SELECT count(*) FROM {table}")
+                cur.execute(f"SELECT count(*) FROM \"{table}\"")
                 cur.fetchone()
                 results[table] = "ok"
                 logger.info(f"[pg verify] {table}: ok")
