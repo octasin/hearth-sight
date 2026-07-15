@@ -20,9 +20,7 @@
 
 `data` 保留为 JSONB 而非拆散到列：CARD asset 有 ~200 个字段且随版本增减，JSONB 不需要 schema migration。
 
-## 输出 — card_locale 表
-
-多语言文本独立存储。表结构见 `specs/schema/pg/card_locale.md`。由本管道在写入 `card_raw` 时同步产出，同一事务提交。
+高频查询的多语言字段（name、short_name、flavor_text、how_to_get）从 JSONB 抽出为 `locale_text` 复合列，与 `card_raw` 同行存储。同一条 CARD 记录产出一行 `card_raw`，无需独立的 `card_locale` 表。
 
 ## data 字段格式
 
@@ -86,7 +84,7 @@ SELECT COUNT(*) FROM card_raw WHERE version_id = %s;
 
 数组长度 ≠ 14 → fatal（格式变更，需更新映射表）。
 
-**Event 字段**（字段名以 `Event` 结尾的整数值）：查 EventMap 转为事件名字符串。查不到 → 转为 `str(val)`，log error。EventMap 不存在 → fatal。
+**Event 字段**（字段名以 `Event` 结尾的整数值）：查 EventMap 转为事件名字符串。查不到 → 转为 `"!UNKNOWN:{val}"`，log error。EventMap 不存在 → fatal。
 
 **其余字段**：保持原值。
 
@@ -111,7 +109,7 @@ SELECT COUNT(*) FROM card_raw WHERE version_id = %s;
 
 ### 4. 数据整理
 
-每条 CARD 产出 `card_raw` 行：`(version_id, dbf_id, data, set_id, guid, artist_name)`，其中 `data` 是清洗后的 CARD dict（`m_ID`、`m_noteMiniGuid`、`m_artistName` 保留在 data 中，`m_name` 也保留——列提取不删 JSONB 字段，保证 data 自包含）。若 `m_noteMiniGuid` 不存在 → guid 为 NULL。若 `m_artistName` 不存在 → artist_name 为 NULL。
+每条 CARD 产出 `card_raw` 行：`(version_id, dbf_id, set_id, guid, artist_name, name, short_name, flavor_text, how_to_get, data)`。4 个 `locale_text` 复合列从 CARD 的多语言字段抽取——为 14 种 locale 分别组装 `ROW(…)::locale_text` 值。`data` 是清洗后的 CARD dict，多语言字段仍保留（保证 data 自包含）。若 `m_noteMiniGuid` 不存在 → guid 为 NULL。若 `m_artistName` 不存在 → artist_name 为 NULL。
 
 ### 5. 写入 PG
 
@@ -119,7 +117,8 @@ SELECT COUNT(*) FROM card_raw WHERE version_id = %s;
 conn = get_pg_connection()
 try:
     execute_values(cur,
-        "INSERT INTO card_raw (version_id, dbf_id, data, set_id, guid, artist_name) VALUES %s",
+        "INSERT INTO card_raw (version_id, dbf_id, set_id, guid, artist_name, "
+        "name, short_name, flavor_text, how_to_get, data) VALUES %s",
         card_raw_rows)
     conn.commit()
 except Exception:
@@ -127,7 +126,7 @@ except Exception:
     raise
 ```
 
-> `execute_values` 批量写入，比逐行 INSERT 快 10-50x。
+> `execute_values` 批量写入，比逐行 INSERT 快 10-50x。`locale_text` 值使用 `ROW(…)::locale_text` 语法构造。
 
 ## 日志与错误处理
 
@@ -152,12 +151,11 @@ except Exception:
 
 | 下游资产 | 使用方式 |
 |----------|---------|
-| `pipeline/card_locale/` | FK 引用 `card_raw(version_id, dbf_id)` 保证引用完整性 |
 | `pipeline/card_tag/` | 从 `card_raw.dbf_id` 获取有效卡牌 ID 做孤儿检测 |
 | `pipeline/card_text/` | 读 `card_raw.data` 的 `m_textInHand` 做文本渲染 |
 | `pipeline/card_image/` | 读 `card_raw.guid` 和 `card_raw.data` 做卡图渲染 |
 | `pipeline/build/` | 读 `card_raw` 全表导出 `cards.latest.json` |
-| `web/cards/` | 展示卡牌详情（JOIN `card_tag`） |
+| `web/cards/` | 展示卡牌详情（名称、趣闻等直接取 locale_text 列，JOIN `card_tag`） |
 
 ## 管道恢复策略
 

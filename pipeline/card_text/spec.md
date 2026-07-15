@@ -17,11 +17,13 @@
 
 ## 输出 — card_text 表
 
-表结构见 `specs/schema/pg/card_text.md`。
+表结构见 `specs/schema/pg/card_text.md`。每卡一行，14 locale 的渲染文本内联为 `locale_text` 复合列。
+
 **设计决策**：
 - `text_builder_type` 冗余存储：此值已存于 `card_raw.data.CARD.m_cardTextBuilderType`，但冗余一列可避免 JSONB 深层取值，便于按 type 批量查询
 - 空文本用 `''` 而非 NULL：部分卡某些 locale 无文本，统一用空字符串避免 NULL 检查
 - `ON DELETE CASCADE`：card_raw 行被删除时自动清理对应 text
+- locale 维度从行变为列：14 locale × 4 文本类型（raw/html/plain/export）= 4 个 `locale_text` 复合列，每卡一行
 
 ## 14 种 locale
 
@@ -29,7 +31,7 @@
 enUS, deDE, esES, esMX, frFR, itIT, jaJP, koKR, plPL, ptBR, ruRU, thTH, zhCN, zhTW
 ```
 
-索引顺序与 `pipeline/card_raw/` 中多语言字段展开一致。
+索引顺序与 `pipeline/card_raw/` 中多语言字段展开一致，对应 `locale_text` composite type 的 field 顺序。
 
 ---
 
@@ -77,31 +79,31 @@ DELETE FROM card_text WHERE version_id = %s;
 
 for each (version_id, dbf_id) in card_raw WHERE version_id = latest:
     text_builder_type = card_data["CARD"].get("m_cardTextBuilderType", 0)
-    for each locale in 14 locales:
-        raw_text = card_data["CARD"].get("m_textInHand", {}).get(locale, "")
+
+    # 为 14 locales 分别渲染，收集结果
+    raw_texts = {loc: card_data["CARD"].get("m_textInHand", {}).get(loc, "") for loc in LOCALES}
+    html_texts = {}
+    for loc in LOCALES:
         try:
-            html_text = build_text(card_data, locale)
+            html_texts[loc] = build_text(card_data, loc)
         except Exception:
-            html_text = raw_text  # 降级：用原文
+            html_texts[loc] = raw_texts[loc]  # 降级：用原文
             log error
 
-        plain_text = strip_html_tags(html_text)
-        export_text = brace_escape(html_text)
+    plain_texts = {loc: strip_html_tags(html_texts[loc]) for loc in LOCALES}
+    export_texts = {loc: brace_escape(html_texts[loc]) for loc in LOCALES}
 
-        INSERT INTO card_text (version_id, dbf_id, text_builder_type,
-                               locale, raw_text, html_text, plain_text, export_text)
-        VALUES (...)
+    # 构建 4 个 locale_text 复合值，INSERT 一行
+    INSERT INTO card_text (version_id, dbf_id, text_builder_type,
+                           raw_text, html_text, plain_text, export_text)
+    VALUES (%s, %s, %s,
+            ROW(...)::locale_text, ROW(...)::locale_text,
+            ROW(...)::locale_text, ROW(...)::locale_text)
 
 COMMIT;
 ```
 
-**plain_text**：正则 `re.sub(r'<[^>]+>', '', html_text)` 移除所有 HTML 标签。
-
-**export_text**：命名花括号 `{某张牌}` → `{{某张牌}}`，`{0}`/`{1}` 等格式占位符保持不变。
-
-**降级策略**：`build_text()` 抛异常时，用 `m_textInHand` 原文替代 builder 输出。`strip_html_tags()` 和 `brace_escape()` 仍正常执行。单卡单 locale 失败不阻塞其他卡牌。
-
-事务中任一步失败 → ROLLBACK，保留旧数据（或空表）。
+每卡产出一行，14 locale 的文本分别编入 4 个 `ROW(…)::locale_text` 值。
 
 ## 日志与错误处理
 

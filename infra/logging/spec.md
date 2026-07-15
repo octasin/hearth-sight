@@ -8,7 +8,7 @@
 logs/
 ├── pipeline/                # 资产管道日志
 │   ├── version.log
-│   ├── card_raw.log         # 含 card_locale（同管道产出）
+│   ├── card_raw.log
 │   ├── card_tag.log
 │   ├── card_text.log
 │   ├── card_counterpart.log

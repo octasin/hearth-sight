@@ -91,6 +91,7 @@ backup_hash = "<当前 backup_hash>"
 | 级别 | 场景 |
 |------|------|
 | **fatal** | product_db 不可用 / backup_hash 计算失败 / 源文件缺失 / 复制失败 |
+| **warn** | 备份状态文件读取失败（跳过判重，重新备份） |
 | **info** | 判重通过跳过 / 备份开始 / 各源复制进度 / 状态文件更新 |
 
 无 error 降级——备份要么完整成功，要么 fatal。不存在 partial 状态。

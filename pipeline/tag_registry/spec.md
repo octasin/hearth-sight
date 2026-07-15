@@ -41,59 +41,28 @@
 对新 tag：`game_tag_name = 枚举名`、`type = "unknown"`、`status = "new"`、`first_seen_version = 当前版本`。生成 `aliases`：`[game_tag_name.lower(), game_tag_name.upper()]`（去重。如 tag 48 → `["cost", "COST"]`）。`tag{id}` 不走 aliases——搜索器内建 `tag{id}` 为裸数值查询路径，不参与枚举翻译和合成展开。
 对已有 tag：更新 `game_tag_name`（追踪重命名），刷新 `aliases`（按相同规则重新生成 + 保留人编辑的条目），保留所有人工字段和 `first_seen_version`。若上轮 `status = "retired"` → `review`（`review_reason = "已退役 tag 重新出现"`）。
 
-### 4. 第二层：元数据提取
+### 4. 第二层：metadata 注册表
 
-为 8 个 metadata key 提取 `{枚举值: "中文标签"}` 映射。
+从 `game_strings.discover_maps()` 读取全部 `s_*Names → enum_class` 映射，写入 `[metadata]` section：
 
-**数据链路**：
-
-```
-enum_extractor.extract() → {value: enum_name}       ← 权威值集合（infra/enum_extractor/）
-       +
-game_strings.load_map() → {enum_name: GLOBAL_KEY}   ← GLOBAL_KEY 来源（infra/game_strings/）
-       +
-GLOBAL.txt     → {GLOBAL_KEY: "中文"}              ← 标签来源
-       ↓
-metadata.<key> = {value: "中文" | enum_name}       ← 查不到中文标签时用 enum_name 兜底
+```toml
+[metadata]
+version = "36.0.0.246003"
+core_hash = "41b34d7c..."
+s_classNames = "TAG_CLASS"
+s_raceNames = "TAG_RACE"
+s_rarityNames = "TAG_RARITY"
+...
 ```
 
-**8 个 metadata key 对应关系**：
+`enum_ref` / `bit_enum` 指向 variant 名（如 `"s_classNames"`）。值校验时从 `[metadata]` 查到 `enum_class`，再查 `tag_enum` 表获取已知值集合：
 
-| metadata key | GameStrings Map 变量 | 枚举类型 |
-|-------------|---------------------|---------|
-| `class` | `s_classNames` | `TAG_CLASS` |
-| `minion_type` | `s_raceNames` | `TAG_RACE` |
-| `rarity` | `s_rarityNames` | `TAG_RARITY` |
-| `card_type` | `s_cardTypeNames` | `TAG_CARDTYPE` |
-| `spell_school` | `s_spellSchoolNames` | `TAG_SPELL_SCHOOL` |
-| `role` | `s_roleNames` | `TAG_ROLE` |
-| `premium` | `s_premiumNames` | `TAG_PREMIUM` |
-| `mercenary_faction` | `s_mercenaryFactionNames` | `TAG_LETTUCE_FACTION` |
+```sql
+SELECT value FROM tag_enum
+WHERE enum_class = '<metadata[variant]>' AND variant = '<enum_ref>'
+```
 
-**处理步骤**：
-
-1. 用 `enum_extractor.extract()` 分别提取 8 个枚举类型，得到 `{value: enum_name}` 字典。单个失败 → error，跳过该 metadata key，其余继续。
-
-2. 对每个 metadata key，调用 `game_strings.load_map(map_field_name)`（`infra/game_strings/`）获取 `{enum_name: GLOBAL_KEY}` 字典。`is_error` → error，跳过该 metadata key，其余继续。
-
-3. 调用 `strings.load("zhCN", "GLOBAL")`（`infra/strings`），得到 `{GLOBAL_KEY: "中文"}` 字典。
-
-4. 三表联结合并：
-   - `enum value → enum_name`（来自 enum_extractor）
-   - `enum_name → GLOBAL_KEY`（优先查 `game_strings.load_map()` 结果，查不到则按 `GLOBAL_<PREFIX>_<ENUM_NAME>` 规律构造）
-   - `GLOBAL_KEY → 中文标签`（查 GLOBAL.txt）
-   - 最终查不到中文标签时，用 `enum_name` 兜底
-
-5. 写入 metadata（两层维护）：
-
-   **values 层**：`[metadata.<key>]` 直接写入本轮提取的 `{枚举值: 中文标签}`（全量覆盖）。
-
-   **fallback 层**：`[metadata.<key>.fallback]` 历史全集：
-   - 首次运行 → fallback 全抄 values
-   - 后续每轮 → values 中消失的值追加到 fallback（保留上轮 values 中的标签值）
-   - fallback 条目永不删除，管道不覆盖已有条目
-
-Step 7d 值校验使用 **Step 2 加载的上轮 metadata 合并视图**（`{**fallback, **values}`），而非本轮 Step 4 刚提取的新 metadata。否则新版本新增的枚举值在 Step 4 入 metadata 后，Step 7d 会认为它们是"已知值"而不触发 review。
+metadata 不再存储 `{value: label}` 映射和 fallback 层——标签翻译统一走 `tag_enum` 表，fallback 不必要（枚举值极少从 DLL 退役，即使退役 tag_enum 也只丢失翻译，不影响校验逻辑）。
 
 ### 5. 第三层：CARD_RACE → race_id
 
@@ -231,7 +200,7 @@ review  → pending   （人工放弃标注：type 改为 unknown）
 - 所有 tag：`type = "unknown"`、`name = ""`、`status = "new"`、`first_seen_version = 当前版本`
 - 不执行值校验（无 done tag）
 - 不执行退役判定（无旧 tag）
-- `metadata.version = 当前 version_name`、`metadata.core_hash = 当前 core_hash`，fallback 层全抄 values
+- `metadata.version = 当前 version_name`、`metadata.core_hash = 当前 core_hash`，写入 `s_*Names → enum_class` 注册表
 
 ## 日志与错误处理
 

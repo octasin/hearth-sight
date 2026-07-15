@@ -21,7 +21,7 @@
 
 表结构见 `specs/schema/pg/card_counterpart.md`。
 
-每轮运行策略：`TRUNCATE` + `INSERT` 全量覆盖，不做版本检测。
+每轮运行策略：先查 `pipeline_meta` 判重——若 `version_name` + `core_hash` 匹配则跳过；否则 `TRUNCATE` + `INSERT` 全量覆盖，写入后更新 `pipeline_meta`。
 
 ---
 
@@ -35,7 +35,15 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 
 无 version 行 → fatal。
 
-### 2. 加载有效 dbf_id 集合
+### 2. 版本检测
+
+查 `pipeline_meta WHERE table_name = 'card_counterpart'`：
+
+- 无记录 → 首次运行，继续
+- `version_name` + `core_hash` 匹配 → 已是最新，跳过
+- 不匹配 → 数据过期，继续
+
+### 3. 加载有效 dbf_id 集合
 
 ```sql
 SELECT dbf_id FROM card_raw WHERE version_id = %s;
@@ -43,7 +51,7 @@ SELECT dbf_id FROM card_raw WHERE version_id = %s;
 
 构建 `set[int]` 用于孤儿检测。card_raw 无数据 → fatal。
 
-### 3. 解析 COUNTERPART_CARDS
+### 4. 解析 COUNTERPART_CARDS
 
 调用 `dbf.read_records("COUNTERPART_CARDS")`。`dbf.is_error(records)` → fatal。
 
@@ -55,7 +63,7 @@ SELECT dbf_id FROM card_raw WHERE version_id = %s;
 
 > 原始数据形成等价类——多张卡互相指向。本管道不做等价类计算或反向边补全，原样存储 dbf 中的每条 record。等价类逻辑由消费者按需处理。
 
-### 4. 批量写入
+### 5. 批量写入
 
 ```sql
 BEGIN;
@@ -65,7 +73,7 @@ VALUES (...), (...), ...;
 COMMIT;
 ```
 
-### 5. 版本元数据
+### 6. 版本元数据
 
 ```sql
 INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at)

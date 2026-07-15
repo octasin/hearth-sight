@@ -16,23 +16,31 @@
 
 PG `keyword_text` 表 — 表结构见 `specs/schema/pg/keyword_text.md`。
 
-每轮运行策略：`TRUNCATE` + `INSERT` 全量覆盖，不做版本检测。
+每轮运行策略：先查 `pipeline_meta` 判重——若 `version_name` + `core_hash` 匹配则跳过；否则 `TRUNCATE` + `INSERT` 全量覆盖，写入后更新 `pipeline_meta`。
 
 ---
 
 ## 处理流程
 
-### 1. 读取 KEYWORD_TEXT
+### 1. 版本检测
+
+从 `version` 表取最新 `version_name` + `core_hash`，查 `pipeline_meta WHERE table_name = 'keyword_text'`：
+
+- 无记录 → 首次运行，继续
+- `version_name` + `core_hash` 匹配 → 已是最新，跳过
+- 不匹配 → 数据过期，继续
+
+### 2. 读取 KEYWORD_TEXT
 
 调用 `dbf.read_records("KEYWORD_TEXT")`。`dbf.is_error(records)` → fatal。
 
-### 2. 加载 14 locale GLOBAL.txt
+### 3. 加载 14 locale GLOBAL.txt
 
-对 14 个 locale 逐个调用 `strings.load(locale, "GLOBAL")`。单个 locale 失败 → error，该 locale 所有翻译值为空字符串，其余 locale 继续。
+对 14 个 locale 逐个调用 `strings.load(locale, "GLOBAL")`。单个 locale 失败 → error，该 locale 降级为 GLOBAL_KEY 原文兜底（查不到翻译时直接显示 key 名，比空字符串有信息量），其余 locale 继续。
 
 14 个 locale 按游戏标准顺序：`enUS`, `deDE`, `esES`, `esMX`, `frFR`, `itIT`, `jaJP`, `koKR`, `plPL`, `ptBR`, `ruRU`, `thTH`, `zhCN`, `zhTW`。
 
-### 3. 构建 locale_text
+### 4. 构建 locale_text
 
 对每条 KEYWORD_TEXT record，构建三个 `locale_text` 列：
 
@@ -49,7 +57,7 @@ PG `keyword_text` 表 — 表结构见 `specs/schema/pg/keyword_text.md`。
 
 降级策略：单个 locale 查不到翻译 → 用 GLOBAL_KEY 原文兜底（如 `"GLOBAL_KEYWORD_TAUNT"`）。展示端拿到原文至少能看出是哪个 key，比空字符串有信息量。
 
-### 4. 写入
+### 5. 写入
 
 ```sql
 BEGIN;
@@ -59,9 +67,9 @@ VALUES (...), (...), ...;
 COMMIT;
 ```
 
-批量 INSERT（`execute_values` 或类似机制），单事务写入。
+locale_text 三列直接在 SQL 中拼接为 `ROW(...)::locale_text` 表达式，标量字段用 `_pg_escape()` 转义后 `,` 拼接 VALUES 列表，单条 `INSERT ... VALUES` 语句一次性写入。数据源为游戏文件，无外部输入，字符串拼接无注入风险。
 
-### 5. 版本元数据
+### 6. 版本元数据
 
 从 `version` 表取最新 `version_name` + `core_hash`，写入 `pipeline_meta`：
 
@@ -74,7 +82,7 @@ ON CONFLICT (table_name) DO UPDATE SET
     refreshed_at = now();
 ```
 
-### 6. 验证
+### 7. 验证
 
 写入后检查行数：
 

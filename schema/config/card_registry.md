@@ -15,7 +15,7 @@ storage = "card_raw.dbf_id"
 
 [fields.m_name]
 type = "locale_string"
-storage = "card_locale.name"
+storage = "card_raw.name"
 name = "名称"
 aliases = ["name"]
 ```
@@ -61,9 +61,8 @@ field_name 是 CARD asset 中的原始字段名（如 `m_ID`、`m_noteMiniGuid`�
 ### storage 格式
 
 ```
-card_raw.<column>              → card_raw 表的独立列
+card_raw.<column>              → card_raw 表的独立列（含 locale_text 复合列，如 `card_raw.name`）
 card_raw.data.<key>            → card_raw.data JSONB 中的键
-card_locale.<column>           → card_locale 表的独立列（需 locale JOIN）
 card_text.<column>             → card_text 表的独立列（需 locale JOIN）
 ```
 

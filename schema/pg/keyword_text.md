@@ -36,6 +36,8 @@ CREATE TABLE keyword_text (
 
 | 模块 | 用途 |
 |------|------|
-| `card_field` VIEW | 关键字 `enum_set` 字段求值：扫描卡牌所有 tag，对 `tag_id IN keyword_text` 且 `tag_value > 0` 的，取 `(name)."zhCN"` 入集合 |
+| `card_field` VIEW | 不直接消费。keyword/ref_keyword 列存 `int[]`（tag_id），不查此表。消费端（搜索、详情面板）按需用 `tag_id = ANY($1)` 查询 name/text/ref_text |
+| web 搜索 | 启动时加载全表构造 `{name: tag_id}` 反向映射，`关键字:嘲讽` → tag_id → `= ANY(keywords)` |
+| web 详情面板 | 用 card_field 返回的 `int[]` 批量查 `name`（徽章显示）、`text`（tooltip 正文）、`ref_text`（被引用时简版） |
 | web 搜索 | 关键字筛选（`关键字:嘲讽`） |
 | web 详情面板 | 关键字 tooltip 文本渲染。当前语言取 `(text)."zhCN"` / `(ref_text)."zhCN"`，多语言时切换 locale field |

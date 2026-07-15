@@ -1,6 +1,6 @@
 # card_race — PG 表定义
 
-`card_race` 表存储种族定义（race_id → tag_id 映射 + 排序），与 `dbf.unity3d` 中 `CARD_RACE` asset 同名。纯映射表——种族名翻译统一走 `tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames'`。全局唯一，不随版本变化——每次管道重跑时 TRUNCATE + 全量覆盖。由 `pipeline/card_race/` 写入。
+`card_race` 表存储种族定义（race_id → tag_id 映射 + 排序），与 `dbf.unity3d` 中 `CARD_RACE` asset 同名。纯映射表——种族名翻译统一走 `tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames'`。全局唯一，不随版本变化——每次管道重跑时 DROP TABLE + CREATE TABLE + INSERT 全量覆盖。由 `pipeline/card_race/` 写入。
 
 ## DDL
 

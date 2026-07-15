@@ -9,8 +9,7 @@ specs/
 ├── pipeline/                  # 管线 — 每个 step 是一个独立的完整 spec
 │   ├── main.md                #   编排器（按依赖顺序调度所有 step）
 │   ├── version/               #   版本发现（product.db → version 表）
-│   ├── card_raw/              #   dbf CARD + CARD_SET_TIMING → card_raw 表
-│   ├── card_locale/           #   多语言文本独立存储（card_raw 管道同步产出）
+│   ├── card_raw/              #   dbf CARD + CARD_SET_TIMING → card_raw 表（含 locale_text 多语言列）
 │   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
 │   ├── full_cs/               #   全量 C# 反编译（每次覆盖，供工具和 AI 读取）
 │   ├── card_text/             #   文本渲染管线
@@ -29,7 +28,6 @@ specs/
 │   └── pg/                    #   PG 表 DDL 与列定义
 │       ├── version.md
 │       ├── card_raw.md
-│       ├── card_locale.md
 │       ├── card_tag.md
 │       ├── card_text.md
 │       ├── card_counterpart.md
@@ -69,7 +67,6 @@ specs/
 ```
 pipeline/<name>/
 ├── spec.md              # 主 spec：管道处理逻辑
-├── spec.bdd.md          # Given-When-Then 验收场景（可选）
 └── <topic>.md           # 复杂子话题的独立文件（可选）
 ```
 

@@ -16,19 +16,27 @@
 
 PG `card_race` 表 — 表结构见 `specs/schema/pg/card_race.md`。
 
-每轮运行策略：`TRUNCATE` + `INSERT` 全量覆盖，不做版本检测。
+每轮运行策略：`DROP TABLE IF EXISTS` + `CREATE TABLE` + `INSERT` 全量覆盖，`pipeline_meta` 版本追踪。
 
 ---
 
 ## 处理流程
 
-### 1. 读取 CARD_RACE
+### 1. 版本检测
+
+从 `version` 表取最新 `version_name` + `core_hash`，查 `pipeline_meta WHERE table_name = 'card_race'`：
+
+- 无记录 → 首次运行，继续
+- `version_name` + `core_hash` 匹配 → 已是最新，跳过
+- 不匹配 → 数据过期，继续
+
+### 2. 读取 CARD_RACE
 
 调用 `dbf.read_records("CARD_RACE")`。`dbf.is_error(records)` → fatal。
 
 过滤：`m_isRaceTagId != 0` 的条目保留，`= 0` 的跳过（TAG_NOT_SET 语义）。
 
-### 2. 抽取种族排序（full_cs → sort_order）
+### 3. 抽取种族排序（full_cs → sort_order）
 
 从 `artifacts/full_cs/EntityBase.cs` 的 `SortRaceList()` 方法中抽取硬编码的 TAG_RACE 数组顺序。
 
@@ -39,7 +47,7 @@ PG `card_race` 表 — 表结构见 `specs/schema/pg/card_race.md`。
 - 未匹配到数组格式 → error，同上
 - 抽取到的枚举名在 `TAG_RACE.cs` 中找不到 → warn，该条目 `sort_order = -1`
 
-### 3. 写入
+### 4. 写入
 
 ```sql
 BEGIN;
@@ -49,7 +57,7 @@ VALUES (...), (...), ...;
 COMMIT;
 ```
 
-### 4. 版本元数据
+### 5. 版本元数据
 
 ```sql
 INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at)
@@ -60,7 +68,7 @@ ON CONFLICT (table_name) DO UPDATE SET
     refreshed_at = now();
 ```
 
-### 5. 验证
+### 6. 验证
 
 ```sql
 SELECT COUNT(*) FROM card_race;

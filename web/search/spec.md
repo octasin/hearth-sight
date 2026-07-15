@@ -108,8 +108,8 @@ is_standard:false
 | 来源 | 旧查询路径 | 新表 / 列 | 说明 |
 |------|-----------|-----------|------|
 | `tag` | `cr.data->'tags'->>'N'::int` | `card_tag` JOIN `WHERE tag_id = N` | 所有 tag 字段走此表 |
-| `card` (多语言) | `cr.data->'CARD'->'m_name'->>'zhCN'` | `card_locale` JOIN | 名称、短名、描述原文 |
-| `card_text` | `ct_zh.plain_text` | `card_text` JOIN | 渲染后描述文本 |
+| `card` (多语言) | `cr.data->'CARD'->'m_name'->>'zhCN'` | `card_raw` locale_text 列 | 名称、短名、描述原文 — `(cr.name)."zhCN"` 等 |
+| `card_text` | `ct_zh.plain_text` | `card_text` locale_text 列 | 渲染后描述文本 — `(ct.plain_text)."zhCN"` 等 |
 | `set` | `cr.data->>'set_id'::int` | `card_raw.set_id` 列 | 直接取列 |
 | `special` (dbfid) | `cr.dbf_id` | `card_raw.dbf_id` 列 | 直接取列 |
 | `special` (guid) | `cr.data->'CARD'->>'m_noteMiniGuid'` | `card_raw.guid` 列 | 直接取列 |
@@ -153,19 +153,19 @@ is_standard:false
 
 | 字段名 | 类型 | 数据表 | 说明 |
 |--------|------|--------|------|
-| m_name | string（多 locale） | `card_locale` | 卡牌名称 |
-| m_textInHand | string（多 locale） | `card_text.raw_text` | 原始模板文本 |
-| m_flavorText | string（多 locale） | `card_locale.flavor_text` | 趣味描述 |
-| m_howToGetCard | string（多 locale） | `card_locale.how_to_get` | 获取方式 |
+| m_name | string（多 locale） | `card_raw.name` locale_text 列 | 卡牌名称 |
+| m_textInHand | string（多 locale） | `card_text.raw_text` locale_text 列 | 原始模板文本 |
+| m_flavorText | string（多 locale） | `card_raw.flavor_text` locale_text 列 | 趣味描述 |
+| m_howToGetCard | string（多 locale） | `card_raw.how_to_get` locale_text 列 | 获取方式 |
 | m_artistName | string | `card_raw.artist_name` 列 | 画师署名（单字符串，非多语言） |
 
 ### 别名
 
 | 别名 | 指向 |
 |------|------|
-| 名称 / name | `card_locale.name`（中英文） |
-| 描述 / text | `card_text.plain_text`（中英文） |
-| 模板 / raw_text | `card_text.raw_text`（中英文） |
+| 名称 / name | `(card_raw.name)."zhCN"` + `(card_raw.name)."enUS"` |
+| 描述 / text | `(card_text.plain_text)."zhCN"` + `(card_text.plain_text)."enUS"` |
+| 模板 / raw_text | `(card_text.raw_text)."zhCN"` + `(card_text.raw_text)."enUS"` |
 | 艺术家 / artist | `card_raw.artist_name` |
 
 ### Set 字段
@@ -233,19 +233,17 @@ JOIN 策略：
 
 | 表 | JOIN 类型 | 原因 |
 |----|----------|------|
-| `card_locale` | LEFT | 展示列，部分卡可能缺某些 locale 数据 |
-| `card_text` | LEFT | 同上 |
+| `card_text` | LEFT | 展示列，部分卡可能无渲染文本 |
 | `card_tag` | EXISTS / NOT EXISTS 子查询 | 正向过滤（`费用:>5`）、null（`费用:null`）、n?（`费用:0?`）统一用 EXISTS 模式，FROM 子句不出现 card_tag |
+
+locale 维度已从行变为列（`locale_text` composite type），不再需要按 locale 做多次 JOIN。card 多语言字段直接在 `card_raw` 上通过 `(cr.name)."zhCN"` / `(cr.name)."enUS"` 访问。
 
 ### Base query shape
 
 ```sql
 SELECT cr.dbf_id, ...
 FROM card_raw cr
-LEFT JOIN card_locale cl_zh ON cr.version_id = cl_zh.version_id AND cr.dbf_id = cl_zh.dbf_id AND cl_zh.locale = 'zhCN'
-LEFT JOIN card_locale cl_en ON cr.version_id = cl_en.version_id AND cr.dbf_id = cl_en.dbf_id AND cl_en.locale = 'enUS'
-LEFT JOIN card_text ct_zh ON cr.version_id = ct_zh.version_id AND cr.dbf_id = ct_zh.dbf_id AND ct_zh.locale = 'zhCN'
-LEFT JOIN card_text ct_en ON cr.version_id = ct_en.version_id AND cr.dbf_id = ct_en.dbf_id AND ct_en.locale = 'enUS'
+LEFT JOIN card_text ct ON cr.version_id = ct.version_id AND cr.dbf_id = ct.dbf_id
 WHERE cr.version_id = %(version_id)s
   AND ...
 ```
@@ -266,9 +264,9 @@ WHERE cr.version_id = %(version_id)s
 | `null` | `NOT EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N)` |
 | `n?` | `(EXISTS ... t.tag_value = n) OR NOT EXISTS (... t.tag_id = N)` |
 
-card_locale / card_text 字段跨中英文双 locale 匹配（子串 ILIKE、精确 =、前缀 ILIKE）。set / special 字段直接取 `card_raw` 列（`cr.set_id`、`cr.dbf_id`、`cr.guid`）。
+card_raw locale_text 字段（如 `name`）和 card_text 字段跨中英文双 locale 匹配（子串 ILIKE、精确 =、前缀 ILIKE）。set / special 字段直接取 `card_raw` 列（`cr.set_id`、`cr.dbf_id`、`cr.guid`）。
 
-全文搜索同时查 `cl_zh.name`、`cl_en.name`、`ct_zh.plain_text`、`ct_en.plain_text`、`cr.guid`（ILIKE），纯数字输入额外加 `cr.dbf_id` 精确匹配。
+全文搜索同时查 `(cr.name)."zhCN"`、`(cr.name)."enUS"`、`(ct.plain_text)."zhCN"`、`(ct.plain_text)."enUS"`、`cr.guid`（ILIKE），纯数字输入额外加 `cr.dbf_id` 精确匹配。
 
 ### JOIN 检测
 
@@ -277,9 +275,9 @@ card_locale / card_text 字段跨中英文双 locale 匹配（子串 ILIKE、精
 | 条件 | 需要的 JOIN |
 |------|-----------|
 | 包含 tag source 字段 | `card_tag`（按 tag_id，可能多个 JOIN） |
-| 包含 card source 字段 | `card_locale` zhCN + enUS |
-| 包含 card_text source 字段 | `card_text` zhCN + enUS |
-| 全文搜索 | `card_locale` + `card_text` |
+| 包含 card source 字段 | 无需额外 JOIN（locale_text 列已在 `card_raw` 上，`artist_name` 也在 `card_raw`） |
+| 包含 card_text source 字段 | `card_text`（单表，无需 locale 过滤） |
+| 全文搜索 | `card_text`（名称查 `card_raw` locale_text 列，描述查 `card_text` locale_text 列） |
 | 仅 set / special 字段 | 无需额外 JOIN（`card_raw` 自身列） |
 
 ---

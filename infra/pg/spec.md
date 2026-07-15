@@ -7,7 +7,6 @@ infra/pg/
     ↑
     ├── pipeline/version/       (写入 version 行)
     ├── pipeline/card_raw/      (写入 card_raw 行)
-    ├── pipeline/card_locale/   (写入 card_locale 行)
     ├── pipeline/card_tag/      (写入 card_tag 行)
     ├── pipeline/card_text/        (写入 card_text 行)
     ├── pipeline/card_counterpart/ (写入 card_counterpart 行)
@@ -146,7 +145,7 @@ poll is_running() 30s        ← 步骤 5：等待就绪
 
 | 扩展 | 用途 |
 |------|------|
-| `pg_trgm` | trigram GIN 索引，加速 `card_locale.name` 和 `card_text.plain_text` 的 ILIKE 子串搜索 |
+| `pg_trgm` | trigram GIN 索引，加速 `card_raw.(name).zhCN/enUS` 和 `card_text.(plain_text).zhCN/enUS` 的 ILIKE 子串搜索 |
 
 ## 蓝屏后完整性校验
 
@@ -155,7 +154,7 @@ poll is_running() 30s        ← 步骤 5：等待就绪
 ```sql
 -- 全扫触发 data_checksums 校验，覆盖所有表
 SELECT count(*) FROM card_raw;
-SELECT count(*) FROM card_locale;
+
 SELECT count(*) FROM card_tag;
 SELECT count(*) FROM card_text;
 SELECT count(*) FROM card_counterpart;
@@ -172,12 +171,19 @@ SELECT count(*) FROM card_related;
 
 各表 DDL、列定义、索引、消费者见 `specs/schema/pg/`。
 
+### 类型
+
+| 类型 | 格式定义 | 说明 |
+|------|---------|------|
+| `locale_text` | `schema/pg/locale_text.md` | 14 locale 文本复合类型，被 `card_raw` 和 `card_text` 共同引用 |
+
+### 表
+
 | 表 | 格式定义 | 说明 |
 |----|---------|------|
 | `version` | `schema/pg/version.md` | 版本元数据 |
-| `card_raw` | `schema/pg/card_raw.md` | CARD 记录 + set_id + guid + data JSONB |
-| `card_locale` | `schema/pg/card_locale.md` | 多语言文本独立存储 |
+| `card_raw` | `schema/pg/card_raw.md` | CARD 记录 + set_id + guid + data JSONB + 多语言 locale_text 列 |
 | `card_tag` | `schema/pg/card_tag.md` | tag 独立存储 |
-| `card_text` | `schema/pg/card_text.md` | 渲染后卡牌文本 + 模板原文 |
+| `card_text` | `schema/pg/card_text.md` | 渲染后卡牌文本（locale_text 复合列） |
 | `card_counterpart` | `schema/pg/card_counterpart.md` | 牌库等效 |
 | `card_related` | `schema/pg/card_related.md` | 卡牌关联 |

@@ -11,10 +11,9 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
-| PG `card_raw` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id` |
+| PG `card_raw` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id`、`name` |
 | PG `card_tag` | 最新 + 上一版本 | tag 对比，不碰 card_raw JSONB |
 | PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
-| PG `card_locale` | 最新 + 上一版本 | `name` 对比 |
 | `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
 | `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知无法渲染的卡（手动维护，按 dbf_id） |
 | 游戏安装目录 | `infra/paths/` | `paths.game()` → 游戏根目录 |
@@ -68,7 +67,7 @@ Python 层产出：
 - 新卡：`dbf_id` 在上一版本 card_raw 中不存在
 - `card_tag` 变化：同 `(dbf_id, tag_id)` 的 `tag_value IS DISTINCT FROM`，或 tag 数量变化
 - `card_text.export_text` 变化（任意 locale 的 IS DISTINCT FROM）
-- `card_locale.name` 变化（任意 locale 的 IS DISTINCT FROM）
+- `card_raw.name` 变化（任意 locale 的 IS DISTINCT FROM）
 
 ### 2a. 磁盘空间检查
 

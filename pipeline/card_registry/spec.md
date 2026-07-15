@@ -1,6 +1,6 @@
 # card_registry — CARD asset 字段映射
 
-扫描 CARD.asset 的所有字段，标注每个字段的 DB 存储位置和类型，产出 `artifacts/card_registry.toml`。人手补充中文名和别名后，搜索注册表、详情面板、表格列定义统一从此文件读取 card 字段信息。
+扫描 CARD.asset 的所有字段，标注每个字段的 DB 存储位置和类型，产出 `config/card_registry.toml`。人手补充中文名和别名后，搜索注册表、详情面板、表格列定义统一从此文件读取 card 字段信息。
 
 > **边界**：card_registry 只映射 CARD.asset 的字段。set 派生字段（`系列`、`is_standard`）和 card_text 渲染产物（`描述`）不属于此文件——它们由未来更大的 card_schema / card_display 统一定义。
 
@@ -11,7 +11,7 @@
 | `version_id` | PG `version` 表 | 由 `pipeline/version/` 管道写入 |
 | CARD asset | `infra/dbf/` | `read_records("CARD")` 取第一条即可（字段结构全局一致） |
 
-## 输出 — artifacts/card_registry.toml
+## 输出 — config/card_registry.toml
 
 格式定义见 `specs/schema/config/card_registry.md`。
 
@@ -27,11 +27,11 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 
 无 version 行 → fatal。
 
-若 `artifacts/card_registry.toml` 已存在且 `metadata.version` + `metadata.core_hash` 与当前匹配 → 跳过，正常退出。
+若 `config/card_registry.toml` 已存在且 `metadata.version` + `metadata.core_hash` 与当前匹配 → 跳过，正常退出。
 
 ### 2. 加载现有 TOML
 
-解析 `artifacts/card_registry.toml`（不存在则为空）。
+解析 `config/card_registry.toml`（不存在则为空）。
 
 提取每个已存在字段的 `name`、`aliases`、`description`——这三个属性需在下游步骤中保留。
 
@@ -62,20 +62,21 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 | `m_noteMiniGuid` | `card_raw.guid` |
 | `m_artistName` | `card_raw.artist_name` |
 
-#### card_locale 列（4 个字段——已被管道展开到 card_locale 表的独立列）
+#### locale_text 列（4 个字段——管道内联为 card_raw 的 locale_text 复合列）
 
 | 字段 | storage |
 |------|---------|
-| `m_name` | `card_locale.name` |
-| `m_shortName` | `card_locale.short_name` |
-| `m_flavorText` | `card_locale.flavor_text` |
-| `m_howToGetCard` | `card_locale.how_to_get` |
+| `m_name` | `card_raw.name` |
+| `m_shortName` | `card_raw.short_name` |
+| `m_flavorText` | `card_raw.flavor_text` |
+| `m_howToGetCard` | `card_raw.how_to_get` |
 
-#### card_text 列（1 个字段——文本模板被管道存入 card_text 表）
+#### card_text 列（2 个字段——文本模板被管道存入 card_text 表）
 
 | 字段 | storage |
 |------|---------|
 | `m_textInHand` | `card_text.raw_text` |
+| `m_cardTextBuilderType` | `card_text.text_builder_type` |
 
 #### card_raw.data JSONB（其余字段——未被抽到独立列，保留在 JSONB 中）
 
@@ -96,7 +97,7 @@ CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动（不删�
 
 ### 6. 写入
 
-原子写入：先写 `artifacts/card_registry.toml.tmp`，再 `os.replace()` 到正式路径。用 `src/infra/toml_format.py` 统一 TOML 序列化。
+原子写入：先写 `config/card_registry.toml.tmp`，再 `os.replace()` 到正式路径。用 `src/infra/toml_format.py` 统一 TOML 序列化。
 
 ---
 
@@ -121,4 +122,4 @@ CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动（不删�
 
 ## 管道恢复策略
 
-idempotent——版本检测通过则跳过。强制重新生成：删除 `artifacts/card_registry.toml` 后重跑。
+idempotent——版本检测通过则跳过。强制重新生成：删除 `config/card_registry.toml` 后重跑。
