@@ -1,32 +1,24 @@
-"""card_race pipeline — import CARD_RACE into PG card_race table."""
+"""card_race pipeline — import CARD_RACE into PG card_race table.
+
+Pure mapping table: race_id → tag_id + sort_order.
+Race names are resolved via tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames'.
+"""
+
+import re
+from pathlib import Path
 
 import psycopg2
 
 from src.infra.dbf import dbf
-from src.infra.enum_extractor import enum_extractor
-from src.infra.game_strings import game_strings
-from src.infra.locale_text import LOCALES, build_locale_text, _pg_escape
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
-from src.infra.strings import strings
-
-DDL_LOCALE_TEXT_TYPE = """
-    DO $$ BEGIN
-        CREATE TYPE locale_text AS (
-            "enUS" TEXT, "deDE" TEXT, "esES" TEXT, "esMX" TEXT,
-            "frFR" TEXT, "itIT" TEXT, "jaJP" TEXT, "koKR" TEXT,
-            "plPL" TEXT, "ptBR" TEXT, "ruRU" TEXT, "thTH" TEXT,
-            "zhCN" TEXT, "zhTW" TEXT
-        );
-    EXCEPTION WHEN duplicate_object THEN NULL;
-    END $$;
-"""
 
 DDL_CARD_RACE = """
-    CREATE TABLE IF NOT EXISTS card_race (
-        race_id INTEGER PRIMARY KEY,
-        tag_id  INTEGER NOT NULL,
-        name    locale_text NOT NULL
+    DROP TABLE IF EXISTS card_race;
+    CREATE TABLE card_race (
+        race_id    INTEGER PRIMARY KEY,
+        tag_id     INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT -1
     )
 """
 
@@ -39,7 +31,8 @@ DDL_PIPELINE_META = """
     )
 """
 
-MAX_WARN = 10
+
+FULL_CS = Path("artifacts/full_cs")
 
 
 def run():
@@ -49,11 +42,13 @@ def run():
 
     conn = step_connect(tracker)
     version_name, core_hash = step_get_version(conn, tracker)
+    if step_check_version(conn, version_name, core_hash, tracker):
+        conn.close()
+        tracker.info("card_race is up to date — skipping")
+        return
     records = step_load_dbf(tracker)
-    tag_race_enum = step_extract_enum(tracker)
-    gs_map = step_load_game_strings(tracker)
-    global_txts = step_load_global_txts(tracker)
-    step_write(conn, records, tag_race_enum, gs_map, global_txts, tracker)
+    sort_order_map = step_extract_sort_order(tracker)
+    step_write(conn, records, sort_order_map, tracker)
     step_write_meta(conn, version_name, core_hash, tracker)
 
     conn.close()
@@ -70,8 +65,6 @@ def step_connect(tracker):
         tracker.fatal(f"PG connection failed: {e}", "card_race 失败", f"PG 连接失败: {e}")
 
     with conn.cursor() as cur:
-        cur.execute(DDL_LOCALE_TEXT_TYPE)
-        cur.execute(DDL_CARD_RACE)
         cur.execute(DDL_PIPELINE_META)
     conn.commit()
     return conn
@@ -94,6 +87,30 @@ def step_get_version(conn, tracker):
     return version_name, core_hash
 
 
+# ── Step 2b: version check ────────────────────────────────────────────────────
+
+def step_check_version(conn, version_name, core_hash, tracker):
+    """Check if card_race is already up to date. Returns True to skip."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'card_race'"
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        tracker.info("card_race: first run, no pipeline_meta record")
+        return False
+
+    meta_version, meta_hash = row
+    if meta_version == version_name and meta_hash == core_hash:
+        tracker.info(f"card_race already up to date ({version_name} / {core_hash})")
+        return True
+
+    tracker.info(f"card_race outdated — meta: {meta_version} / {meta_hash}, "
+                 f"current: {version_name} / {core_hash}")
+    return False
+
+
 # ── Step 3: read CARD_RACE dbf ───────────────────────────────────────────────
 
 def step_load_dbf(tracker):
@@ -109,84 +126,81 @@ def step_load_dbf(tracker):
     return filtered
 
 
-# ── Step 4: extract TAG_RACE enum ────────────────────────────────────────────
+# ── Step 3: extract race sort order from full_cs ─────────────────────────────
 
-def step_extract_enum(tracker):
-    tracker.info("Extracting TAG_RACE enum...")
-    result = enum_extractor.extract("TAG_RACE")
-    if enum_extractor.is_error(result):
-        tracker.error(f"TAG_RACE enum extraction failed: {enum_extractor.error_message(result)} "
-                      f"— race names will degrade to synthetic GLOBAL_KEY")
+def step_extract_sort_order(tracker):
+    """Extract dual-race render order from EntityBase.SortRaceList().
+
+    Returns {race_id: sort_order} dict. Empty dict if extraction fails.
+    """
+    tracker.info("Extracting race sort order from EntityBase.cs...")
+    entity_base = FULL_CS / "EntityBase.cs"
+    if not entity_base.exists():
+        tracker.error(f"{entity_base} not found — run full_cs pipeline first. "
+                      f"All races will have sort_order = -1")
         return {}
-    tracker.info(f"TAG_RACE: {len(result)} enum entries")
-    return result
 
+    text = entity_base.read_text(encoding="utf-8")
 
-# ── Step 5: load s_raceNames game strings ────────────────────────────────────
-
-def step_load_game_strings(tracker):
-    tracker.info("Loading s_raceNames from GameStrings.cs...")
-    result = game_strings.load_map("s_raceNames")
-    if game_strings.is_error(result):
-        tracker.error(f"s_raceNames map failed: {game_strings.error_message(result)} "
-                      f"— GLOBAL_KEY will use GLOBAL_RACE_<ENUM_NAME> pattern")
+    # Match: TAG_RACE[] order = new TAG_RACE[N] { TAG_RACE.XXX, ... };
+    pattern = r'TAG_RACE\[\]\s*\w+\s*=\s*new\s+TAG_RACE\[\d+\]\s*\{(.+?)\};'
+    matches = list(re.finditer(pattern, text, re.DOTALL))
+    if not matches:
+        tracker.error("Could not find SortRaceList order array in EntityBase.cs — "
+                      f"format may have changed. All races will have sort_order = -1")
         return {}
-    tracker.info(f"s_raceNames: {len(result)} entries")
-    return result
+    if len(matches) > 1:
+        tracker.error(f"Found {len(matches)} order array candidates in EntityBase.cs — "
+                      f"expected exactly 1. All races will have sort_order = -1")
+        return {}
 
+    names = re.findall(r'TAG_RACE\.(\w+)', matches[0].group(1))
+    if not names:
+        tracker.error("SortRaceList order array found but empty — "
+                      f"all races will have sort_order = -1")
+        return {}
 
-# ── Step 6: load 14 locale GLOBAL.txt ────────────────────────────────────────
+    # Parse TAG_RACE.cs to map enum name → race_id
+    tag_race_cs = FULL_CS / "TAG_RACE.cs"
+    if not tag_race_cs.exists():
+        tracker.error(f"{tag_race_cs} not found — cannot map enum names to race_id")
+        return {}
 
-def step_load_global_txts(tracker):
-    tracker.info("Loading 14 locale GLOBAL.txt files...")
-    global_txts = {}
-    for loc in LOCALES:
-        result = strings.load(loc, "GLOBAL")
-        if strings.is_error(result):
-            tracker.error(f"GLOBAL.txt not available for locale '{loc}': {strings.error_message(result)} "
-                          f"— all translations for this locale will fall back to GLOBAL_KEY")
-            global_txts[loc] = {}
+    enum_text = tag_race_cs.read_text(encoding="utf-8")
+    name_to_id = {}
+    for em in re.finditer(r'(\w+)\s*=\s*(\d+)', enum_text):
+        name_to_id[em.group(1)] = int(em.group(2))
+
+    sort_order_map = {}
+    for idx, name in enumerate(names):
+        rid = name_to_id.get(name)
+        if rid is None:
+            tracker.warn(f"TAG_RACE.{name} from SortRaceList not found in TAG_RACE.cs enum")
         else:
-            global_txts[loc] = result
-    return global_txts
+            sort_order_map[rid] = idx
+
+    tracker.info(f"Extracted sort order for {len(sort_order_map)} races "
+                 f"({len(names) - len(sort_order_map)} enum names missing)")
+    return sort_order_map
 
 
-# ── Step 7: TRUNCATE + INSERT ────────────────────────────────────────────────
+# ── Step 4: TRUNCATE + INSERT ────────────────────────────────────────────────
 
-def step_write(conn, records, tag_race_enum, gs_map, global_txts, tracker):
+def step_write(conn, records, sort_order_map, tracker):
     tracker.info("Writing card_race table...")
-
-    missed = {}
 
     value_lines = []
     for rec in records:
         race_id = rec["m_ID"]
         tag_id = rec["m_isRaceTagId"]
-
-        # Three-table join: race_id → enum_name → GLOBAL_KEY
-        enum_name = tag_race_enum.get(race_id, "")
-        if enum_name:
-            global_key = gs_map.get(enum_name)
-            if global_key is None:
-                global_key = f"GLOBAL_RACE_{enum_name}"
-        else:
-            global_key = f"RACE_ID_{race_id}"
-
-        name_lt = _build_lt_with_warn(global_txts, global_key, race_id, "name", missed, tracker)
-
-        value_lines.append(f"({race_id},{tag_id},{name_lt})")
-
-    # Summary
-    for (loc, field), (warned, total) in sorted(missed.items()):
-        if total > 0:
-            tracker.info(f"GLOBAL_KEY miss summary [{field}]: {total} keys not found in {loc} "
-                         f"(fallback to GLOBAL_KEY value)")
+        sort_order = sort_order_map.get(race_id, -1)
+        value_lines.append(f"({race_id},{tag_id},{sort_order})")
 
     try:
         with conn.cursor() as cur:
-            cur.execute("TRUNCATE card_race")
+            cur.execute(DDL_CARD_RACE)
             if value_lines:
-                sql = ("INSERT INTO card_race (race_id, tag_id, name) VALUES "
+                sql = ("INSERT INTO card_race (race_id, tag_id, sort_order) VALUES "
                        + ",".join(value_lines))
                 cur.execute(sql)
         conn.commit()
@@ -206,30 +220,7 @@ def step_write(conn, records, tag_race_enum, gs_map, global_txts, tracker):
     tracker.info(f"Written {count} rows to card_race")
 
 
-def _build_lt_with_warn(global_txts, global_key, entity_id, field_name, missed, tracker):
-    """Build a locale_text SQL expression with GLOBAL_KEY fallback and warning tracking.
-    If global_key is empty, quietly returns empty string (source data has no value).
-    """
-    def getter(loc):
-        if not global_key:
-            return ""
-        val = global_txts[loc].get(global_key)
-        if val is not None:
-            return val
-        key = (loc, field_name)
-        warned, total = missed.get(key, (0, 0))
-        total += 1
-        if warned < MAX_WARN:
-            tracker.warn(f"{field_name} id={entity_id} '{global_key}': not in {loc} GLOBAL.txt — "
-                         f"falling back to GLOBAL_KEY")
-            warned += 1
-        missed[key] = (warned, total)
-        return global_key
-
-    return build_locale_text(getter)
-
-
-# ── Step 8: write pipeline_meta ──────────────────────────────────────────────
+# ── Step 5: write pipeline_meta ──────────────────────────────────────────────
 
 def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")

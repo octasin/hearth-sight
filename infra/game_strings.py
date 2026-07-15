@@ -20,6 +20,31 @@ class GameStringsModule(InfraModule):
         """Return True if GameStrings.cs was loaded successfully."""
         return not self.is_error(self._source)
 
+    def discover_maps(self):
+        """Discover all s_*Names Map variables.
+
+        Scans GameStrings.cs for all ``Map<EnumType, string>`` variable
+        declarations and returns a mapping from variable name to enum class.
+
+        Returns:
+            dict[str, str] | ErrorSentinel: ``{variant_name: enum_class}``,
+            e.g. ``{"s_raceNames": "TAG_RACE",
+            "s_gameModeNames": "RewardItem.UnlockableGameMode"}``.
+        """
+        source = self._source
+        if self.is_error(source):
+            return source
+
+        maps: dict[str, str] = {}
+        # Matches: Map<TAG_RACE, string> s_raceNames
+        # Also handles nested types: Map<RewardItem.UnlockableGameMode, string> s_gameModeNames
+        for m in re.finditer(r'Map<([\w.]+),\s*string>\s+(\w+)', source):
+            maps[m.group(2)] = m.group(1)
+
+        if not maps:
+            return self._err("No Map<EnumType, string> declarations found in GameStrings.cs")
+        return maps
+
     def load_map(self, map_name: str):
         source = self._source
         if self.is_error(source):

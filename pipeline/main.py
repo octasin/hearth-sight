@@ -26,6 +26,7 @@ STEPS = [
     # 数据依赖 version
     ("keyword_text",     "keyword_text",     ["version"],                                                 "src.pipeline.keyword_text"),
     ("card_race",        "card_race",        ["version"],                                                 "src.pipeline.card_race"),
+    ("tag_enum",         "tag_enum",         ["version", "full_cs"],                                      "src.pipeline.tag_enum"),
     ("card_raw",         "card_raw",         ["version"],                                                 "src.pipeline.card_raw"),
     # 数据依赖 version + card_raw
     ("card_tag",         "card_tag",         ["version", "card_raw"],                                     "src.pipeline.card_tag"),
