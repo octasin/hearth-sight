@@ -1,0 +1,449 @@
+"""Tag editor API — list, detail, update, reference, code-refs, cards."""
+
+import json
+import os
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import psycopg2
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from ...infra.pg import connect
+
+router = APIRouter(prefix="/api")
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+
+_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
+_KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "knowledge" / "notes" / "tags" / "by_id"
+_CODE_REFS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "tag_code_refs.toml"
+_CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
+
+# ── Constants ─────────────────────────────────────────────────────────────────
+
+VALID_STATUSES = {"new", "pending", "done", "review", "retired"}
+VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id"}
+TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _load_registry() -> dict[str, Any]:
+    with open(_REGISTRY_PATH, "rb") as f:
+        return tomllib.load(f)
+
+
+def _save_registry(data: dict[str, Any]) -> None:
+    """Atomic write: .tmp → os.replace."""
+    import tomli_w
+    tmp = _REGISTRY_PATH.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        tomli_w.dump(data, f)
+    os.replace(str(tmp), str(_REGISTRY_PATH))
+
+
+def _get_pg() -> Any:
+    return connect()
+
+
+# ── GET /api/tags — list ──────────────────────────────────────────────────────
+
+@router.get("/tags")
+def list_tags(
+    search: str = Query(""),
+    status: list[str] = Query([]),
+    type: list[str] = Query([], alias="type"),
+    sort: str = Query("id"),
+    order: str = Query("asc"),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(50, ge=1, le=200),
+):
+    registry = _load_registry()
+    tags_data = registry.get("tags", {})
+
+    # Collect all tags
+    rows: list[dict] = []
+    for tag_id, tag in tags_data.items():
+        rows.append({
+            "id": int(tag_id),
+            "game_tag_name": tag.get("game_tag_name", ""),
+            "name": tag.get("name", ""),
+            "type": tag.get("type", "unknown"),
+            "status": tag.get("status", "new"),
+            "card_count": tag.get("card_count", 0),
+        })
+
+    # Filter: status
+    if status:
+        status_set = set(status)
+        rows = [r for r in rows if r["status"] in status_set]
+
+    # Filter: type
+    if type:
+        type_set = set(type)
+        rows = [r for r in rows if r["type"] in type_set]
+
+    # Filter: search
+    if search:
+        q = search.lower()
+        rows = [
+            r for r in rows
+            if q in str(r["id"])
+            or q in r["name"].lower()
+            or q in r["game_tag_name"].lower()
+        ]
+
+    # Sort
+    reverse = order == "desc"
+    sort_key = sort if sort in ("id", "name", "game_tag_name", "type", "status", "card_count") else "id"
+    if sort_key in ("id", "card_count"):
+        rows.sort(key=lambda r: r[sort_key] or 0, reverse=reverse)
+    else:
+        rows.sort(key=lambda r: str(r.get(sort_key, "")).lower(), reverse=reverse)
+
+    total = len(rows)
+
+    # Paginate
+    start = (page - 1) * per_page
+    end = start + per_page
+    page_rows = rows[start:end]
+
+    return {"tags": page_rows, "total": total, "page": page, "per_page": per_page}
+
+
+# ── GET /api/tags/{id} ──────────────────────────────────────────────────────
+
+@router.get("/tags/{tag_id}")
+def get_tag(tag_id: int):
+    registry = _load_registry()
+    tags_data = registry.get("tags", {})
+    key = str(tag_id)
+    if key not in tags_data:
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    tag = dict(tags_data[key])
+    tag["id"] = tag_id
+
+    # Check reference exists
+    tag["has_reference"] = _find_reference_file(tag_id) is not None
+
+    # Get metadata for enum_ref/bit_enum dropdowns
+    meta = registry.get("metadata", {})
+    enum_keys = [k for k in meta if k.startswith("s_")]
+    tag["_meta_enum_keys"] = enum_keys
+
+    return tag
+
+
+# ── PATCH /api/tags/{id} ──────────────────────────────────────────────────────
+
+@router.patch("/tags/{tag_id}")
+async def update_tag(tag_id: int, request: Request):
+    body = await request.json()
+    registry = _load_registry()
+    tags_data = registry.get("tags", {})
+    key = str(tag_id)
+    if key not in tags_data:
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    tag = tags_data[key]
+
+    # Validate type
+    new_type = body.get("type", tag.get("type", "unknown"))
+    if new_type not in VALID_TYPES:
+        raise HTTPException(400, f"invalid type: {new_type}")
+
+    # Validate type-linked fields
+    meta = registry.get("metadata", {})
+    enum_keys = [k for k in meta if k.startswith("s_")]
+    extra_field = TYPE_EXTRA_MAP.get(new_type)
+    if extra_field:
+        extra_val = body.get(extra_field)
+        if extra_val and extra_val not in enum_keys:
+            raise HTTPException(400, f"{extra_field} '{extra_val}' not in metadata")
+
+    # Apply human-editable fields
+    for field in ("name", "type", "enum_ref", "bit_enum", "bool_kind", "description"):
+        if field in body:
+            tag[field] = body[field]
+
+    # aliases — replace if provided
+    if "aliases" in body:
+        tag["aliases"] = body["aliases"]
+
+    # Type change → clear stale extra fields
+    for extra, ref_field in TYPE_EXTRA_MAP.items():
+        if extra != new_type:
+            tag.pop(ref_field, None)
+
+    _save_registry(registry)
+    return {"ok": True}
+
+
+# ── GET /api/tags/{id}/value-labels — lightweight, for frontend recompute ──────
+
+@router.get("/tags/{tag_id}/value-labels")
+def get_value_labels(tag_id: int):
+    """Return enum labels for the tag's current type/enum_ref/bit_enum."""
+    registry = _load_registry()
+    tag = registry.get("tags", {}).get(str(tag_id))
+    if tag is None:
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    tag_type = tag.get("type", "unknown")
+    labels: dict[str, str] = {}
+
+    if tag_type == "enum":
+        enum_ref = tag.get("enum_ref", "")
+    elif tag_type == "bitfield":
+        enum_ref = tag.get("bit_enum", "")
+    else:
+        enum_ref = ""
+
+    if enum_ref:
+        conn = _get_pg()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT value, (label).\"zhCN\" FROM tag_enum WHERE variant = %s",
+                (enum_ref,),
+            )
+            labels = {str(row[0]): row[1] for row in cur.fetchall()}
+        finally:
+            conn.close()
+
+    return {"tag_type": tag_type, "labels": labels}
+
+
+# ── GET /api/tags/{id}/reference ─────────────────────────────────────────────
+
+_REF_PATTERN = re.compile(r"^tag(\d+)(?:_|\.)")
+
+def _find_reference_file(tag_id: int) -> Path | None:
+    """Find knowledge note for tag_id.
+
+    Matches: tag008.md, tag017_PLAYSTATE.md, 1427.md.
+    """
+    for f in _KNOWLEDGE_DIR.iterdir():
+        if not f.is_file() or f.suffix != ".md":
+            continue
+        m = _REF_PATTERN.match(f.name)
+        if m and int(m.group(1)) == tag_id:
+            return f
+    plain = _KNOWLEDGE_DIR / f"{tag_id}.md"
+    if plain.exists():
+        return plain
+    return None
+
+
+@router.get("/tags/{tag_id}/reference")
+def get_reference(tag_id: int):
+    ref_file = _find_reference_file(tag_id)
+    if ref_file is None:
+        raise HTTPException(404, "no reference article")
+    content = ref_file.read_text(encoding="utf-8")
+    return {"content": content, "filename": ref_file.name}
+
+
+# ── GET /api/tags/{id}/code-refs ─────────────────────────────────────────────
+
+def _load_code_refs() -> dict:
+    """Load tag_code_refs.toml. Returns empty dict if file doesn't exist."""
+    if not _CODE_REFS_PATH.exists():
+        return {}
+    with open(_CODE_REFS_PATH, "rb") as f:
+        return tomllib.load(f)
+
+
+@router.get("/tags/{tag_id}/code-refs")
+def get_code_refs(tag_id: int):
+    registry = _load_registry()
+    if str(tag_id) not in registry.get("tags", {}):
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    refs = _load_code_refs()
+    sections = refs.get(str(tag_id), {}).get("sections", [])
+
+    # Read code from source files on demand
+    full_cs_dir = _CODE_REFS_PATH.parent / "full_cs"
+    enriched: list[dict] = []
+    for s in sections:
+        file = s.get("file", "")
+        snippet_start = s.get("snippet_start", 1)
+        snippet_end = s.get("snippet_end", snippet_start)
+        code = ""
+        fpath = full_cs_dir / file
+        if fpath.exists():
+            try:
+                all_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+                code = "".join(all_lines[snippet_start - 1 : snippet_end])
+            except Exception:
+                pass
+        enriched.append({
+            "file": file,
+            "lines": s.get("lines", []),
+            "snippet_start": snippet_start,
+            "snippet_end": snippet_end,
+            "title": s.get("title", ""),
+            "code": code,
+        })
+
+    return {"sections": enriched}
+
+
+# ── GET /api/tags/{id}/cards ─────────────────────────────────────────────────
+
+@router.get("/tags/{tag_id}/cards")
+def get_tag_cards(
+    tag_id: int,
+    value_filter: str = Query(""),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    # Get tag info for enum name lookup
+    registry = _load_registry()
+    tag = registry.get("tags", {}).get(str(tag_id))
+    if tag is None:
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    tag_type = tag.get("type", "unknown")
+    enum_name = tag.get("game_tag_name", "")
+    meta = registry.get("metadata", {})
+    enum_ref = tag.get("enum_ref", "")
+    bit_enum = tag.get("bit_enum", "")
+
+    conn = _get_pg()
+    try:
+        cur = conn.cursor()
+
+        # Build WHERE from value_filter using parse_number_value
+        where_parts = ["ct.tag_id = %s"]
+        params: list[Any] = [tag_id]
+
+        if value_filter:
+            from ..search.parser import parse_number_value
+
+            and_groups = [g.strip() for g in value_filter.split("&")]
+            for group in and_groups:
+                parsed = parse_number_value(group)
+                if parsed is None:
+                    continue
+                op, p = parsed
+                if op == "compound":
+                    sub_parts = []
+                    for cond in p["conditions"]:
+                        cond_op = cond[0]
+                        if cond_op == "eq":
+                            sub_parts.append("ct.tag_value = %s")
+                            params.append(cond[1])
+                        elif cond_op == "gte":
+                            sub_parts.append("ct.tag_value >= %s")
+                            params.append(cond[1])
+                        elif cond_op == "lte":
+                            sub_parts.append("ct.tag_value <= %s")
+                            params.append(cond[1])
+                        elif cond_op == "gt":
+                            sub_parts.append("ct.tag_value > %s")
+                            params.append(cond[1])
+                        elif cond_op == "lt":
+                            sub_parts.append("ct.tag_value < %s")
+                            params.append(cond[1])
+                        elif cond_op == "between":
+                            sub_parts.append("ct.tag_value BETWEEN %s AND %s")
+                            params.append(cond[1])
+                            params.append(cond[2])
+                    if sub_parts:
+                        where_parts.append("(" + " OR ".join(sub_parts) + ")")
+
+        where_clause = " AND ".join(where_parts)
+
+        # Query cards (using latest version)
+        cur.execute(f"""
+            SELECT ct.dbf_id, ct.tag_value, ct.is_power_keyword, ct.is_reference,
+                   (cr.name)."zhCN", cr.guid, (ctx.plain_text)."zhCN"
+            FROM card_tag ct
+            JOIN card_raw cr ON cr.dbf_id = ct.dbf_id
+            LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
+            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+              AND {where_clause}
+            ORDER BY ct.dbf_id ASC
+            LIMIT %s OFFSET %s
+        """, params + [limit, offset])
+
+        cards = []
+        for row in cur.fetchall():
+            cards.append({
+                "dbf_id": row[0],
+                "tag_value": row[1],
+                "is_power_keyword": row[2],
+                "is_reference": row[3],
+                "name": row[4],
+                "guid": row[5],
+                "text": row[6],
+            })
+
+        # Value distribution for filter dropdown
+        cur.execute(f"""
+            SELECT ct.tag_value, COUNT(*)
+            FROM card_tag ct
+            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+              AND ct.tag_id = %s
+            GROUP BY ct.tag_value
+            ORDER BY COUNT(*) DESC
+            LIMIT 50
+        """, (tag_id,))
+        value_dist = {str(row[0]): row[1] for row in cur.fetchall()}
+
+        # Total count
+        cur.execute(f"""
+            SELECT COUNT(*) FROM card_tag ct
+            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+              AND {where_clause}
+        """, params)
+        total = cur.fetchone()[0]
+
+        # Enrich value labels from tag_enum if available
+        value_labels: dict[str, str] = {}
+        if enum_ref:
+            try:
+                cur.execute(
+                    "SELECT value, (label).\"zhCN\" FROM tag_enum WHERE variant = %s",
+                    (enum_ref,),
+                )
+                value_labels = {str(row[0]): row[1] for row in cur.fetchall()}
+            except Exception:
+                pass
+
+        # Second pass: compute value_display + has_image per card
+        for c in cards:
+            tv = c["tag_value"]
+            if tag_type == "bitfield" and value_labels:
+                bits = []
+                v = int(tv)
+                for bit_str, label in value_labels.items():
+                    bit = int(bit_str)
+                    if bit != 0 and (v & bit) == bit:
+                        bits.append(f"{label} [{bit}]")
+                        v &= ~bit
+                if bits:
+                    c["value_display"] = "  ".join(bits)
+                elif v:
+                    c["value_display"] = "  ".join(bits + [f"[ {v} ]"])
+                else:
+                    c["value_display"] = "0"
+            else:
+                label = value_labels.get(str(tv))
+                c["value_display"] = f"{label} [{tv}]" if label else f"[ {tv} ]"
+            c["has_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}.webp").exists()
+
+        return {
+            "cards": cards,
+            "total": total,
+            "value_distribution": value_dist,
+            "value_labels": value_labels,
+        }
+
+    finally:
+        conn.close()

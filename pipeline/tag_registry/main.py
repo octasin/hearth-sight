@@ -176,35 +176,10 @@ def step3_game_tag(tracker, old_tags, version_name):
                 tag["review_reason"] = "已退役 tag 重新出现"
                 status_changed.add(tag_id)
 
-        # Generate/refresh aliases
-        aliases = build_aliases(enum_name, tags[tag_id].get("aliases", []))
-        tags[tag_id]["aliases"] = aliases
-
     tracker.info(f"GAME_TAG: {len(result)} enum entries, {len(tags)} total tags")
     return tags, seen_in_game_tag, status_changed
 
 
-def build_aliases(enum_name, existing_aliases):
-    """Generate aliases: [lower, UPPER] + preserve human-added entries, dedupe."""
-    base = []
-    lower = enum_name.lower()
-    upper = enum_name.upper()
-    if lower not in base:
-        base.append(lower)
-    if upper not in base:
-        base.append(upper)
-
-    auto_set = {lower, upper}
-    preserved = [a for a in existing_aliases if a not in auto_set]
-
-    result = base + preserved
-    seen = set()
-    deduped = []
-    for a in result:
-        if a not in seen:
-            seen.add(a)
-            deduped.append(a)
-    return deduped
 
 
 # ── Step 4: metadata registration ───────────────────────────────────────────────

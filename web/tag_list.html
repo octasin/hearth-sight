@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tag Registry Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/tokens.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+button { font: inherit; cursor: pointer; border: none; outline: none; background: none; }
+input { font: inherit; outline: none; }
+
+@font-face {
+  font-family: 'FZLanTingHeiS-B-GB';
+  src: url('https://nie.res.netease.com/comm/js/leihuo/fonts/FZLanTingHeiSBGB-Regular.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: 'Belwe Bold';
+  src: url('https://hs.res.netease.com/pc/zt/20241016190615/assets/Belwe_Bold_2ac8b634.woff') format('woff');
+  font-weight: normal; font-style: normal;
+}
+
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 16px;
+  height: 40px; padding: 0 20px;
+  background: var(--color-surface-nav); color: var(--color-text-inverse);
+  font-size: var(--text-sm);
+}
+.topbar-brand {
+  font-family: var(--font-display);
+  font-size: 15px; color: var(--color-accent-highlight);
+  letter-spacing: 0.5px;
+}
+.topbar-spacer { flex: 1; }
+.topbar-subtitle { font-size: var(--text-xs); color: rgba(255,255,255,.45); }
+.topbar-btn {
+  padding: 3px 12px; border-radius: var(--radius-xs);
+  border: 1px solid rgba(255,255,255,.2);
+  color: rgba(255,255,255,.7); font-size: var(--text-xs);
+  transition: all .12s;
+}
+.topbar-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+
+.filter-bar { padding: 14px 32px 0; max-width: 1500px; margin: 0 auto; }
+.search-input {
+  width: 320px; padding: 7px 12px; border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised); color: var(--color-text);
+  font-size: var(--text-sm);
+}
+.search-input:focus { border-color: var(--color-text); }
+.search-input::placeholder { color: var(--color-text-muted); }
+
+.chip-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.chip-label { font-size: 10px; font-weight: 700; color: var(--color-text-muted); text-transform: uppercase; min-width: 24px; flex-shrink: 0; }
+.chip { padding: 2px 10px; border-radius: var(--radius-pill); font-size: 11px; cursor: pointer; user-select: none; border: 1px solid var(--color-border-subtle); color: var(--color-text-muted); transition: all .12s; }
+.chip:hover { border-color: var(--color-border); color: var(--color-text); }
+.chip.on { background: var(--color-text); color: var(--color-text-inverse); border-color: var(--color-text); }
+
+.results-bar { padding: 12px 32px 6px; max-width: 1500px; margin: 0 auto; font-size: var(--text-xs); color: var(--color-text-muted); }
+.results-bar strong { color: var(--color-text); font-weight: 600; }
+
+.table-wrap { padding: 0 32px 60px; max-width: 1500px; margin: 0 auto; }
+.tag-table { width: 100%; border-collapse: collapse; }
+.tag-table thead { position: sticky; top: 40px; z-index: 10; }
+.tag-table th {
+  text-align: left; padding: 7px 10px;
+  font-size: 10px; font-weight: 700; color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  background: var(--color-surface);
+  border-bottom: 2px solid var(--color-border);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+.tag-table th:hover { color: var(--color-text); }
+.tag-table th .sort-arrow { margin-left: 2px; opacity: 0.3; }
+.tag-table th.sorted .sort-arrow { opacity: 1; }
+
+.tag-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-sm); vertical-align: middle; }
+.tag-table tbody tr { transition: background .08s; }
+.tag-table tbody tr:hover { background: var(--color-surface-hover); cursor: pointer; }
+
+.td-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); width: 64px; }
+.td-status { font-size: var(--text-xs); white-space: nowrap; width: 80px; }
+.td-type { font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; width: 80px; }
+.td-gtag { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 200px; }
+.td-name { font-weight: 600; color: var(--color-text); }
+.td-count { text-align: right; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); width: 64px; }
+
+.status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: middle; position: relative; top: -1px; }
+.status-dot.done { background: var(--color-status-new); }
+.status-dot.pending { background: var(--color-status-pending); }
+.status-dot.new { background: var(--color-accent); }
+.status-dot.review { background: var(--color-status-changed); }
+.status-dot.retired { background: var(--color-text-muted); }
+
+.load-marker { text-align: center; padding: 20px 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="topbar-brand">炉石卡查</span>
+  <span class="topbar-spacer"></span>
+  <span class="cs-text" id="cs-indicator"><span class="cs-dot gray"></span>连接中...</span>
+  </header>
+
+<div class="filter-bar">
+  <input class="search-input" id="search" placeholder="搜索 ID / name / game_tag ...">
+  <div class="chip-row" id="status-chips"></div>
+  <div class="chip-row" id="type-chips"></div>
+</div>
+
+<div class="results-bar" id="results-bar">加载中...</div>
+
+<div class="table-wrap">
+  <table class="tag-table">
+    <thead>
+      <tr>
+        <th data-sort="id" style="width:64px;">ID <span class="sort-arrow">↑</span></th>
+        <th data-sort="status" style="width:80px;">状态</th>
+        <th data-sort="type" style="width:80px;">类型</th>
+        <th data-sort="game_tag_name" style="width:200px;">game_tag</th>
+        <th data-sort="name">name</th>
+        <th data-sort="card_count" style="width:64px;text-align:right;">卡牌数</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="load-marker" id="load-marker"></div>
+</div>
+
+<script>
+var STATUSES = ['new', 'pending', 'done', 'review', 'retired'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id'];
+
+var state = {
+  search: '', sort: 'id', order: 'asc', page: 0, rows: [], loading: false, hasMore: true,
+  selStatus: new Set(STATUSES), selTypes: new Set(TYPES),
+};
+
+// ── Chip UI ──
+function buildChips(parentId, options, selected) {
+  var el = document.getElementById(parentId);
+  el.innerHTML = '<span class="chip-label">' + (parentId === 'status-chips' ? '状态' : '类型') + '</span>';
+  options.forEach(function(o) {
+    var chip = document.createElement('span');
+    chip.className = 'chip' + (selected.has(o) ? ' on' : '');
+    chip.textContent = o;
+    chip.addEventListener('click', function() {
+      if (selected.has(o)) selected.delete(o); else selected.add(o);
+      chip.classList.toggle('on');
+      state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+    });
+    el.appendChild(chip);
+  });
+}
+
+// ── Search ──
+var searchTimer;
+document.getElementById('search').addEventListener('input', function() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function() {
+    state.search = document.getElementById('search').value;
+    state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+  }, 300);
+});
+
+// ── Sort ──
+document.querySelectorAll('th[data-sort]').forEach(function(th) {
+  th.addEventListener('click', function() {
+    var s = this.dataset.sort;
+    if (state.sort === s) state.order = state.order === 'asc' ? 'desc' : 'asc';
+    else { state.sort = s; state.order = 'asc'; }
+    state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+    document.querySelectorAll('th').forEach(function(h) { h.classList.remove('sorted'); });
+    this.classList.add('sorted');
+  });
+});
+
+// ── Load ──
+function loadPage() {
+  if (state.loading || !state.hasMore) return;
+  state.loading = true;
+  var params = new URLSearchParams();
+  if (state.search) params.set('search', state.search);
+  state.selStatus.forEach(function(s) { params.append('status', s); });
+  state.selTypes.forEach(function(t) { params.append('type', t); });
+  params.set('sort', state.sort);
+  params.set('order', state.order);
+  params.set('page', state.page + 1);
+  params.set('per_page', '50');
+
+  fetch('/api/tags?' + params)
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (state.page === 0) state.rows = [];
+      var newRows = data.tags || [];
+      state.rows = state.rows.concat(newRows);
+      state.page = data.page;
+      state.hasMore = state.page * data.per_page < data.total;
+      state.loading = false;
+      render();
+    })
+    .catch(function(e) { console.error(e); state.loading = false; });
+}
+
+function render() {
+  var html = '';
+  state.rows.forEach(function(t) {
+    html += '<tr data-id="' + t.id + '">' +
+      '<td class="td-id">' + t.id + '</td>' +
+      '<td class="td-status"><span class="status-dot ' + t.status + '"></span>' + t.status + '</td>' +
+      '<td class="td-type">' + (t.type || '') + '</td>' +
+      '<td class="td-gtag">' + (t.game_tag_name || '') + '</td>' +
+      '<td class="td-name">' + (t.name || '') + '</td>' +
+      '<td class="td-count">' + (t.card_count || 0).toLocaleString() + '</td>' +
+    '</tr>';
+  });
+  document.getElementById('tbody').innerHTML = html;
+
+  var total = state.rows.length > 0 ? (state.hasMore ? state.rows.length + '+' : state.rows.length) : 0;
+  var totalAll = state.page > 0 ? '共 ' + (state.hasMore ? (state.page * 50 + '+') : state.rows.length) + ' 条' : '...';
+  document.getElementById('results-bar').innerHTML = totalAll + ' · 左键编辑 &nbsp;·&nbsp; 右键新窗口';
+  document.getElementById('load-marker').textContent = state.hasMore ? '↓ 滚动加载更多 ...' : '已全部加载';
+
+  // Row clicks
+  document.getElementById('tbody').querySelectorAll('tr').forEach(function(tr) {
+    tr.addEventListener('click', function() {
+      location.href = '/web/tag_editor.html#' + tr.dataset.id;
+    });
+    tr.addEventListener('contextmenu', function(e) {
+      e.preventDefault();
+      window.open('/web/tag_editor.html#' + tr.dataset.id, '_blank');
+    });
+  });
+}
+
+// ── Infinite scroll ──
+var scrollTimer;
+window.addEventListener('scroll', function() {
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(function() {
+    var marker = document.getElementById('load-marker');
+    var rect = marker.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 200) loadPage();
+  }, 100);
+});
+
+// ── Init ──
+buildChips('status-chips', STATUSES, state.selStatus);
+buildChips('type-chips', TYPES, state.selTypes);
+document.querySelector('th[data-sort="id"]').classList.add('sorted');
+loadPage();
+</script>
+
+<script src="/web/connection_monitor.js"></script>
+<script>
+HearthstoneConnection.onStateChange(function(state, fails) {
+  var el = document.getElementById("cs-indicator");
+  if (!el) return;
+  if (state === "stable") { el.style.display = "none"; return; }
+  var map = {unstable: ["orange", "连接中..."], reconnecting: ["orange", "重连(" + fails + ")"], disconnected: ["red", "已断开"]};
+  var p = map[state] || ["gray", "..."];
+  el.style.display = "";
+  el.innerHTML = '<span class="cs-dot ' + p[0] + '"></span>' + p[1];
+});
+HearthstoneConnection.start();
+</script>
+</body>
+</html>
