@@ -9,6 +9,7 @@ from pathlib import Path
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
+from src.infra.version_check import get_current_version
 
 from .scope import read_state, determine_scope, detect_changes
 from .entries import load_cards, generate_entries
@@ -38,12 +39,15 @@ def run():
     logger = setup_logger("card_image")
     tracker = ErrorTracker(logger)
 
-    conn = step_get_version(tracker)
+    # Compute version from game files (not PG)
+    version_name, core_hash = get_current_version(tracker)
+    step_check_complete(version_name, core_hash, tracker)
+
     game_root = step_get_game_path(tracker)
+    conn = step_get_version(tracker)
 
     try:
-        version_id, version_name, core_hash = _get_latest_version(conn)
-        step_check_complete(version_name, core_hash, tracker)
+        version_id = _get_version_id(conn, version_name, core_hash, tracker)
         scope, prev_version_id = step_determine_scope(conn, tracker)
         blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
         dbf_ids, deleted_ids = step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
@@ -108,13 +112,18 @@ def step_check_complete(version_name, core_hash, tracker):
         tracker.summary_and_exit()
 
 
-def _get_latest_version(conn):
+def _get_version_id(conn, version_name, core_hash, tracker):
+    """Look up version_id from PG by version_name + core_hash."""
     with conn.cursor() as cur:
-        cur.execute("SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute(
+            "SELECT id FROM version WHERE version_name = %s AND core_hash = %s ORDER BY id DESC LIMIT 1",
+            (version_name, core_hash),
+        )
         row = cur.fetchone()
         if row is None:
-            raise RuntimeError("version table is empty — run version pipeline first")
-        return row[0], row[1], row[2]
+            tracker.fatal("No version row — run version pipeline first",
+                          "card_image 失败", "version 表为空，请先运行 version 管道")
+        return row[0]
 
 
 def step_determine_scope(conn, tracker):

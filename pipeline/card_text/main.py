@@ -11,6 +11,7 @@ from src.pipeline.card_text.renderer import build_text
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
+from src.infra.version_check import get_current_version
 
 from ._codegen import (
     renderer_git_diff,
@@ -28,12 +29,14 @@ def run():
     logger = setup_logger("card_text")
     tracker = ErrorTracker(logger)
 
+    # Compute version from game files (not PG)
+    version_name, core_hash = get_current_version(tracker)
+
     conn = step_connect(tracker)
-    version_id = step_get_version(conn, tracker)
+    version_id = step_get_version_id(conn, version_name, core_hash, tracker)
     step_check_card_raw(conn, version_id, tracker)
 
     # Decompile check before rendering — detect C# changes
-    version_name, core_hash = step_get_version_info(conn, version_id, tracker)
     cs_changed = step_decompile_check(version_name, core_hash, tracker)
 
     if cs_changed:
@@ -119,29 +122,23 @@ def step_connect(tracker):
 
 # ── Step 2: version lookup ─────────────────────────────────────────────────────
 
-def step_get_version(conn, tracker):
-    tracker.info("Looking up latest version...")
+def step_get_version_id(conn, version_name, core_hash, tracker):
+    """Look up version_id from PG by computed version_name + core_hash."""
+    tracker.info("Looking up version_id in PG...")
     with conn.cursor() as cur:
-        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute(
+            "SELECT id FROM version WHERE version_name = %s AND core_hash = %s ORDER BY id DESC LIMIT 1",
+            (version_name, core_hash),
+        )
         row = cur.fetchone()
         if row is None:
             tracker.fatal(
-                "No version row found", "card_text 失败",
+                "No version row found — run version pipeline first", "card_text 失败",
                 "version 表为空，请先运行 version 管道",
             )
         version_id = row[0]
         tracker.info(f"version_id = {version_id}")
         return version_id
-
-
-def step_get_version_info(conn, version_id, tracker):
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT version_name, core_hash FROM version WHERE id = %s",
-            (version_id,),
-        )
-        row = cur.fetchone()
-        return row[0], row[1]
 
 
 # ── Step 3: verify card_raw has data ───────────────────────────────────────────

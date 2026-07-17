@@ -13,6 +13,7 @@ from src.infra.toml_format import format_toml_value as _format_toml_value
 from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
+from src.infra.version_check import get_current_version, toml_is_fresh
 
 STORE_PATH = "config/tag_registry.toml"
 
@@ -58,16 +59,26 @@ def run():
 # ── Step 1: version detection ───────────────────────────────────────────────────
 
 def step1_version(tracker):
-    """Check PG version table. Return (version_id, version_name, core_hash) or (None, None, None) if skip."""
+    """Compute version from game files, check TOML freshness. Return (version_id, version_name, core_hash) or (None, None, None) if skip."""
     tracker.info("Step 1: version detection")
 
+    version_name, core_hash_value = get_current_version(tracker)
+
+    if toml_is_fresh(STORE_PATH, version_name, core_hash_value):
+        tracker.info("Already processed — skipping")
+        return None, None, None
+
+    # Look up version_id from PG (needed for card_tag queries)
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
     except (psycopg2.Error, RuntimeError) as e:
         tracker.fatal(f"PG connection failed: {e}", "tag_registry 失败", f"PG 连接失败: {e}")
 
     with conn.cursor() as cur:
-        cur.execute("SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute(
+            "SELECT id FROM version WHERE version_name = %s AND core_hash = %s ORDER BY id DESC LIMIT 1",
+            (version_name, core_hash_value),
+        )
         row = cur.fetchone()
     conn.close()
 
@@ -75,21 +86,8 @@ def step1_version(tracker):
         tracker.fatal("No version row — run version pipeline first",
                       "tag_registry 失败", "version 表为空，请先运行 version 管道")
 
-    version_id, version_name, core_hash_value = row
-    tracker.info(f"Latest version: id={version_id} name={version_name} hash={core_hash_value}")
-
-    # Check if already processed
-    if os.path.exists(STORE_PATH):
-        try:
-            with open(STORE_PATH, "rb") as f:
-                existing = tomllib.load(f)
-            meta = existing.get("metadata", {})
-            if meta.get("version") == version_name and meta.get("core_hash") == core_hash_value:
-                tracker.info(f"Already processed — version {version_name} + core_hash match, skipping")
-                return None, None, None
-        except (tomllib.TOMLDecodeError, OSError):
-            tracker.info("Existing tag_registry.toml unreadable — reprocessing")
-
+    version_id = row[0]
+    tracker.info(f"PG version_id = {version_id}")
     return version_id, version_name, core_hash_value
 
 

@@ -10,10 +10,10 @@ from pathlib import Path
 from src.infra.enum_extractor import enum_extractor
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
+from src.infra.version_check import get_current_version, toml_is_fresh
 
 FULL_CS_DIR = paths.root() / "artifacts" / "full_cs"
 OUTPUT_PATH = paths.root() / "artifacts" / "tag_code_refs.toml"
-MAX_SNIPPET_LINES = 200
 MIN_BODY_LINES = 4
 GAME_TAG_PATTERN = re.compile(r"GAME_TAG\.(\w+)")
 METHOD_NAME_PATTERN = re.compile(r"(\w+)\s*\(")
@@ -328,12 +328,6 @@ def _extract(lines: list[str], hit_line: int, scope: _Scope | None) -> tuple[str
         start = scope.sig_start - 1
         end = scope.end_line - 1
 
-    if end - start + 1 > MAX_SNIPPET_LINES:
-        center = hit_line - 1
-        half = MAX_SNIPPET_LINES // 2
-        start = max(start, center - half)
-        end = min(end, start + MAX_SNIPPET_LINES - 1)
-
     code = "".join(lines[start: end + 1])
     return code, start + 1, end + 1
 
@@ -345,6 +339,8 @@ def _extract(lines: list[str], hit_line: int, scope: _Scope | None) -> tuple[str
 def _write_toml(
     hits_by_tag: dict[int, list[tuple[list[int], str, str, str, int, int]]],
     tracker: ErrorTracker,
+    version_name: str = "",
+    core_hash_value: str = "",
 ):
     """Write tag_code_refs.toml — references only (file + lines + range + title).
 
@@ -357,6 +353,8 @@ def _write_toml(
     parts.append(f"# {datetime.now(timezone.utc).isoformat()}\n")
     parts.append("")
     parts.append("[metadata]")
+    parts.append(f'version = "{version_name}"')
+    parts.append(f'core_hash = "{core_hash_value}"')
     parts.append(f'generated_at = "{datetime.now(timezone.utc).isoformat()}"')
     parts.append("")
 
@@ -387,7 +385,14 @@ def run():
     logger = setup_logger("tag_code_refs")
     tracker = ErrorTracker(logger)
 
-    # Step 1: load GAME_TAG enum
+    # Step 1: version detection
+    version_name, core_hash_value = get_current_version(tracker)
+    if toml_is_fresh(OUTPUT_PATH, version_name, core_hash_value):
+        tracker.info("Already processed — skipping")
+        tracker.summary_and_exit()
+        return
+
+    # Step 2: load GAME_TAG enum
     game_tag = enum_extractor.extract("GAME_TAG")
     if enum_extractor.is_error(game_tag):
         tracker.fatal(
@@ -397,23 +402,17 @@ def run():
     enum_reverse: dict[str, int] = {v: k for k, v in game_tag.items()}
     tracker.info(f"Loaded {len(game_tag)} GAME_TAG entries")
 
-    # Step 2: check full_cs directory
+    # Step 3: check full_cs directory
     if not FULL_CS_DIR.is_dir():
         tracker.warn(f"{FULL_CS_DIR} not found — writing empty output")
-        tmp = OUTPUT_PATH.with_suffix(".tmp")
-        tmp.write_text(
-            f"# tag_code_refs — empty (full_cs directory not found)\n"
-            f"# {datetime.now(timezone.utc).isoformat()}\n",
-            encoding="utf-8",
-        )
-        tmp.replace(OUTPUT_PATH)
+        _write_toml({}, tracker, version_name, core_hash_value)
         tracker.summary_and_exit()
         return
 
     cs_files = sorted(FULL_CS_DIR.glob("*.cs"))
     tracker.info(f"Processing {len(cs_files)} .cs files")
 
-    # Step 3: per-file Pass 1 + Pass 2
+    # Step 4: per-file Pass 1 + Pass 2
     # {tag_id: [(lines, file, enum_name, title, snippet_start, snippet_end), ...]}
     hits_by_tag: dict[int, list[tuple[list[int], str, str, str, int, int]]] = {}
 
@@ -457,7 +456,7 @@ def run():
     tracker.info(f"Found {sum(len(v) for v in hits_by_tag.values())} clean GAME_TAG refs "
                  f"across {len(hits_by_tag)} unique tags")
 
-    # Step 4: add GAME_TAG.cs enum context as first section per tag
+    # Step 5: add GAME_TAG.cs enum context as first section per tag
     game_tag_path = FULL_CS_DIR / "GAME_TAG.cs"
     if game_tag_path.exists():
         try:
@@ -481,7 +480,7 @@ def run():
                     )
                     break
 
-    # Step 5: merge adjacent hits in same file (distance <= 2 lines)
+    # Step 6: merge adjacent hits in same file (distance <= 2 lines)
     for tag_id in hits_by_tag:
         sections = hits_by_tag[tag_id]
         merged: list[tuple[list[int], str, str, str, int, int]] = []
@@ -498,6 +497,6 @@ def run():
             merged.append((lines_list, file, enum_name, title, start, end))
         hits_by_tag[tag_id] = merged
 
-    # Step 6: write output
-    _write_toml(hits_by_tag, tracker)
+    # Step 7: write output
+    _write_toml(hits_by_tag, tracker, version_name, core_hash_value)
     tracker.summary_and_exit()
