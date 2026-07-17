@@ -1,40 +1,14 @@
-"""Tests for tag_registry pipeline — aliases, finalize, TOML formatting."""
+"""Tests for tag_registry pipeline — finalize, TOML formatting, tag inclusion, validation, retirement."""
 
 import pytest
 
 from src.pipeline.tag_registry.main import (
-    build_aliases,
     step5b_tag_inclusion,
     step5c_validation_targets,
     step5e_retirement,
     step6_finalize,
     format_toml,
 )
-
-
-# ── build_aliases ────────────────────────────────────────────────────
-
-class TestBuildAliases:
-    def test_generates_lower_and_upper(self):
-        result = build_aliases("COST", [])
-        assert "cost" in result
-        assert "COST" in result
-
-    def test_preserves_human_added_entries(self):
-        result = build_aliases("COST", ["tag48"])
-        assert result == ["cost", "COST", "tag48"]
-
-    def test_deduplicates(self):
-        result = build_aliases("COST", ["cost", "COST"])
-        assert result == ["cost", "COST"]
-
-    def test_lower_and_upper_same(self):
-        result = build_aliases("abc", [])
-        assert result == ["abc", "ABC"]
-
-    def test_empty_existing(self):
-        result = build_aliases("ABC", [])
-        assert len(result) == 2
 
 
 # ── step6_finalize ──────────────────────────────────────────────────

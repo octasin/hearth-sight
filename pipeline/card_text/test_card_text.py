@@ -4,7 +4,17 @@ import pytest
 
 from unittest.mock import MagicMock, patch
 
-from src.pipeline.card_text.main import strip_html_tags, brace_escape
+from collections import namedtuple
+
+import logging
+
+from src.infra.logging import ErrorTracker
+from src.pipeline.card_text.main import (
+    card_columns_to_dict,
+    step_check_card_asset_data,
+    strip_html_tags,
+    brace_escape,
+)
 from src.pipeline.card_text._report import count_source_files
 from src.pipeline.card_text._git import git_clean
 import src.pipeline.card_text._git as _git_mod
@@ -155,3 +165,90 @@ class TestGitClean:
             with patch("subprocess.run", side_effect=_mock_run([0, 0, 1])):
                 git_clean(tracker)
         tracker.error.assert_called_once()
+
+
+# ── card_columns_to_dict ──────────────────────────────────────────────
+
+
+# Simulated psycopg2 locale_text namedtuple (same structure as register_composite output)
+LocaleText = namedtuple("LocaleText", [
+    "enUS", "deDE", "esES", "esMX", "frFR", "itIT",
+    "jaJP", "koKR", "plPL", "ptBR", "ruRU", "thTH", "zhCN", "zhTW",
+])
+
+
+class TestCardColumnsToDict:
+    def test_locale_text_to_dict(self):
+        lt = LocaleText(
+            "Fireball", "Feuerball", "Bola", "Bola", "Boule", "Palla",
+            "ファイア", "화염구", "Kula", "Bola", "Огненный", "ลูกไฟ", "火球术", "火球術",
+        )
+        result = card_columns_to_dict(1, lt, 0, "GUID_01")
+        assert result["m_ID"] == 1
+        assert result["m_textInHand"]["zhCN"] == "火球术"
+        assert result["m_textInHand"]["enUS"] == "Fireball"
+        assert result["m_cardTextBuilderType"] == 0
+        assert result["m_noteMiniGuid"] == "GUID_01"
+
+    def test_none_locale_becomes_empty_dict(self):
+        result = card_columns_to_dict(2, None, 4, "")
+        assert result["m_textInHand"] == {}
+
+    def test_none_builder_type_defaults_zero(self):
+        result = card_columns_to_dict(3, None, None, None)
+        assert result["m_cardTextBuilderType"] == 0
+
+    def test_empty_guid_becomes_empty_string(self):
+        result = card_columns_to_dict(4, None, 0, "")
+        assert result["m_noteMiniGuid"] == ""
+
+
+# ── step_check_card_asset_data ────────────────────────────────────────
+
+
+class _Fatal(Exception):
+    pass
+
+
+class TestCheckCardAssetData:
+    @staticmethod
+    def _mock_conn(columns, row_count):
+        cur = MagicMock()
+        cur.fetchall.return_value = [(c,) for c in columns]
+        cur.fetchone.return_value = (row_count,)
+        cur.__enter__.return_value = cur
+        conn = MagicMock()
+        conn.cursor.return_value = cur
+        return conn
+
+    @staticmethod
+    def _tracker():
+        t = ErrorTracker(logging.getLogger("test"))
+        t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
+        return t
+
+    def test_pass_when_all_columns_exist_and_have_data(self):
+        conn = self._mock_conn(
+            ["m_textinhand", "m_cardtextbuildertype", "m_noteminiguid"], 100)
+        step_check_card_asset_data(conn, 1, self._tracker())
+
+    def test_fatal_when_m_textinhand_missing(self):
+        conn = self._mock_conn(["m_cardtextbuildertype", "m_noteminiguid"], 100)
+        with pytest.raises(_Fatal):
+            step_check_card_asset_data(conn, 1, self._tracker())
+
+    def test_fatal_when_m_cardtextbuildertype_missing(self):
+        conn = self._mock_conn(["m_textinhand", "m_noteminiguid"], 100)
+        with pytest.raises(_Fatal):
+            step_check_card_asset_data(conn, 1, self._tracker())
+
+    def test_fatal_when_m_noteminiguid_missing(self):
+        conn = self._mock_conn(["m_textinhand", "m_cardtextbuildertype"], 100)
+        with pytest.raises(_Fatal):
+            step_check_card_asset_data(conn, 1, self._tracker())
+
+    def test_fatal_when_no_rows_for_version(self):
+        conn = self._mock_conn(
+            ["m_textinhand", "m_cardtextbuildertype", "m_noteminiguid"], 0)
+        with pytest.raises(_Fatal):
+            step_check_card_asset_data(conn, 1, self._tracker())

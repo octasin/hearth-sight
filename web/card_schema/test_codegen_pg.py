@@ -49,9 +49,9 @@ def pg():
 
     # ── tables ──
     cur.execute("""
-        CREATE TABLE card_raw (
-            dbf_id INTEGER PRIMARY KEY, set_id INTEGER,
-            name TEXT, artist_name TEXT, data JSONB
+        CREATE TABLE card_asset_data (
+            m_id INTEGER PRIMARY KEY, set_id INTEGER,
+            m_name TEXT, m_artistname TEXT, m_suggestionweight INTEGER
         )
     """)
     cur.execute("""
@@ -81,10 +81,10 @@ def pg():
         )
     """)
 
-    # ── card_raw: 3 cards ──
-    cur.execute("INSERT INTO card_raw VALUES (1, 3, '火球术', 'ALEX', '{\"m_suggestionWeight\": 50}')")
-    cur.execute("INSERT INTO card_raw VALUES (2, 4, '英雄卡', 'BEN', '{\"m_suggestionWeight\": 5}')")
-    cur.execute("INSERT INTO card_raw VALUES (3, NULL, '英雄技能', 'CARA', NULL)")
+    # ── card_asset_data: 3 cards ──
+    cur.execute("INSERT INTO card_asset_data VALUES (1, 3, '火球术', 'ALEX', 50)")
+    cur.execute("INSERT INTO card_asset_data VALUES (2, 4, '英雄卡', 'BEN', 5)")
+    cur.execute("INSERT INTO card_asset_data VALUES (3, NULL, '英雄技能', 'CARA', NULL)")
 
     # ── card_tag ──
     # Card 1
@@ -148,7 +148,7 @@ def _build_and_query(schema, lock, card_registry, pg, sql_check=None):
         assert sql_check in sql, f"expected SQL fragment not found"
 
     cur.execute(f"DROP VIEW IF EXISTS {SCHEMA}.card_field")
-    view_sql = f"CREATE VIEW {SCHEMA}.card_field AS SELECT\n{sql}\nFROM {SCHEMA}.card_raw cr"
+    view_sql = f"CREATE VIEW {SCHEMA}.card_field AS SELECT\n{sql}\nFROM {SCHEMA}.card_asset_data cr"
     cur.execute(view_sql)
     cur.execute("SELECT * FROM card_field ORDER BY dbf_id")
     rows = cur.fetchall()
@@ -184,8 +184,8 @@ def _lock(tag_types=None):
 
 def _card_registry():
     return {"fields": {
-        "m_name": {"type": "locale_string", "storage": "card_raw.name"},
-        "m_artistName": {"type": "string", "storage": "card_raw.artist_name"},
+        "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name"},
+        "m_artistName": {"type": "string", "storage": "card_asset_data.m_artistname"},
     }}
 
 
@@ -228,17 +228,17 @@ class TestDirectBoolean:
         assert rows[1]["bg"] is False
 
 
-class TestDirectCardDataJsonb:
-    def test_jsonb_field(self, pg):
+class TestDirectCardDataColumn:
+    def test_int_column(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(),
-                    weight={"label": "x", "type": "string",
+                    weight={"label": "x", "type": "number",
                             "source": {"source": "card_data",
-                                       "id": "card_raw.data.m_suggestionWeight"}}),
+                                       "id": "card_asset_data.m_suggestionweight"}}),
             _lock(), _card_registry(), pg,
-            sql_check="data ->>")
-        assert rows[0]["weight"] == "50"
-        assert rows[1]["weight"] == "5"
+            sql_check="cr.m_suggestionweight")
+        assert rows[0]["weight"] == 50
+        assert rows[1]["weight"] == 5
 
 
 class TestDirectEnum:
@@ -254,7 +254,7 @@ class TestDirectCardData:
     def test_string(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), artist={"label": "x", "type": "string",
-                    "source": {"source": "card_data", "id": "card_raw.artist_name"}}),
+                    "source": {"source": "card_data", "id": "card_asset_data.m_artistname"}}),
             _lock(), _card_registry(), pg)
         assert rows[0]["artist"] == "ALEX"
         assert rows[1]["artist"] == "BEN"
@@ -354,7 +354,7 @@ class TestCheckCardData:
     def test_string_in(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), artist_is={"label": "x", "type": "boolean",
-                    "sources": [[{"source": "card_data", "path": "card_raw.artist_name",
+                    "sources": [[{"source": "card_data", "path": "card_asset_data.m_artistname",
                                   "in": ["ALEX", "BEN"]}]]}),
             _lock(), _card_registry(), pg)
         assert rows[0]["artist_is"] is True
@@ -364,7 +364,7 @@ class TestCheckCardData:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), heavy={"label": "x", "type": "boolean",
                     "sources": [[{"source": "card_data",
-                                  "path": "card_raw.data.m_suggestionWeight",
+                                  "path": "card_asset_data.m_suggestionweight",
                                   "ge": 10}]]}),
             _lock(), _card_registry(), pg)
         assert rows[0]["heavy"] is True   # weight=50

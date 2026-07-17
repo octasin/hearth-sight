@@ -751,3 +751,44 @@ class TestCheckDiskSpace:
             with patch("shutil.disk_usage", return_value=self._mock_usage(2)):
                 with pytest.raises(_Fatal):
                     _card_image_mod._check_disk_space(self._tracker(fatal_raises=True))
+
+
+# ── _check_required_columns ─────────────────────────────────────────────
+
+
+class TestCheckRequiredColumns:
+    def _mock_conn(self, columns):
+        """Build a mock PG connection returning given column names from information_schema."""
+        cur = MagicMock()
+        cur.fetchall.return_value = [(c,) for c in columns]
+        cur.__enter__.return_value = cur
+        conn = MagicMock()
+        conn.cursor.return_value = cur
+        return conn
+
+    def _tracker(self):
+        import logging
+        from src.infra.logging import ErrorTracker
+        t = ErrorTracker(logging.getLogger("test"))
+        t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
+        return t
+
+    def test_pass_when_both_columns_exist(self):
+        conn = self._mock_conn(["m_name", "m_noteminiguid"])
+        _card_image_mod._check_required_columns(conn, self._tracker())
+        # No exception = pass
+
+    def test_fatal_when_m_name_missing(self):
+        conn = self._mock_conn(["m_noteminiguid"])
+        with pytest.raises(_Fatal):
+            _card_image_mod._check_required_columns(conn, self._tracker())
+
+    def test_fatal_when_m_noteminiguid_missing(self):
+        conn = self._mock_conn(["m_name"])
+        with pytest.raises(_Fatal):
+            _card_image_mod._check_required_columns(conn, self._tracker())
+
+    def test_fatal_when_both_missing(self):
+        conn = self._mock_conn(["m_id", "set_id"])
+        with pytest.raises(_Fatal):
+            _card_image_mod._check_required_columns(conn, self._tracker())

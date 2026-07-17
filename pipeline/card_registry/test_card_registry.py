@@ -34,7 +34,7 @@ class TestStep4Classify:
     """Field type inference + storage mapping."""
 
     def test_special_storage_mappings(self, tracker):
-        """8 fields with independent columns use explicit storage."""
+        """card_text fields use explicit storage; all others default to card_asset_data."""
         raw = {
             "m_ID": 67633,
             "m_noteMiniGuid": "GUID_01",
@@ -46,20 +46,20 @@ class TestStep4Classify:
             "m_textInHand": {"m_locValues": ["Deal $6 damage."], "m_locId": 0},
         }
         result = step4_classify(raw, tracker)
-        assert result["m_ID"]["storage"] == "card_raw.dbf_id"
-        assert result["m_noteMiniGuid"]["storage"] == "card_raw.guid"
-        assert result["m_artistName"]["storage"] == "card_raw.artist_name"
-        assert result["m_name"]["storage"] == "card_raw.name"
-        assert result["m_shortName"]["storage"] == "card_raw.short_name"
-        assert result["m_flavorText"]["storage"] == "card_raw.flavor_text"
-        assert result["m_howToGetCard"]["storage"] == "card_raw.how_to_get"
+        assert result["m_ID"]["storage"] == "card_asset_data.m_id"
+        assert result["m_noteMiniGuid"]["storage"] == "card_asset_data.m_noteminiguid"
+        assert result["m_artistName"]["storage"] == "card_asset_data.m_artistname"
+        assert result["m_name"]["storage"] == "card_asset_data.m_name"
+        assert result["m_shortName"]["storage"] == "card_asset_data.m_shortname"
+        assert result["m_flavorText"]["storage"] == "card_asset_data.m_flavortext"
+        assert result["m_howToGetCard"]["storage"] == "card_asset_data.m_howtogetcard"
         assert result["m_textInHand"]["storage"] == "card_text.raw_text"
 
     def test_fallback_storage(self, tracker):
-        """Fields not in STORAGE default to card_raw.data.<field_name>."""
+        """Fields not in STORAGE default to card_asset_data.<lowercase_name>."""
         raw = {"m_unknownField": "hello"}
         result = step4_classify(raw, tracker)
-        assert result["m_unknownField"]["storage"] == "card_raw.data.m_unknownField"
+        assert result["m_unknownField"]["storage"] == "card_asset_data.m_unknownfield"
 
     def test_type_locale_string(self, tracker):
         """Dict with m_locValues → locale_string."""
@@ -94,7 +94,7 @@ class TestStep5Merge:
 
     def test_new_field_defaults(self):
         """New field not in old → name='', no aliases/description."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {}
         merged = step5_merge(new, old)
         assert merged["m_ID"]["name"] == ""
@@ -103,52 +103,52 @@ class TestStep5Merge:
 
     def test_preserves_human_name(self):
         """Non-empty old name preserved."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {"m_ID": {"name": "ID"}}
         merged = step5_merge(new, old)
         assert merged["m_ID"]["name"] == "ID"
 
     def test_empty_name_becomes_default(self):
         """Empty old name → '' (always present)."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {"m_ID": {"name": ""}}
         merged = step5_merge(new, old)
         assert merged["m_ID"]["name"] == ""
 
     def test_preserves_aliases(self):
         """Non-empty old aliases preserved."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {"m_ID": {"name": "ID", "aliases": ["id", "dbfId"]}}
         merged = step5_merge(new, old)
         assert merged["m_ID"]["aliases"] == ["id", "dbfId"]
 
     def test_empty_aliases_omitted(self):
         """Empty aliases → key missing in output."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {"m_ID": {"name": "ID", "aliases": []}}
         merged = step5_merge(new, old)
         assert "aliases" not in merged["m_ID"]
 
     def test_preserves_description(self):
         """Non-empty description preserved."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {"m_ID": {"name": "ID", "description": "卡牌数据库ID"}}
         merged = step5_merge(new, old)
         assert merged["m_ID"]["description"] == "卡牌数据库ID"
 
     def test_type_storage_always_from_new(self):
         """Pipeline always overwrites type and storage."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
         old = {
             "m_ID": {
                 "name": "ID",
-                "type": "string",  # stale
-                "storage": "some.old.path",  # stale
+                "type": "string",
+                "storage": "some.old.path",
             }
         }
         merged = step5_merge(new, old)
         assert merged["m_ID"]["type"] == "number"
-        assert merged["m_ID"]["storage"] == "card_raw.dbf_id"
+        assert merged["m_ID"]["storage"] == "card_asset_data.m_id"
 
     def test_orphan_field_preserved(self):
         """Field in old but not in new → preserved unchanged, without type/storage."""
@@ -161,10 +161,9 @@ class TestStep5Merge:
 
     def test_new_name_not_overwritten_by_empty_old(self):
         """When both new and old exist, old empty name doesn't overwrite new default."""
-        new = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id"}}
-        old = {}  # field not in old
+        new = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id"}}
+        old = {}
         merged = step5_merge(new, old)
-        # name is always present as ""
         assert merged["m_ID"]["name"] == ""
         assert "aliases" not in merged["m_ID"]
 
@@ -185,8 +184,8 @@ class TestFormatToml:
     def test_fields_sorted_alphabetically(self):
         """[fields.*] sections sorted by field name."""
         fields = {
-            "m_name": {"type": "locale_string", "storage": "card_raw.name", "name": ""},
-            "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": ""},
+            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
+            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""},
         }
         result = format_toml(fields, "1.0", "abc")
         idx_id = result.index("[fields.m_ID]")
@@ -196,13 +195,11 @@ class TestFormatToml:
     def test_optional_fields_omitted(self):
         """aliases and description only present when non-empty."""
         fields = {
-            "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": "", "aliases": ["id"]},
-            "m_name": {"type": "locale_string", "storage": "card_raw.name", "name": ""},
+            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": "", "aliases": ["id"]},
+            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
         }
         result = format_toml(fields, "1.0", "abc")
-        # m_ID has aliases
         assert 'aliases = ["id"]' in result
-        # m_name has no aliases or description
         m_name_section = result[result.index("[fields.m_name]"):]
         next_section = m_name_section.find("[")
         if next_section == -1:
@@ -216,7 +213,7 @@ class TestFormatToml:
         """Within each [fields.*], type/storage come before name/aliases/description."""
         fields = {
             "m_ID": {
-                "type": "number", "storage": "card_raw.dbf_id",
+                "type": "number", "storage": "card_asset_data.m_id",
                 "name": "ID", "aliases": ["id"], "description": "desc",
             },
         }
@@ -230,16 +227,14 @@ class TestFormatToml:
 
     def test_string_values_quoted(self):
         """String values are double-quoted in TOML output."""
-        fields = {"m_name": {"type": "locale_string", "storage": "card_raw.name", "name": "名称"}}
+        fields = {"m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": "名称"}}
         result = format_toml(fields, "1.0", "abc")
         assert 'name = "名称"' in result
         assert 'type = "locale_string"' in result
 
     def test_number_values_bare(self):
         """Numeric values are written without quotes."""
-        # type is "number" (string value) but the TOML value is still a string
-        # Verify integer metadata is not relevant here — just check format
-        fields = {"m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": ""}}
+        fields = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""}}
         result = format_toml(fields, "1.0", "abc")
         assert 'type = "number"' in result
 
@@ -265,14 +260,14 @@ core_hash = "abc"
 
 [fields.m_ID]
 type = "number"
-storage = "card_raw.dbf_id"
+storage = "card_asset_data.m_id"
 name = "ID"
 aliases = ["id", "dbfId"]
 description = "卡牌数据库ID"
 
 [fields.m_name]
 type = "locale_string"
-storage = "card_raw.name"
+storage = "card_asset_data.m_name"
 name = "名称"
 """, encoding="utf-8")
 
@@ -294,7 +289,7 @@ core_hash = "abc"
 
 [fields.m_ID]
 type = "number"
-storage = "card_raw.dbf_id"
+storage = "card_asset_data.m_id"
 name = ""
 aliases = []
 """, encoding="utf-8")
@@ -302,7 +297,6 @@ aliases = []
         with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(toml)):
             result = step2_load_existing(tracker)
 
-        # Empty name → field not in result at all (nothing to preserve)
         assert "m_ID" not in result
 
     def test_corrupted_file_treated_as_first_run(self, tmp_path, tracker):
@@ -319,27 +313,23 @@ aliases = []
 
 
 class TestStep1Version:
-    """Version detection — PG query + skip logic."""
+    """Version detection — get_current_version + toml_is_fresh."""
 
-    def _mock_conn(self, rows):
-        """Build a mock PG connection that returns given rows from execute()."""
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.__enter__ = MagicMock(return_value=cur)
-        cur.__enter__ = MagicMock(return_value=cur)
-        cur.fetchone.return_value = rows[0] if rows else None
-        conn.cursor.return_value = cur
-        return conn
+    def _mock_version(self, version_name, core_hash):
+        """Return a mock that returns the given version values."""
+        m = MagicMock()
+        m.return_value = (version_name, core_hash)
+        return m
 
-    def test_no_version_row_fatal(self, tracker):
-        with patch("src.pipeline.card_registry.main.get_pg_connection_with_retry",
-                   return_value=self._mock_conn([])):
+    def test_no_version_fatal(self, tracker):
+        with patch("src.pipeline.card_registry.main.get_current_version",
+                   side_effect=SystemExit(1)):
             with pytest.raises(SystemExit):
                 step1_version(tracker)
 
     def test_first_run_returns_values(self, tmp_path, tracker):
-        with patch("src.pipeline.card_registry.main.get_pg_connection_with_retry",
-                   return_value=self._mock_conn([(1, "36.0.0", "abc123")])):
+        with patch("src.pipeline.card_registry.main.get_current_version",
+                   return_value=("36.0.0", "abc123")):
             with patch("src.pipeline.card_registry.main.OUTPUT_PATH",
                        str(tmp_path / "nonexistent.toml")):
                 version_name, core_hash = step1_version(tracker)
@@ -354,8 +344,8 @@ version = "36.0.0"
 core_hash = "abc123"
 """, encoding="utf-8")
 
-        with patch("src.pipeline.card_registry.main.get_pg_connection_with_retry",
-                   return_value=self._mock_conn([(1, "36.0.0", "abc123")])):
+        with patch("src.pipeline.card_registry.main.get_current_version",
+                   return_value=("36.0.0", "abc123")):
             with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(toml)):
                 version_name, core_hash = step1_version(tracker)
         assert version_name is None
@@ -369,8 +359,8 @@ version = "35.0.0"
 core_hash = "oldhash"
 """, encoding="utf-8")
 
-        with patch("src.pipeline.card_registry.main.get_pg_connection_with_retry",
-                   return_value=self._mock_conn([(1, "36.0.0", "abc123")])):
+        with patch("src.pipeline.card_registry.main.get_current_version",
+                   return_value=("36.0.0", "abc123")):
             with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(toml)):
                 version_name, core_hash = step1_version(tracker)
         assert version_name == "36.0.0"
@@ -380,8 +370,8 @@ core_hash = "oldhash"
         toml = tmp_path / "card_registry.toml"
         toml.write_text("garbage [[[", encoding="utf-8")
 
-        with patch("src.pipeline.card_registry.main.get_pg_connection_with_retry",
-                   return_value=self._mock_conn([(1, "36.0.0", "abc123")])):
+        with patch("src.pipeline.card_registry.main.get_current_version",
+                   return_value=("36.0.0", "abc123")):
             with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(toml)):
                 version_name, core_hash = step1_version(tracker)
         assert version_name == "36.0.0"
@@ -426,7 +416,7 @@ class TestStep6Write:
 
     def test_writes_valid_toml(self, tmp_path, tracker):
         fields = {
-            "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": ""},
+            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""},
         }
         out = tmp_path / "card_registry.toml"
         with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(out)):
@@ -442,7 +432,7 @@ class TestStep6Write:
         out.write_text("old content", encoding="utf-8")
 
         fields = {
-            "m_ID": {"type": "number", "storage": "card_raw.dbf_id", "name": ""},
+            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""},
         }
         with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(out)):
             step6_write(tracker, fields, "36.0.0", "abc123")

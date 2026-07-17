@@ -230,16 +230,16 @@ def test_sql_nullable():
 def test_sql_fulltext():
     ast = parse("火球", REG)
     sql, params = build_where(ast, REG)
-    assert '(cr.name)."zhCN" ILIKE' in sql
+    assert '(cr.m_name)."zhCN" ILIKE' in sql
     assert '(ct.plain_text)."zhCN" ILIKE' in sql
-    assert "cr.guid ILIKE" in sql
+    assert "cr.m_noteminiguid ILIKE" in sql
     assert params["ft_1"] == "%火球%"
 
 
 def test_sql_fulltext_pure_number():
     ast = parse("12345", REG)
     sql, params = build_where(ast, REG)
-    assert "cr.dbf_id" in sql
+    assert "cr.m_id" in sql
 
 
 def test_sql_set():
@@ -251,14 +251,14 @@ def test_sql_set():
 def test_sql_dbfid():
     ast = parse("dbfid:12345", REG)
     sql, params = build_where(ast, REG)
-    assert "cr.dbf_id" in sql
+    assert "cr.m_id" in sql
     assert params["dbf_1"] == 12345
 
 
 def test_sql_guid():
     ast = parse("guid:GIL_123", REG)
     sql, params = build_where(ast, REG)
-    assert "cr.guid ILIKE" in sql
+    assert "cr.m_noteminiguid ILIKE" in sql
 
 
 # ── 3. JOIN detection ────────────────────────────────────────────────────────
