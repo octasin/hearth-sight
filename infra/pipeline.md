@@ -14,6 +14,7 @@
 | `full_cs` | `artifacts/full_cs/version` 中 version_name + core_hash 匹配 |
 | `version` | `(version_name, core_hash)` 在 PG 中已存在 |
 | `card_raw` | `SELECT COUNT(*) FROM card_raw WHERE version_id = %s` > 0 |
+| `card_asset_data` | `SELECT COUNT(*) FROM card_asset_data WHERE version_id = %s` > 0 |
 | `card_tag` | `SELECT COUNT(*) FROM card_tag WHERE version_id = %s` > 0 |
 | `card_counterpart` | `SELECT COUNT(*) FROM card_counterpart WHERE version_id = %s` > 0 |
 | `card_related` | `SELECT COUNT(*) FROM card_related WHERE version_id = %s` > 0 |
@@ -44,7 +45,7 @@ DAG 中的依赖关系分两类：
 
 **顺序锁（ordering guarantee）**：步骤 B 不读取步骤 A 的产出，但需要确保 A 完成后 B 才开始。用于：
 
-- **写屏障**：`card_text` 是最后写 PG 的步骤——声明依赖所有其他 PG 写入步骤（card_raw、card_tag、card_counterpart、card_related），确保前置数据完整性后再进复杂文本渲染管线
+- **写屏障**：`card_text` 是最后写 PG 的步骤——声明依赖所有其他 PG 写入步骤（card_asset_data、card_tag、card_counterpart、card_related），确保前置数据完整性后再进复杂文本渲染管线
 - **末端锚点**：`card_image` 是整个管道的最后一步——声明依赖所有步骤，确保卡图渲染（耗时最长）不阻塞其他步骤，且任何前置异常能尽早暴露
 
 代码中通过注释标记两类依赖，见 `src/pipeline/main.py` STEPS 定义。
@@ -56,33 +57,32 @@ backup ────────────────────────�
                                                          │
 full_cs ────────────────────────────────────────────────┤
                                                         │
-version ──┬── card_raw ──┬── card_tag ─────────────────┤
-          │              │                               │
-          │              ├── card_counterpart ───────────┤
-          │              ├── card_related ───────────────┤
-          │              │                               │
-          │              │   [顺序锁]                    │
-          │              ├── card_text ──────────────────┤
-          │              │   依赖 card_raw/card_tag/     │
-          │              │   card_counterpart/card_related│
-          │              │   作为 PG 写入顺序保证         │
-          │              │                               │
-          │              │              ┌─ enum_extractor
-          │              │              ├─ game_strings
-          │              ├── tag_registry ── strings
-          │              │              ├─ dbf
-          │              │              └─ card_tag
-          │              │                               │
-          │              │              ┌─ enum_extractor
-          │              │              ├─ game_strings
-          │              └── set_registry ─ strings
-          │                             └─ dbf
+version ──┬── card_raw ── card_asset_data ──┬── card_tag ─────────────┤
+          │                                  │                          │
+          │                                  ├── card_counterpart ──────┤
+          │                                  ├── card_related ──────────┤
+          │                                  │                          │
+          │                                  │   [顺序锁]               │
+          │                                  ├── card_text ─────────────┤
+          │                                  │   依赖 card_asset_data/  │
+          │                                  │   card_tag/card_counterpart/
+          │                                  │   card_related            │
+          │                                  │   作为 PG 写入顺序保证    │
+          │                                  │                          │
+          │                                  │              ┌─ enum_extractor
+          │                                  │              ├─ game_strings
+          │                                  ├── tag_registry ── strings
+          │                                  │              ├─ dbf
+          │                                  │              └─ card_tag
+          │                                  │                          │
+          │                                  │              ┌─ enum_extractor
+          │                                  │              ├─ game_strings
+          │                                  └── set_registry ─ strings
+          │                                                 └─ dbf
           │
           └── card_image ── [顺序锁]
               依赖所有步骤，确保最后一个执行
 ```
-
-`card_locale` 不在图中——由 `card_raw` 在同一事务中产出。
 
 ## 步骤注册表
 
@@ -94,20 +94,21 @@ STEPS = [
     ("full_cs",          "full_cs",          [],                                            "src.pipeline.full_cs"),
     ("version",          "version",          [],                                            "src.pipeline.version"),
     ("card_raw",         "card_raw",         ["version"],                                   "src.pipeline.card_raw"),
-    ("card_tag",         "card_tag",         ["version", "card_raw"],                       "src.pipeline.card_tag"),
-    ("card_counterpart", "card_counterpart", ["version", "card_raw"],                       "src.pipeline.card_counterpart"),
-    ("card_related",     "card_related",     ["version", "card_raw"],                       "src.pipeline.card_related"),
-    ("card_text",        "card_text",        ["version", "card_raw", "card_tag",
+    ("card_asset_data",  "card_asset_data",  ["version", "card_raw"],                       "src.pipeline.card_asset_data"),
+    ("card_tag",         "card_tag",         ["version", "card_asset_data"],                "src.pipeline.card_tag"),
+    ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                "src.pipeline.card_counterpart"),
+    ("card_related",     "card_related",     ["version", "card_asset_data"],                "src.pipeline.card_related"),
+    ("card_text",        "card_text",        ["version", "card_asset_data", "card_tag",
                                               "card_counterpart", "card_related"],           "src.pipeline.card_text"),
-    ("tag_registry",     "tag_registry",     ["version", "card_raw", "card_tag",
+    ("tag_registry",     "tag_registry",     ["version", "card_asset_data", "card_tag",
                                               "full_cs", "card_text"],                      "src.pipeline.tag_registry"),
     ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],           "src.pipeline.set_registry"),
-    ("card_image",       "card_image",       ["backup", "version", "card_raw", "card_tag",
+    ("card_image",       "card_image",       ["backup", "version", "card_asset_data", "card_tag",
                                               "card_text", "tag_registry", "set_registry"], "src.pipeline.card_image"),
 ]
 ```
 
-格式：`(name, display_name, dependencies, module_path)`。所有 11 步均已实现。
+格式：`(name, display_name, dependencies, module_path)`。共 12 步。
 
 `card_text` 和 `card_image` 的依赖列表中部分为顺序锁（不读其产出），部分为数据依赖（真读 PG/文件）。具体哪些是数据依赖见代码中对应 pipeline 的实际查询。
 

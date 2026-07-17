@@ -15,16 +15,19 @@ specs/
 │   ├── card_text/             #   文本渲染管线
 │   ├── card_image/            #   卡图渲染管线
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
+│   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
 │   ├── set_registry/          #   系列提取 → set_registry.toml
 │   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
 │   └── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
 │
 ├── schema/                    # 跨层数据格式 — 配置文件格式 + PG 表定义
-│   ├── config/                #   人手可编辑的 TOML 格式定义
+│   ├── config/                #   人手可编辑的 TOML 格式定义（config/ 目录下的文件）
 │   │   ├── tag_registry.md
 │   │   ├── card_registry.md
 │   │   ├── set_registry.md
 │   │   └── card_schema.md
+│   ├── artifact/              #   管线产出的 TOML 格式定义（artifacts/ 目录下的文件）
+│   │   └── tag_code_refs.md
 │   └── pg/                    #   PG 表 DDL 与列定义
 │       ├── version.md
 │       ├── card_raw.md

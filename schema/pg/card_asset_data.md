@@ -1,0 +1,57 @@
+# card_asset_data — PG 表定义
+
+`card_asset_data` 表将 CARD asset 的全部字段展开为列。由 `pipeline/card_asset_data/` 写入，是所有卡牌查询和下游 JOIN 的入口表。
+
+DDL 由管线动态管理——字段随 CARD asset 版本变化自动新增列，不做删除和类型变更。
+
+## 固定列
+
+| 列 | 类型 | 约束 | 来源 | 说明 |
+|----|------|------|------|------|
+| `version_id` | `INTEGER` | NOT NULL, FK → `version.id` | PG `version` 表 | 版本锚点 |
+| `m_id` | `INTEGER` | NOT NULL, PK | CARD.`m_ID` | 卡牌 DbfId |
+| `set_id` | `INTEGER` | NULL | CARD_SET_TIMING | 系列 ID，过滤去重后的归属。无归属时为 NULL |
+
+## 动态列
+
+其余列来自 CARD asset 字段（`m_name`、`m_textInHand` 等），列名直接使用 dbf 字段名。PG 端为未引号小写（`m_name`、`m_textinhand`）。`m_ID` 是固定列，不在动态列范围内——它已在 `m_id` 列中。
+
+每个字段的类型按 `card_raw.data` 中第一条记录的值推断：
+
+| 值类型 | PG 类型 |
+|--------|---------|
+| Python `dict` | `locale_text` |
+| Python `int` | `INTEGER` |
+| Python `str` | `TEXT` |
+
+## 约束
+
+```sql
+PRIMARY KEY (version_id, m_id)
+FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)
+```
+
+## 索引
+
+| 索引 | 用途 |
+|------|------|
+| `idx_card_asset_data_name_zhcn_trgm` | web 中文名称全文搜索 ILIKE |
+| `idx_card_asset_data_name_enus_trgm` | web 英文名称全文搜索 ILIKE |
+
+> 索引在管线 DDL 管理阶段独立创建（`CREATE INDEX IF NOT EXISTS`），不绑定 CREATE TABLE 路径。无论表是首次创建还是已存在，每次管线运行都会执行索引确保。
+
+## DDL 管理
+
+管线不维护静态 DDL 文件。`CREATE TABLE` 和后续 `ALTER TABLE ADD COLUMN` 由管线在运行时根据 `card_raw.data` 的实际字段自动生成。详细行为见 `specs/pipeline/card_asset_data/spec.md` 第 4 步。
+
+## 消费者
+
+| 模块 | 用途 |
+|------|------|
+| `card_tag` | FK 引用 |
+| `card_text` | FK 引用 |
+| `card_counterpart` | FK 引用 |
+| `card_related` | FK 引用 |
+| `card_image` | 读取 m_id + m_noteMiniGuid + m_name 用于卡图渲染 |
+| web 搜索 | FROM 基表，所有查询的入口；名称/趣闻等直接取列 |
+| card_detail | 展示卡牌全部字段 |
