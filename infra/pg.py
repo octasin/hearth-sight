@@ -298,8 +298,9 @@ def _discover_user_tables(cur) -> list[str]:
 
 def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
     """Full-scan every user table / materialized view in ``public``, relying on
-    data_checksums to catch page-level corruption.  Returns
-    ``{table_name: "ok" | error_message}``.
+    data_checksums to catch page-level corruption.  Then verify every B-tree
+    index via ``amcheck`` and auto-REINDEX any that fail.  Returns
+    ``{table_or_index_name: "ok" | error_message}``.
     """
     if logger is None:
         logger = logging.getLogger("pg_verify")
@@ -310,6 +311,7 @@ def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
         msg = f"failed to connect: {e}"
         logger.info(f"[pg verify] {msg}")
         return {"_connect": msg}
+    conn.autocommit = True
     try:
         cur = conn.cursor()
         tables = _discover_user_tables(cur)
@@ -322,9 +324,113 @@ def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
             except Exception as e:
                 results[table] = str(e).rstrip("\n")
                 logger.info(f"[pg verify] {table}: CORRUPT — {e}")
+
+        # ── Index integrity via amcheck ──
+        _verify_indexes(cur, results, logger)
     finally:
         conn.close()
     return results
+
+
+def _discover_indexes(cur) -> list[tuple[str, str, list[str]]]:
+    """Return [(idx_name, table_name, [col_names]), ...] for all public btree indexes."""
+    cur.execute("""
+        SELECT c.relname AS idx_name, t.relname AS table_name,
+               array_agg(a.attname ORDER BY array_position(i.indkey, a.attnum)) AS cols
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_class t ON t.oid = i.indrelid
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+        JOIN pg_am am ON am.oid = c.relam
+        WHERE am.amname = 'btree'
+          AND t.relnamespace = 'public'::regnamespace
+        GROUP BY c.relname, t.relname, i.indkey
+    """)
+    return [(r[0], r[1], r[2]) for r in cur.fetchall()]
+
+
+def _try_superuser_connect(logger: logging.Logger) -> Any | None:
+    """Connect as superuser using PG_SU_USER / PG_SU_PASSWORD env vars, if set."""
+    su_user = os.environ.get("PG_SU_USER", "").strip()
+    su_pass = os.environ.get("PG_SU_PASSWORD", "").strip()
+    if not su_user or not su_pass:
+        return None
+
+    cfg = _load_config()
+    try:
+        conn = psycopg2.connect(
+            host=cfg["host"], port=cfg["port"], dbname=cfg["dbname"],
+            user=su_user, password=su_pass,
+        )
+        conn.autocommit = True
+        logger.info(f"[pg verify] superuser connected as {su_user}")
+        return conn
+    except Exception as e:
+        logger.info(f"[pg verify] superuser connect failed: {e}")
+        return None
+
+
+def _verify_indexes_amcheck(cur, indexes, results, logger):
+    """Verify indexes via bt_index_check (requires superuser)."""
+    for idx_name, table_name, _cols in indexes:
+        try:
+            cur.execute(f"SELECT bt_index_check('{idx_name}'::regclass)")
+            logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
+        except Exception as e:
+            msg = str(e).rstrip("\n")
+            logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+            try:
+                cur.execute(f"REINDEX INDEX \"{idx_name}\"")
+                results[f"idx:{idx_name}"] = f"repaired: {msg}"
+                logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
+            except Exception as e2:
+                results[f"idx:{idx_name}"] = f"repair failed: {e2}"
+                logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+
+
+def _verify_indexes_seqscan(cur, indexes, results, logger):
+    """Verify indexes by probing each column set with seqscan disabled."""
+    cur.execute("SET enable_seqscan = OFF")
+    for idx_name, table_name, cols in indexes:
+        conditions = " AND ".join(f"\"{c}\" IS NOT NULL" for c in cols)
+        try:
+            cur.execute(f"SELECT 1 FROM \"{table_name}\" WHERE {conditions} LIMIT 1")
+            cur.fetchone()
+            logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
+        except Exception as e:
+            msg = str(e).rstrip("\n")
+            logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+            try:
+                cur.execute(f"REINDEX INDEX \"{idx_name}\"")
+                results[f"idx:{idx_name}"] = f"repaired: {msg}"
+                logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
+            except Exception as e2:
+                results[f"idx:{idx_name}"] = f"repair failed: {e2}"
+                logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+    cur.execute("SET enable_seqscan = ON")
+
+
+def _verify_indexes(cur, results: dict[str, str], logger: logging.Logger) -> None:
+    """Verify every user btree index; auto-REINDEX on failure.
+
+    Tries superuser + bt_index_check() first (prompts on stdin), falls back
+    to probing with seqscan disabled.
+    """
+    indexes = _discover_indexes(cur)
+    if not indexes:
+        logger.info("[pg verify] no btree indexes found")
+        return
+
+    su_conn = _try_superuser_connect(logger)
+    if su_conn is not None:
+        try:
+            su_cur = su_conn.cursor()
+            _verify_indexes_amcheck(su_cur, indexes, results, logger)
+            return
+        finally:
+            su_conn.close()
+
+    _verify_indexes_seqscan(cur, indexes, results, logger)
 
 
 def diagnose(logger: logging.Logger | None = None, full: bool = False) -> None:

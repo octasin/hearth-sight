@@ -42,9 +42,10 @@ def get_current_version(tracker):
 
 
 def toml_is_fresh(path, version_name, core_hash_value):
-    """Return True if *path* exists and its [metadata] version + core_hash match."""
-    if not path.exists():
-        return False
+    """Return True if *path* exists and its [metadata] version + core_hash match.
+
+    *path* can be a str or pathlib.Path.
+    """
     try:
         with open(path, "rb") as f:
             existing = tomllib.load(f)

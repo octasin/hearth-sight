@@ -52,7 +52,7 @@ input { font: inherit; outline: none; }
 }
 .topbar-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
 
-.filter-bar { padding: 14px 32px 0; max-width: 1500px; margin: 0 auto; }
+.filter-bar { padding: 14px 32px 0; max-width: 1500px; margin: 0 auto; position: sticky; top: 40px; z-index: 20; background: var(--color-surface); }
 .search-input {
   width: 320px; padding: 7px 12px; border-radius: var(--radius-xs);
   border: 1px solid var(--color-border);
@@ -68,7 +68,7 @@ input { font: inherit; outline: none; }
 .chip:hover { border-color: var(--color-border); color: var(--color-text); }
 .chip.on { background: var(--color-text); color: var(--color-text-inverse); border-color: var(--color-text); }
 
-.results-bar { padding: 12px 32px 6px; max-width: 1500px; margin: 0 auto; font-size: var(--text-xs); color: var(--color-text-muted); }
+.results-bar { padding: 12px 32px 6px; max-width: 1500px; margin: 0 auto; font-size: var(--text-xs); color: var(--color-text-muted); position: sticky; z-index: 20; background: var(--color-surface); }
 .results-bar strong { color: var(--color-text); font-weight: 600; }
 
 .table-wrap { padding: 0 32px 60px; max-width: 1500px; margin: 0 auto; }
@@ -89,6 +89,7 @@ input { font: inherit; outline: none; }
 .tag-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-sm); vertical-align: middle; }
 .tag-table tbody tr { transition: background .08s; }
 .tag-table tbody tr:hover { background: var(--color-surface-hover); cursor: pointer; }
+.tag-table tbody tr.hl { background: rgba(255,213,79,.35) !important; box-shadow: inset 3px 0 0 rgba(255,180,0,.6); }
 
 .td-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); width: 64px; }
 .td-status { font-size: var(--text-xs); white-space: nowrap; width: 80px; }
@@ -148,6 +149,24 @@ var state = {
   search: '', sort: 'id', order: 'asc', page: 0, rows: [], loading: false, hasMore: true,
   selStatus: new Set(STATUSES), selTypes: new Set(TYPES),
 };
+var restoreTarget = null; // tag ID to auto-load towards, cleared once found
+var highlightedId = null; // tag ID to re-highlight after each render, persists across renders
+
+// ── List state save/restore ──
+function saveListState(clickedId) {
+  sessionStorage.setItem('tagList', JSON.stringify({
+    search: state.search, sort: state.sort, order: state.order,
+    selStatus: Array.from(state.selStatus), selTypes: Array.from(state.selTypes),
+    clickedId: clickedId,
+  }));
+}
+
+function loadListState() {
+  var raw = sessionStorage.getItem('tagList');
+  if (!raw) return null;
+  sessionStorage.removeItem('tagList');
+  try { return JSON.parse(raw); } catch(e) { return null; }
+}
 
 // ── Chip UI ──
 function buildChips(parentId, options, selected) {
@@ -233,10 +252,12 @@ function render() {
   var totalAll = state.page > 0 ? '共 ' + (state.hasMore ? (state.page * 50 + '+') : state.rows.length) + ' 条' : '...';
   document.getElementById('results-bar').innerHTML = totalAll + ' · 左键编辑 &nbsp;·&nbsp; 右键新窗口';
   document.getElementById('load-marker').textContent = state.hasMore ? '↓ 滚动加载更多 ...' : '已全部加载';
+  updateStickyTops();
 
   // Row clicks
   document.getElementById('tbody').querySelectorAll('tr').forEach(function(tr) {
     tr.addEventListener('click', function() {
+      saveListState(tr.dataset.id);
       location.href = '/web/tag_editor.html#' + tr.dataset.id;
     });
     tr.addEventListener('contextmenu', function(e) {
@@ -244,6 +265,27 @@ function render() {
       window.open('/web/tag_editor.html#' + tr.dataset.id, '_blank');
     });
   });
+
+  // Re-apply highlight after every render (DOM was rebuilt)
+  if (highlightedId) {
+    var hlRow = document.getElementById('tbody').querySelector('tr[data-id="' + highlightedId + '"]');
+    if (hlRow) hlRow.classList.add('hl');
+  }
+
+  // Restore: auto-load pages until target row is found
+  if (restoreTarget) {
+    var targetRow = document.getElementById('tbody').querySelector('tr[data-id="' + restoreTarget + '"]');
+    if (targetRow) {
+      targetRow.scrollIntoView({block: 'center'});
+      highlightedId = restoreTarget;
+      targetRow.classList.add('hl');
+      restoreTarget = null;
+    } else if (state.hasMore && !state.loading) {
+      setTimeout(function() { loadPage(); }, 50);
+    } else {
+      restoreTarget = null;
+    }
+  }
 }
 
 // ── Infinite scroll ──
@@ -257,10 +299,39 @@ window.addEventListener('scroll', function() {
   }, 100);
 });
 
+// ── Sticky offsets ──
+function updateStickyTops() {
+  var fb = document.querySelector('.filter-bar');
+  var rb = document.querySelector('.results-bar');
+  var thead = document.querySelector('.tag-table thead');
+  var fbH = fb ? fb.offsetHeight : 0;
+  var rbH = rb ? rb.offsetHeight : 0;
+  var rbTop = 40 + fbH;
+  if (rb) rb.style.top = rbTop + 'px';
+  if (thead) thead.style.top = (rbTop + rbH) + 'px';
+}
+window.addEventListener('resize', updateStickyTops);
+
 // ── Init ──
+var saved = loadListState();
+if (saved) {
+  state.search = saved.search;
+  state.sort = saved.sort;
+  state.order = saved.order;
+  state.selStatus = new Set(saved.selStatus);
+  state.selTypes = new Set(saved.selTypes);
+  restoreTarget = saved.clickedId;
+  document.getElementById('search').value = saved.search;
+}
+
 buildChips('status-chips', STATUSES, state.selStatus);
 buildChips('type-chips', TYPES, state.selTypes);
-document.querySelector('th[data-sort="id"]').classList.add('sorted');
+updateStickyTops();
+
+var sortTh = document.querySelector('th[data-sort="' + state.sort + '"]');
+if (sortTh) sortTh.classList.add('sorted');
+else document.querySelector('th[data-sort="id"]').classList.add('sorted');
+
 loadPage();
 </script>
 
