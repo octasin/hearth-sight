@@ -17,6 +17,10 @@
 
 ---
 
+## 幂等性
+
+从游戏文件计算 `version_name`（`product_db`）+ `core_hash`（`core_hash.compute()`）。若 `tag_code_refs.toml` 已有且 metadata 的 `version` + `core_hash` 匹配 → 跳过全量重建。见 `src/infra/version_check.py`。
+
 ## 算法概述
 
 两遍扫描：
