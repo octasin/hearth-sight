@@ -31,7 +31,7 @@ class FieldDef:
     bool_kind: str | None = None  # "eq1" | "ge1" — only for type="boolean"
     note: str | None = None
     synthetic: dict | None = None  # expansion rules for synthetic fields
-    db_table: str | None = None   # "card_raw" | "card_text"
+    db_table: str | None = None   # "card_asset_data" | "card_text"
     db_column: str | None = None  # "name" | "artist_name" | "raw_text" | "plain_text"
 
 
@@ -279,9 +279,10 @@ def build_registry(
             else:
                 source = "card"
 
+            toml_type = info.get("type", "string")
             fd = FieldDef(
                 name=internal_name,
-                type="string",
+                type=toml_type,
                 source=source,
                 aliases=aliases,
                 db_table=db_table,
@@ -295,15 +296,15 @@ def build_registry(
         # Fallback: no card_registry.toml available
         _fallback_card_defs = [
             FieldDef(name="m_name", aliases=["名称", "name"], type="string", source="card",
-                     db_table="card_raw", db_column="name"),
+                     db_table="card_asset_data", db_column="m_name"),
             FieldDef(name="m_textInHand", aliases=["模板", "raw_text"], type="string", source="card_text",
                      db_table="card_text", db_column="raw_text"),
             FieldDef(name="m_flavorText", aliases=["趣味描述", "flavor"], type="string", source="card",
-                     db_table="card_raw", db_column="flavor_text"),
+                     db_table="card_asset_data", db_column="m_flavortext"),
             FieldDef(name="m_artistName", aliases=["艺术家", "artist"], type="string", source="card",
-                     db_table="card_raw", db_column="artist_name"),
+                     db_table="card_asset_data", db_column="m_artistname"),
             FieldDef(name="m_howToGetCard", aliases=[], type="string", source="card",
-                     db_table="card_raw", db_column="how_to_get"),
+                     db_table="card_asset_data", db_column="m_howtogetcard"),
         ]
         for fd in _fallback_card_defs:
             card_fields[fd.name.lower()] = fd
@@ -417,18 +418,15 @@ def _is_identifier(s: str) -> bool:
 
 
 def _parse_storage(storage: str) -> tuple[str | None, str | None]:
-    """Parse storage path (e.g. 'card_raw.name') into (db_table, db_column).
+    """Parse storage path (e.g. 'card_asset_data.m_name') into (db_table, db_column).
 
-    Returns (None, None) for JSONB paths (card_raw.data.*) which are not
-    directly queryable in the current SQL architecture.  Also rejects values
-    that are not valid SQL identifiers (defense-in-depth against tampered TOML).
+    Rejects values that are not valid SQL identifiers (defense-in-depth against
+    tampered TOML).
     """
     parts = storage.split(".", 1)
     if len(parts) != 2:
         return None, None
     table, rest = parts
-    if table == "card_raw" and rest.startswith("data."):
-        return None, None
     if not _is_identifier(table) or not _is_identifier(rest):
         return None, None
     return table, rest

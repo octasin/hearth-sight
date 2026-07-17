@@ -48,6 +48,7 @@ def run():
 
     try:
         version_id = _get_version_id(conn, version_name, core_hash, tracker)
+        _check_required_columns(conn, tracker)
         scope, prev_version_id = step_determine_scope(conn, tracker)
         blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
         dbf_ids, deleted_ids = step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
@@ -126,6 +127,24 @@ def _get_version_id(conn, version_name, core_hash, tracker):
         return row[0]
 
 
+def _check_required_columns(conn, tracker):
+    """Verify dynamic columns needed by card_image exist in card_asset_data."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_name = 'card_asset_data'
+              AND column_name IN ('m_name', 'm_noteminiguid')
+        """)
+        existing = {r[0] for r in cur.fetchall()}
+        for col in ("m_name", "m_noteminiguid"):
+            if col not in existing:
+                tracker.fatal(
+                    f"Required column '{col}' not found in card_asset_data — CARD asset schema has changed",
+                    "card_image 失败",
+                    f"card_asset_data 缺少必要列 '{col}'，CARD asset 结构异常",
+                )
+
+
 def step_determine_scope(conn, tracker):
     state = read_state(IMAGE_STATE)
     scope, prev_version_id = determine_scope(conn, state, CURRENT_DIR)
@@ -138,7 +157,7 @@ def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
     if scope == "full":
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT dbf_id FROM card_raw WHERE version_id = %s ORDER BY dbf_id",
+                "SELECT m_id FROM card_asset_data WHERE version_id = %s ORDER BY m_id",
                 (version_id,),
             )
             dbf_ids = [row[0] for row in cur.fetchall()]
@@ -151,9 +170,9 @@ def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
     # Detect deleted cards (old version has them, new version doesn't)
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT dbf_id FROM card_raw WHERE version_id = %s
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
             EXCEPT
-            SELECT dbf_id FROM card_raw WHERE version_id = %s
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
         """, (prev_version_id, version_id))
         deleted = {row[0] for row in cur.fetchall()}
     if deleted:

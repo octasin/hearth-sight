@@ -108,15 +108,15 @@ def step_check_version(conn, version_name, core_hash, tracker):
 # ── Step 3: load valid dbf_ids ───────────────────────────────────────────────
 
 def step_load_card_ids(conn, version_id, tracker):
-    tracker.info("Loading valid dbf_ids from card_raw...")
+    tracker.info("Loading valid dbf_ids from card_asset_data...")
     with conn.cursor() as cur:
-        cur.execute("SELECT dbf_id FROM card_raw WHERE version_id = %s", (version_id,))
+        cur.execute("SELECT m_id FROM card_asset_data WHERE version_id = %s", (version_id,))
         rows = cur.fetchall()
         if not rows:
             tracker.fatal(
-                "No card_raw data for this version — run card_raw pipeline first",
+                "No card_asset_data for this version — run card_asset_data pipeline first",
                 "card_counterpart 失败",
-                "card_raw 无同版本数据，请先运行 card_raw 管道",
+                "card_asset_data 无同版本数据，请先运行 card_asset_data 管道",
             )
         card_ids = {r[0] for r in rows}
         tracker.info(f"Loaded {len(card_ids)} valid dbf_ids")
@@ -144,7 +144,7 @@ def step_parse_counterpart_cards(card_ids, tracker):
         src_id = rec["m_primaryCardId"]
         if src_id not in card_ids:
             orphans += 1
-            tracker.error(f"COUNTERPART_CARDS orphan: m_primaryCardId={src_id} not in card_raw")
+            tracker.error(f"COUNTERPART_CARDS orphan: m_primaryCardId={src_id} not in card_asset_data")
             continue
         tgt_id = rec["m_deckEquivalentCardId"]
         key = (src_id, tgt_id)

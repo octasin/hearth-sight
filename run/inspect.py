@@ -10,6 +10,7 @@ Default: first 100 cards. Use --builder N to filter by builder type.
 import json
 import sys
 
+from src.infra.locale_text import LOCALES
 from src.infra.pg import get_pg_connection_with_retry
 from src.infra.logging import setup_logger
 
@@ -39,28 +40,30 @@ def main():
     vid = cur.fetchone()[0]
 
     # Query cards
+    cols = "m_id, m_textinhand, m_cardtextbuildertype, m_noteminiguid"
+    tbl = "card_asset_data"
     if builder_filter is not None:
         cur.execute(
-            "SELECT dbf_id, data FROM card_raw WHERE version_id = %s "
-            "AND data->>'m_cardTextBuilderType' = %s "
-            "ORDER BY dbf_id OFFSET %s LIMIT %s",
-            (vid, str(builder_filter), start, count),
+            f"SELECT {cols} FROM {tbl} WHERE version_id = %s "
+            f"AND m_cardtextbuildertype = %s "
+            f"ORDER BY m_id OFFSET %s LIMIT %s",
+            (vid, builder_filter, start, count),
         )
     else:
         cur.execute(
-            "SELECT dbf_id, data FROM card_raw WHERE version_id = %s "
-            "ORDER BY dbf_id OFFSET %s LIMIT %s",
+            f"SELECT {cols} FROM {tbl} WHERE version_id = %s "
+            f"ORDER BY m_id OFFSET %s LIMIT %s",
             (vid, start, count),
         )
 
     cards = {}
-    for dbf_id, data in cur.fetchall():
-        cards[dbf_id] = {
-            "builder_type": data.get("m_cardTextBuilderType", 0),
-            "cardID": data.get("m_noteMiniGuid", ""),
+    for m_id, m_textinhand, tb_type, guid in cur.fetchall():
+        cards[m_id] = {
+            "builder_type": tb_type or 0,
+            "cardID": guid or "",
             "text": {
-                loc: data.get("m_textInHand", {}).get(loc, "")
-                for loc in data.get("m_textInHand", {})
+                loc: (m_textinhand[LOCALES.index(loc)] if m_textinhand else "")
+                for loc in LOCALES
             },
             "tags": {},
         }

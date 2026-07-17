@@ -1,0 +1,449 @@
+"""card_asset_data pipeline — expand card_raw.data JSONB into typed columns.
+
+DDL is managed dynamically: CREATE TABLE on first run, ALTER TABLE ADD COLUMN
+when new fields appear in a version update.  Fields removed from the CARD asset
+are left in place (NULL for new versions).
+"""
+
+import psycopg2
+from psycopg2.extras import execute_values, register_composite
+
+from src.infra.dbf import dbf
+from src.infra.locale_text import LOCALES
+from src.infra.logging import setup_logger, ErrorTracker
+from src.infra.pg import get_pg_connection_with_retry
+
+
+def run():
+    logger = setup_logger("card_asset_data")
+    tracker = ErrorTracker(logger)
+
+    conn = step_connect(tracker)
+    version_id = step_get_version(conn, tracker)
+    step_check_complete(conn, version_id, tracker)
+
+    event_map = step_load_event_map(tracker)
+    cards = step_load_cards(conn, version_id, tracker)
+
+    LocaleText = step_ensure_ddl(conn, cards, tracker)
+
+    set_map = step_parse_set_timing(event_map, tracker)
+    step_write(conn, version_id, cards, set_map, LocaleText, tracker)
+
+    conn.close()
+    tracker.summary_and_exit()
+
+
+# ── Step 1: PG connection ──────────────────────────────────────────────────────
+
+def step_connect(tracker):
+    tracker.info("Connecting to PostgreSQL...")
+    try:
+        conn = get_pg_connection_with_retry(tracker.logger)
+    except (psycopg2.Error, RuntimeError) as e:
+        tracker.fatal(f"PG connection failed: {e}",
+                       "card_asset_data 失败", f"PG 连接失败: {e}")
+
+    with conn.cursor() as cur:
+        cur.execute("""
+            DO $$ BEGIN
+                CREATE TYPE locale_text AS (
+                    "enUS" TEXT, "deDE" TEXT, "esES" TEXT, "esMX" TEXT,
+                    "frFR" TEXT, "itIT" TEXT, "jaJP" TEXT, "koKR" TEXT,
+                    "plPL" TEXT, "ptBR" TEXT, "ruRU" TEXT, "thTH" TEXT,
+                    "zhCN" TEXT, "zhTW" TEXT
+                );
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$;
+        """)
+    conn.commit()
+    return conn
+
+
+# ── Step 2: version lookup ─────────────────────────────────────────────────────
+
+def step_get_version(conn, tracker):
+    tracker.info("Looking up latest version...")
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        row = cur.fetchone()
+        if row is None:
+            tracker.fatal(
+                "No version row found — run version pipeline first",
+                "card_asset_data 失败",
+                "version 表为空，请先运行 version 管道",
+            )
+        version_id = row[0]
+        tracker.info(f"version_id = {version_id}")
+        return version_id
+
+
+# ── Step 3: integrity check ────────────────────────────────────────────────────
+
+def step_check_complete(conn, version_id, tracker):
+    tracker.info("Checking if already imported...")
+    with conn.cursor() as cur:
+        cur.execute("SELECT EXISTS (SELECT FROM information_schema.tables "
+                    "WHERE table_name = 'card_asset_data')")
+        if not cur.fetchone()[0]:
+            return  # table doesn't exist yet — definitely not complete
+        cur.execute("SELECT COUNT(*) FROM card_asset_data WHERE version_id = %s",
+                    (version_id,))
+        count = cur.fetchone()[0]
+        if count > 0:
+            tracker.info(f"Already complete — {count} rows for version_id={version_id}")
+            conn.close()
+            tracker.summary_and_exit()
+
+
+# ── Step 4: EventMap ───────────────────────────────────────────────────────────
+
+def step_load_event_map(tracker):
+    tracker.info("Loading EventMap...")
+    event_map = dbf.read_event_map()
+    if dbf.is_error(event_map):
+        tracker.fatal(
+            f"EventMap: {dbf.error_message(event_map)}",
+            "card_asset_data 失败",
+            f"EventMap 加载失败: {dbf.error_message(event_map)}",
+        )
+    tracker.info(f"EventMap loaded — {len(event_map)} entries")
+    return event_map
+
+
+# ── Step 5: load card_raw data ─────────────────────────────────────────────────
+
+def step_load_cards(conn, version_id, tracker):
+    tracker.info("Reading card_raw data...")
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT m_id, data FROM card_raw WHERE version_id = %s ORDER BY m_id",
+            (version_id,),
+        )
+        cards = cur.fetchall()
+    if not cards:
+        tracker.fatal(
+            "No card_raw data — run card_raw pipeline first",
+            "card_asset_data 失败",
+            "card_raw 无同版本数据，请先运行 card_raw 管道",
+        )
+    tracker.info(f"Loaded {len(cards)} card_raw rows")
+    return cards
+
+
+# ── Step 6: DDL management ─────────────────────────────────────────────────────
+
+def step_ensure_ddl(conn, cards, tracker):
+    """Infer column types, create or alter table, ensure indexes.
+    Returns the LocaleText namedtuple class for use in INSERT.
+    """
+    tracker.info("Inferring column types from card_raw.data...")
+
+    # 6.1 Infer types — sample up to 100 cards
+    inferred = {}       # {pg_col_name: pg_type}
+    null_fields = set()  # fields still null after sampling
+
+    sample = cards[:100]
+    # Collect all field names first
+    all_keys = set()
+    for _, data in sample:
+        all_keys.update(data.keys())
+
+    for key in sorted(all_keys):
+        pg_col = key.lower()
+        pg_type = infer_field_type(key, sample, tracker)
+        if pg_type is not None:
+            inferred[pg_col] = pg_type
+        else:
+            null_fields.add(pg_col)
+            inferred[pg_col] = "text"
+            tracker.warn(f"Field '{key}' is NULL in all sampled cards — defaulting to text")
+
+    # Post-inference: m_id must exist and be integer
+    if "m_id" not in inferred:
+        tracker.fatal(
+            "CARD asset has no m_ID field — data source is corrupt",
+            "card_asset_data 失败",
+            "CARD asset 缺少 m_ID 字段，数据源异常",
+        )
+    if inferred["m_id"] != "integer":
+        tracker.fatal(
+            f"m_ID is not integer (inferred: {inferred['m_id']}) — format change",
+            "card_asset_data 失败",
+            f"m_ID 类型异常: 推断为 {inferred['m_id']}，期望 integer",
+        )
+
+    tracker.info(f"Inferred {len(inferred)} columns "
+                 f"(locale_text: {sum(1 for v in inferred.values() if v == 'locale_text')}, "
+                 f"integer: {sum(1 for v in inferred.values() if v == 'integer')}, "
+                 f"text: {sum(1 for v in inferred.values() if v == 'text')})")
+
+    # 6.2 CREATE TABLE or ALTER TABLE
+    with conn.cursor() as cur:
+        cur.execute("SELECT EXISTS (SELECT FROM information_schema.tables "
+                    "WHERE table_name = 'card_asset_data')")
+        table_exists = cur.fetchone()[0]
+
+    if not table_exists:
+        _create_table(conn, inferred, tracker)
+    else:
+        _migrate_table(conn, inferred, tracker)
+
+    # 6.3 Register locale_text composite for INSERT adaptation
+    caster = register_composite("locale_text", conn, globally=True)
+    LocaleText = caster.type  # the namedtuple class
+
+    # 6.4 Ensure indexes
+    _ensure_indexes(conn, tracker)
+
+    conn.commit()
+    return LocaleText
+
+
+def infer_field_type(key, sample, tracker):
+    """Infer PG type for a CARD field by sampling rows.
+    Returns None if all sampled values are NULL.
+    """
+    for _, data in sample:
+        val = data.get(key)
+        if val is None:
+            continue
+        if isinstance(val, dict):
+            # Validate: all keys must be locale codes, and all 14 must be present
+            if set(val.keys()) != set(LOCALES):
+                tracker.fatal(
+                    f"Field '{key}' is a dict but keys don't match LOCALES: {set(val.keys())}",
+                    "card_asset_data 失败",
+                    f"字段 '{key}' 的 locale 键不完整: {set(val.keys())}",
+                )
+            return "locale_text"
+        if isinstance(val, bool):
+            return "text"
+        if isinstance(val, int):
+            return "integer"
+        if isinstance(val, str):
+            return "text"
+        tracker.fatal(
+            f"Field '{key}' has unknown type: {type(val).__name__}",
+            "card_asset_data 失败",
+            f"字段 '{key}' 类型未知: {type(val).__name__}",
+        )
+    return None
+
+
+def _create_table(conn, inferred, tracker):
+    tracker.info("Creating card_asset_data table...")
+    cols = ["version_id INTEGER NOT NULL REFERENCES version(id)",
+            "set_id INTEGER"]
+    for pg_col in sorted(inferred):
+        cols.append(f"{pg_col} {inferred[pg_col]}")
+
+    ddl = (
+        "CREATE TABLE card_asset_data (\n    "
+        + ",\n    ".join(cols)
+        + ",\n    PRIMARY KEY (version_id, m_id),\n"
+        + "    FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)\n"
+        + ")"
+    )
+    with conn.cursor() as cur:
+        cur.execute(ddl)
+    tracker.info(f"Created card_asset_data with {len(cols)} columns")
+
+
+def _migrate_table(conn, inferred, tracker):
+    """Compare inferred types with existing PG columns, ADD COLUMN for new fields."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT column_name, udt_name FROM information_schema.columns
+            WHERE table_name = 'card_asset_data'
+              AND column_name NOT IN ('version_id', 'set_id')
+        """)
+        existing = {row[0]: row[1] for row in cur.fetchall()}
+
+    for pg_col in sorted(inferred):
+        new_type = inferred[pg_col]
+        if pg_col not in existing:
+            tracker.info(f"ADD COLUMN {pg_col} {new_type}")
+            with conn.cursor() as cur:
+                cur.execute(f"ALTER TABLE card_asset_data ADD COLUMN {pg_col} {new_type}")
+        elif normalize_pg_type(existing[pg_col]) != new_type.lower():
+            tracker.fatal(
+                f"Type change for '{pg_col}': PG={existing[pg_col]}, inferred={new_type}",
+                "card_asset_data 失败",
+                f"字段 '{pg_col}' 类型变更: PG={existing[pg_col]}, dbf={new_type}",
+            )
+
+    removed = set(existing) - set(inferred)
+    for pg_col in sorted(removed):
+        tracker.warn(f"Column '{pg_col}' removed from CARD asset — keeping in table")
+
+
+def _ensure_indexes(conn, tracker):
+    """Ensure trigram indexes for m_name column exist."""
+    indexes = [
+        ("idx_card_asset_data_name_zhcn_trgm",
+         'CREATE INDEX IF NOT EXISTS idx_card_asset_data_name_zhcn_trgm '
+         'ON card_asset_data USING gin (((m_name)."zhCN") gin_trgm_ops)'),
+        ("idx_card_asset_data_name_enus_trgm",
+         'CREATE INDEX IF NOT EXISTS idx_card_asset_data_name_enus_trgm '
+         'ON card_asset_data USING gin (((m_name)."enUS") gin_trgm_ops)'),
+    ]
+    for idx_name, sql in indexes:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+        except psycopg2.Error as e:
+            tracker.fatal(
+                f"Failed to create index {idx_name}: {e}",
+                "card_asset_data 失败",
+                f"索引创建失败 {idx_name}: {e}",
+            )
+
+
+# ── Step 7: CARD_SET_TIMING ────────────────────────────────────────────────────
+
+def step_parse_set_timing(event_map, tracker):
+    """Parse CARD_SET_TIMING from dbf, return {m_cardId: set_id}.
+
+    Moved from card_raw/_clean.py.
+    """
+    tracker.info("Reading CARD_SET_TIMING...")
+    records = dbf.read_records("CARD_SET_TIMING")
+    if dbf.is_error(records):
+        tracker.error(f"CARD_SET_TIMING: {dbf.error_message(records)} — all cards get set_id=NULL")
+        return {}
+
+    set_map = {}
+    by_card = {}
+    for rec in records:
+        cid = rec["m_cardId"]
+        eid = rec["m_eventTimingEvent"]
+        sid = rec["m_cardSetId"]
+        by_card.setdefault(cid, []).append((eid, sid))
+
+    for cid, entries in by_card.items():
+        set_map[cid] = resolve_set_id(cid, entries, event_map, tracker)
+
+    tracker.info(f"CARD_SET_TIMING resolved — {len(set_map)} cards have set_id")
+    return set_map
+
+
+def resolve_set_id(card_id, entries, event_map, tracker):
+    resolved = []
+    for eid, sid in entries:
+        name = event_map.get(eid)
+        if name is None:
+            tracker.error(f"CARD_SET_TIMING event ID {eid} not in EventMap (card_id={card_id})")
+            continue
+        resolved.append((name, sid))
+
+    kept = []
+    for name, sid in resolved:
+        if name == "always":
+            kept.append((name, sid))
+        elif name.startswith("post_"):
+            kept.append((name, sid))
+        elif name.startswith("pre_"):
+            continue  # discard silently
+        else:
+            tracker.error(f"CARD_SET_TIMING unknown event '{name}' (card_id={card_id}) — discarded")
+
+    if not kept:
+        if resolved:
+            tracker.error(f"All CARD_SET_TIMING records discarded for card_id={card_id}")
+        return None
+
+    # always takes priority
+    always_entries = [(n, s) for n, s in kept if n == "always"]
+    if always_entries:
+        return always_entries[0][1]
+
+    # First post_*
+    first = kept[0]
+    post_sids = {s for n, s in kept if n.startswith("post_")}
+    if len(post_sids) > 1:
+        tracker.warn(
+            f"CARD_SET_TIMING multiple post_* with different set_ids for card_id={card_id}: "
+            f"using set_id={first[1]}"
+        )
+    return first[1]
+
+
+# ── Step 8: assemble & write ───────────────────────────────────────────────────
+
+def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
+    tracker.info("Assembling card_asset_data rows...")
+
+    # Get column list from PG (includes version_id, set_id)
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT column_name, ordinal_position FROM information_schema.columns
+            WHERE table_name = 'card_asset_data' ORDER BY ordinal_position
+        """)
+        col_rows = cur.fetchall()
+
+    columns = [row[0] for row in col_rows]
+    tracker.info(f"Table has {len(columns)} columns")
+
+    # Build value tuples
+    value_tuples = []
+    for m_id, data in cards:
+        row = []
+        for col in columns:
+            if col == "version_id":
+                row.append(version_id)
+            elif col == "set_id":
+                sid = set_map.get(data.get("m_ID", m_id))
+                row.append(sid)
+            else:
+                # Map PG column name back to dbf key (case-insensitive)
+                val = get_dbf_value(data, col)
+                if val is None:
+                    row.append(None)
+                elif _col_type(conn, col) == "locale_text" and isinstance(val, dict):
+                    row.append(tuple(val.get(loc, "") for loc in LOCALES))
+                else:
+                    row.append(val)
+        value_tuples.append(tuple(row))
+
+    tracker.info(f"Writing {len(value_tuples)} rows...")
+
+    try:
+        with conn.cursor() as cur:
+            sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
+            execute_values(cur, sql, value_tuples)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    tracker.info(f"Wrote {len(value_tuples)} rows")
+
+
+def get_dbf_value(data, pg_col):
+    """Get value from cleaned CARD data dict by PG column name.
+    PG column names are lowercased dbf field names (e.g. m_textinhand → m_textInHand).
+    """
+    for key, val in data.items():
+        if key.lower() == pg_col:
+            return val
+    return None
+
+
+def normalize_pg_type(udt_name):
+    """Map PG udt_name to our canonical type names."""
+    return {"int4": "integer", "int8": "integer", "float8": "text"}.get(udt_name, udt_name.lower())
+
+
+def _col_type(conn, col):
+    """Get PG udt_name for a column (cached per connection)."""
+    if not hasattr(_col_type, "_cache"):
+        _col_type._cache = {}
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT column_name, udt_name FROM information_schema.columns
+                WHERE table_name = 'card_asset_data'
+            """)
+            for name, udt in cur.fetchall():
+                _col_type._cache[name] = udt
+    return _col_type._cache.get(col)

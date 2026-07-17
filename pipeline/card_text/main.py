@@ -5,9 +5,10 @@ import sys
 import traceback
 
 import psycopg2
-from psycopg2.extras import execute_values
+from psycopg2.extras import execute_values, register_composite
 
 from src.pipeline.card_text.renderer import build_text
+from src.infra.locale_text import LOCALES, build_locale_text
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
@@ -19,8 +20,6 @@ from ._codegen import (
     renderer_git_snapshot,
     step_codegen,
 )
-from src.pipeline.card_raw._clean import LOCALES, build_locale_text, _pg_escape
-
 from ._git import CARDTEXT_CS, git_check, git_clean
 from ._report import generate_report
 
@@ -34,7 +33,10 @@ def run():
 
     conn = step_connect(tracker)
     version_id = step_get_version_id(conn, version_name, core_hash, tracker)
-    step_check_card_raw(conn, version_id, tracker)
+    step_check_card_asset_data(conn, version_id, tracker)
+
+    # Register composite for reading locale_text columns from card_asset_data
+    register_composite("locale_text", conn, globally=True)
 
     # Decompile check before rendering — detect C# changes
     cs_changed = step_decompile_check(version_name, core_hash, tracker)
@@ -52,9 +54,6 @@ def run():
         step_codegen(tracker)
 
         # 4. Reload renderer to pick up codegen changes.
-        # IMPORTANT: leaf modules first, __init__ last. If builders imports from
-        # common.py at module level, reloading common after builders would leave
-        # builders holding stale references to the old common module.
         importlib.reload(sys.modules["src.pipeline.card_text.renderer.common"])
         importlib.reload(sys.modules["src.pipeline.card_text.renderer.game_strings"])
         importlib.reload(sys.modules["src.pipeline.card_text.renderer.minion_type_ref"])
@@ -91,9 +90,21 @@ def step_connect(tracker):
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
     except (psycopg2.Error, RuntimeError) as e:
-        tracker.fatal(f"PG connection failed: {e}", "card_text 失败", f"PG 连接失败: {e}")
+        tracker.fatal(f"PG connection failed: {e}",
+                       "card_text 失败", f"PG 连接失败: {e}")
 
     with conn.cursor() as cur:
+        cur.execute("""
+            DO $$ BEGIN
+                CREATE TYPE locale_text AS (
+                    "enUS" TEXT, "deDE" TEXT, "esES" TEXT, "esMX" TEXT,
+                    "frFR" TEXT, "itIT" TEXT, "jaJP" TEXT, "koKR" TEXT,
+                    "plPL" TEXT, "ptBR" TEXT, "ruRU" TEXT, "thTH" TEXT,
+                    "zhCN" TEXT, "zhTW" TEXT
+                );
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$;
+        """)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS card_text (
                 version_id         INTEGER NOT NULL,
@@ -105,7 +116,7 @@ def step_connect(tracker):
                 export_text        locale_text NOT NULL,
                 PRIMARY KEY (version_id, dbf_id),
                 FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
-                FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id) ON DELETE CASCADE
+                FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id) ON DELETE CASCADE
             )
         """)
         cur.execute("""
@@ -133,7 +144,8 @@ def step_get_version_id(conn, version_name, core_hash, tracker):
         row = cur.fetchone()
         if row is None:
             tracker.fatal(
-                "No version row found — run version pipeline first", "card_text 失败",
+                "No version row found — run version pipeline first",
+                "card_text 失败",
                 "version 表为空，请先运行 version 管道",
             )
         version_id = row[0]
@@ -141,19 +153,36 @@ def step_get_version_id(conn, version_name, core_hash, tracker):
         return version_id
 
 
-# ── Step 3: verify card_raw has data ───────────────────────────────────────────
+# ── Step 3: verify card_asset_data has data ────────────────────────────────────
 
-def step_check_card_raw(conn, version_id, tracker):
-    tracker.info("Verifying card_raw data...")
+def step_check_card_asset_data(conn, version_id, tracker):
+    tracker.info("Verifying card_asset_data...")
     with conn.cursor() as cur:
-        cur.execute("SELECT COUNT(*) FROM card_raw WHERE version_id = %s", (version_id,))
+        # Verify required columns exist (schema is dynamic — might be missing)
+        cur.execute("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_name = 'card_asset_data'
+              AND column_name IN ('m_textinhand', 'm_cardtextbuildertype', 'm_noteminiguid')
+        """)
+        existing = {r[0] for r in cur.fetchall()}
+        for col in ("m_textinhand", "m_cardtextbuildertype", "m_noteminiguid"):
+            if col not in existing:
+                tracker.fatal(
+                    f"Required column '{col}' not found in card_asset_data — CARD asset schema has changed",
+                    "card_text 失败",
+                    f"card_asset_data 缺少必要列 '{col}'，CARD asset 结构异常",
+                )
+
+        cur.execute("SELECT COUNT(*) FROM card_asset_data WHERE version_id = %s",
+                    (version_id,))
         count = cur.fetchone()[0]
         if count == 0:
             tracker.fatal(
-                "card_raw has no data for this version", "card_text 失败",
-                "card_raw 无同版本数据，请先运行 card_raw 管道",
+                "card_asset_data has no data for this version",
+                "card_text 失败",
+                "card_asset_data 无同版本数据，请先运行 card_asset_data 管道",
             )
-        tracker.info(f"card_raw has {count} rows")
+        tracker.info(f"card_asset_data has {count} rows")
 
 
 # ── Step 4: integrity check ────────────────────────────────────────────────────
@@ -224,15 +253,17 @@ def step_decompile_check(version_name, core_hash, tracker):
 # ── Step 7: render ─────────────────────────────────────────────────────────────
 
 def _render_cards(conn, version_id, tracker):
-    """Render all cards, return list of rows (without writing to PG)."""
+    """Render all cards from card_asset_data columns, return list of rows."""
     tracker.info("Loading card data and tags...")
 
     with conn.cursor() as cur:
+        # Read CARD fields from card_asset_data (not JSONB)
         cur.execute(
-            "SELECT dbf_id, data FROM card_raw WHERE version_id = %s ORDER BY dbf_id",
+            """SELECT m_id, m_textinhand, m_cardtextbuildertype, m_noteminiguid
+               FROM card_asset_data WHERE version_id = %s ORDER BY m_id""",
             (version_id,),
         )
-        cards = cur.fetchall()
+        card_rows = cur.fetchall()
 
         cur.execute(
             "SELECT dbf_id, tag_id, tag_value FROM card_tag WHERE version_id = %s",
@@ -242,15 +273,30 @@ def _render_cards(conn, version_id, tracker):
         for dbf_id, tag_id, tag_value in cur.fetchall():
             tags_by_card.setdefault(dbf_id, {})[str(tag_id)] = tag_value
 
-    total = len(cards)
-    tracker.info(f"Rendering {len(cards)} cards = {total} rows...")
+    total = len(card_rows)
+    tracker.info(f"Rendering {total} cards...")
 
     rows = []
-    for dbf_id, data in cards:
-        card_data = {"CARD": data, "tags": tags_by_card.get(dbf_id, {})}
-        _render_one(dbf_id, version_id, card_data, rows, tracker)
+    for m_id, m_textinhand, m_cardtextbuildertype, m_noteminiguid in card_rows:
+        card_dict = card_columns_to_dict(m_id, m_textinhand, m_cardtextbuildertype, m_noteminiguid)
+        card_data = {"CARD": card_dict, "tags": tags_by_card.get(m_id, {})}
+        _render_one(m_id, version_id, card_data, rows, tracker)
 
     return rows
+
+
+def card_columns_to_dict(m_id, m_textinhand, m_cardtextbuildertype, m_noteminiguid):
+    """Convert card_asset_data columns to the dict format expected by the renderer.
+
+    locale_text composite columns are returned by psycopg2 as namedtuples
+    (when register_composite is active).  We convert them to plain dicts.
+    """
+    return {
+        "m_ID": m_id,
+        "m_textInHand": m_textinhand._asdict() if m_textinhand is not None else {},
+        "m_cardTextBuilderType": m_cardtextbuildertype or 0,
+        "m_noteMiniGuid": m_noteminiguid or "",
+    }
 
 
 def step_render(conn, version_id, tracker):
@@ -265,7 +311,6 @@ def _diff_results(rows_before, rows_after, tracker):
     Returns list of (dbf_id, locale, tb_type, raw_text, before_html, after_html)
     for changed rows.
     """
-    # Build lookup: (dbf_id, locale) → html_text
     before_map = {}
     for r in rows_before:
         html_by_loc = r[7]  # {locale: html_text} dict
@@ -280,7 +325,8 @@ def _diff_results(rows_before, rows_after, tracker):
         for loc, html_text in html_by_loc.items():
             before_text = before_map.get((dbf_id, loc), "")
             if before_text != html_text:
-                changed.append((dbf_id, loc, tb_type, raw_by_loc.get(loc, ""), before_text, html_text))
+                changed.append((dbf_id, loc, tb_type, raw_by_loc.get(loc, ""),
+                                before_text, html_text))
 
     n_cards = len({c[0] for c in changed})
     tracker.info(f"Render diff: {len(changed)} changes across {n_cards} cards")
@@ -336,7 +382,8 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
     plain_lt = _locale_text_expr(plain_by_loc)
     export_lt = _locale_text_expr(export_by_loc)
 
-    rows.append((version_id, dbf_id, tb_type, raw_lt, html_lt, plain_lt, export_lt, html_by_loc, raw_by_loc))
+    rows.append((version_id, dbf_id, tb_type, raw_lt, html_lt, plain_lt, export_lt,
+                html_by_loc, raw_by_loc))
 
 
 def _locale_text_expr(by_locale):

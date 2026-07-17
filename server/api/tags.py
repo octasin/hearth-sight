@@ -362,9 +362,9 @@ def get_tag_cards(
         # Query cards (using latest version)
         cur.execute(f"""
             SELECT ct.dbf_id, ct.tag_value, ct.is_power_keyword, ct.is_reference,
-                   (cr.name)."zhCN", cr.guid, (ctx.plain_text)."zhCN"
+                   (cr.m_name)."zhCN", cr.m_noteminiguid, (ctx.plain_text)."zhCN"
             FROM card_tag ct
-            JOIN card_raw cr ON cr.dbf_id = ct.dbf_id
+            JOIN card_asset_data cr ON cr.m_id = ct.dbf_id
             LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND {where_clause}

@@ -15,21 +15,10 @@ OUTPUT_PATH = "config/card_registry.toml"
 
 # ── Field → storage mapping ──────────────────────────────────────────────────
 #
-# 仅列出被抽到独立列的字段。其余字段默认落入 card_raw.data JSONB（格式为
-# card_raw.data.<field_name>），无需逐一硬编码。当 card_raw 管道新增独立列
-# 时，在此添加对应映射即可。
+# 所有 CARD asset 字段默认落入 card_asset_data 表的同名（小写）列。
+# 仅 card_text 的两个处理产物例外，需在下方显式映射。
 
 STORAGE = {
-    # card_raw 独立列
-    "m_ID":                "card_raw.dbf_id",
-    "m_noteMiniGuid":      "card_raw.guid",
-    "m_artistName":        "card_raw.artist_name",
-    # card_raw locale_text 列
-    "m_name":              "card_raw.name",
-    "m_shortName":         "card_raw.short_name",
-    "m_flavorText":        "card_raw.flavor_text",
-    "m_howToGetCard":      "card_raw.how_to_get",
-    # card_text 独立列
     "m_textInHand":        "card_text.raw_text",
     "m_cardTextBuilderType": "card_text.text_builder_type",
 }
@@ -142,14 +131,14 @@ def step4_classify(raw_record, tracker):
     """For each field in raw_record, determine type and storage.
 
     Storage: explicit mapping in STORAGE takes priority, otherwise defaults to
-    card_raw.data.<field_name> (the JSONB column).
+    card_asset_data.<field_name> (lowercased PG column).
     """
     tracker.info("Step 4: classifying fields")
 
     fields = {}
     for key, val in raw_record.items():
         field_type = _classify_type(key, val)
-        storage = STORAGE.get(key, f"card_raw.data.{key}")
+        storage = STORAGE.get(key, f"card_asset_data.{key.lower()}")
         fields[key] = {"type": field_type, "storage": storage}
 
     tracker.info(f"Classified {len(fields)} fields")

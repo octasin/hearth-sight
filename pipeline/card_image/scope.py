@@ -51,18 +51,18 @@ def detect_changes(conn, curr_vid, prev_vid):
     """Return set of dbf_ids that changed between versions.
 
     Checks four aspects:
-    - New cards (dbf_id not in previous version)
-    - Tags changed (card_tag table — does NOT touch card_raw JSONB)
+    - New cards (m_id not in previous version)
+    - Tags changed (card_tag table)
     - export_text changed (card_text table)
-    - name changed (card_raw locale_text column)
+    - name changed (card_asset_data locale_text column)
     """
     changed = set()
     with conn.cursor() as cur:
         # New cards
         cur.execute("""
-            SELECT dbf_id FROM card_raw WHERE version_id = %s
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
             EXCEPT
-            SELECT dbf_id FROM card_raw WHERE version_id = %s
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
         """, (curr_vid, prev_vid))
         changed.update(row[0] for row in cur.fetchall())
 
@@ -106,15 +106,15 @@ def detect_changes(conn, curr_vid, prev_vid):
         """, (prev_vid, curr_vid))
         changed.update(row[0] for row in cur.fetchall())
 
-        # name changed (card_raw locale_text column)
+        # name changed (card_asset_data locale_text column)
         cur.execute("""
-            SELECT curr.dbf_id
-            FROM card_raw curr
-            JOIN card_raw prev
+            SELECT curr.m_id
+            FROM card_asset_data curr
+            JOIN card_asset_data prev
               ON prev.version_id = %s
-             AND prev.dbf_id = curr.dbf_id
+             AND prev.m_id = curr.m_id
             WHERE curr.version_id = %s
-              AND curr.name IS DISTINCT FROM prev.name
+              AND curr.m_name IS DISTINCT FROM prev.m_name
         """, (prev_vid, curr_vid))
         changed.update(row[0] for row in cur.fetchall())
 

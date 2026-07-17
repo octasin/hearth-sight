@@ -136,7 +136,7 @@ def _check_field_node(node: FieldNode, registry: Registry, result: dict[str, boo
     if fd.source in ("tag", "tag_raw"):
         result["card_tag"] = True
     elif fd.source == "card":
-        # card fields are now on card_raw locale_text columns — no extra JOIN needed
+        # card fields are now on card_asset_data columns — no extra JOIN needed
         pass
     elif fd.source == "card_text":
         result["card_text"] = True
@@ -182,8 +182,8 @@ def _build_fulltext(value: str, params: dict) -> str:
     params[p_like] = f"%{value}%"
 
     parts = [
-        f'(cr.name)."zhCN" ILIKE %({p_like})s',
-        f'(cr.name)."enUS" ILIKE %({p_like})s',
+        f'(cr.m_name)."zhCN" ILIKE %({p_like})s',
+        f'(cr.m_name)."enUS" ILIKE %({p_like})s',
         f'(ct.plain_text)."zhCN" ILIKE %({p_like})s',
         f'(ct.plain_text)."enUS" ILIKE %({p_like})s',
     ]
@@ -191,13 +191,13 @@ def _build_fulltext(value: str, params: dict) -> str:
     # GUID
     p_guid = _next_param("ftguid", params)
     params[p_guid] = f"%{value}%"
-    parts.append(f"cr.guid ILIKE %({p_guid})s")
+    parts.append(f"cr.m_noteminiguid ILIKE %({p_guid})s")
 
-    # Pure number → also match dbf_id exactly
+    # Pure number → also match m_id exactly
     if value.isdigit():
         p_dbfid = _next_param("ftdbf", params)
         params[p_dbfid] = int(value)
-        parts.append(f"cr.dbf_id = %({p_dbfid})s")
+        parts.append(f"cr.m_id = %({p_dbfid})s")
 
     return "(" + " OR ".join(parts) + ")"
 
@@ -277,7 +277,7 @@ def _build_tag_number(
     if op_type == "is_null":
         expr = (
             f"NOT EXISTS (SELECT 1 FROM card_tag t "
-            f"WHERE cr.version_id = t.version_id AND cr.dbf_id = t.dbf_id "
+            f"WHERE cr.version_id = t.version_id AND cr.m_id = t.dbf_id "
             f"AND t.tag_id = {tag_id})"
         )
         return f"NOT ({expr})" if node.negated else expr
@@ -325,7 +325,7 @@ def _build_tag_number(
     if nullable:
         inner = (
             f"({inner} OR NOT EXISTS (SELECT 1 FROM card_tag t "
-            f"WHERE cr.version_id = t.version_id AND cr.dbf_id = t.dbf_id "
+            f"WHERE cr.version_id = t.version_id AND cr.m_id = t.dbf_id "
             f"AND t.tag_id = {tag_id}))"
         )
 
@@ -340,7 +340,7 @@ def _build_tag_number(
     if not nullable:
         inner = (
             f"EXISTS (SELECT 1 FROM card_tag {alias} "
-            f"WHERE cr.version_id = {alias}.version_id AND cr.dbf_id = {alias}.dbf_id "
+            f"WHERE cr.version_id = {alias}.version_id AND cr.m_id = {alias}.dbf_id "
             f"AND {alias}.tag_id = {tag_id} AND {inner})"
         )
 
@@ -384,7 +384,7 @@ def _build_tag_enum(
             inner = (
                 f"EXISTS (SELECT 1 FROM card_tag {_tag_table_alias(tag_id)} "
                 f"WHERE cr.version_id = {_tag_table_alias(tag_id)}.version_id "
-                f"AND cr.dbf_id = {_tag_table_alias(tag_id)}.dbf_id "
+                f"AND cr.m_id = {_tag_table_alias(tag_id)}.dbf_id "
                 f"AND {_tag_table_alias(tag_id)}.tag_id = {tag_id} "
                 f"AND {_tag_table_alias(tag_id)}.tag_value::text ILIKE %({p})s)"
             )
@@ -410,7 +410,7 @@ def _build_tag_enum(
 
     inner = (
         f"EXISTS (SELECT 1 FROM card_tag {alias} "
-        f"WHERE cr.version_id = {alias}.version_id AND cr.dbf_id = {alias}.dbf_id "
+        f"WHERE cr.version_id = {alias}.version_id AND cr.m_id = {alias}.dbf_id "
         f"AND {alias}.tag_id = {tag_id} AND {inner})"
     )
 
@@ -456,7 +456,7 @@ def _build_tag_bitfield(
 
     inner = (
         f"EXISTS (SELECT 1 FROM card_tag {alias} "
-        f"WHERE cr.version_id = {alias}.version_id AND cr.dbf_id = {alias}.dbf_id "
+        f"WHERE cr.version_id = {alias}.version_id AND cr.m_id = {alias}.dbf_id "
         f"AND {alias}.tag_id = {tag_id} AND {inner})"
     )
 
@@ -494,7 +494,7 @@ def _build_tag_boolean(
 
     inner = (
         f"EXISTS (SELECT 1 FROM card_tag {alias} "
-        f"WHERE cr.version_id = {alias}.version_id AND cr.dbf_id = {alias}.dbf_id "
+        f"WHERE cr.version_id = {alias}.version_id AND cr.m_id = {alias}.dbf_id "
         f"AND {alias}.tag_id = {tag_id} AND {alias}.tag_value {op} %({p})s)"
     )
 
@@ -520,7 +520,7 @@ def _expand_synthetic(
             bit = mid - 1
             extras.append(
                 f"EXISTS (SELECT 1 FROM card_tag tbm "
-                f"WHERE cr.version_id = tbm.version_id AND cr.dbf_id = tbm.dbf_id "
+                f"WHERE cr.version_id = tbm.version_id AND cr.m_id = tbm.dbf_id "
                 f"AND tbm.tag_id = {multi_tag} "
                 f"AND ((tbm.tag_value >> {bit}) & 1) = 1)"
             )
@@ -530,7 +530,7 @@ def _expand_synthetic(
         if 12 in matched_ids:
             neutral_cond = (
                 f"NOT EXISTS (SELECT 1 FROM card_tag tbm "
-                f"WHERE cr.version_id = tbm.version_id AND cr.dbf_id = tbm.dbf_id "
+                f"WHERE cr.version_id = tbm.version_id AND cr.m_id = tbm.dbf_id "
                 f"AND tbm.tag_id = {multi_tag} AND tbm.tag_value > 0)"
             )
             inner = f"({inner}) AND ({neutral_cond})"
@@ -545,7 +545,7 @@ def _expand_synthetic(
             if race_tag_id is not None:
                 extras.append(
                     f"EXISTS (SELECT 1 FROM card_tag tr "
-                    f"WHERE cr.version_id = tr.version_id AND cr.dbf_id = tr.dbf_id "
+                    f"WHERE cr.version_id = tr.version_id AND cr.m_id = tr.dbf_id "
                     f"AND tr.tag_id = {race_tag_id} AND tr.tag_value = 1)"
                 )
         if extras:
@@ -556,7 +556,7 @@ def _expand_synthetic(
     return inner
 
 
-# ── Card field SQL (card_raw locale_text columns) ───────────────────────────
+# ── Card field SQL (card_asset_data columns) ──────────────────────────────
 
 
 def _build_card_field(
@@ -568,13 +568,13 @@ def _build_card_field(
     if col is None:
         return None
 
-    if fd.db_table == "card_raw" and col == "artist_name":
-        expr = _build_string_expr(node.value, f"cr.{col}", params, "card")
-    else:
+    if fd.type == "locale_string":
         expr = _build_string_expr(
             node.value, f'(cr.{col})."zhCN"', params, "card",
             f'(cr.{col})."enUS"'
         )
+    else:
+        expr = _build_string_expr(node.value, f"cr.{col}", params, "card")
 
     if not expr:
         return None
@@ -675,11 +675,11 @@ def _build_special(
             return None
         p = _next_param("dbf", params)
         params[p] = int(value)
-        expr = f"cr.dbf_id = %({p})s"
+        expr = f"cr.m_id = %({p})s"
     elif fd.name == "guid":
         p = _next_param("guid", params)
         params[p] = f"%{value}%"
-        expr = f"cr.guid ILIKE %({p})s"
+        expr = f"cr.m_noteminiguid ILIKE %({p})s"
     else:
         return None
 

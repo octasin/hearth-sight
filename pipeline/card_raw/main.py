@@ -1,3 +1,11 @@
+"""card_raw pipeline — parse dbf CARD asset, clean, write as JSONB archive.
+
+Produces the card_raw table: (version_id, m_id, data JSONB).
+data is cleaned: locale fields expanded, Event fields converted to names.
+
+This is a pure archive table.  All queryable columns live in card_asset_data.
+"""
+
 import psycopg2
 from psycopg2.extras import execute_values
 
@@ -5,7 +13,7 @@ from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
 
-from ._clean import LOCALES, build_locale_text, clean_card, step_parse_set_timing
+from ._clean import clean_card
 
 
 def run():
@@ -18,8 +26,7 @@ def run():
 
     event_map = step_load_event_map(tracker)
     cards = step_parse_cards(event_map, tracker)
-    set_map = step_parse_set_timing(set(c["m_ID"] for c in cards), event_map, tracker)
-    step_write(conn, version_id, cards, set_map, tracker)
+    step_write(conn, version_id, cards, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -32,42 +39,17 @@ def step_connect(tracker):
     try:
         conn = get_pg_connection_with_retry(tracker.logger)
     except (psycopg2.Error, RuntimeError) as e:
-        tracker.fatal(f"PG connection failed: {e}", "card_raw 失败", f"PG 连接失败: {e}")
+        tracker.fatal(f"PG connection failed: {e}",
+                       "card_raw 失败", f"PG 连接失败: {e}")
 
     with conn.cursor() as cur:
         cur.execute("""
-            DO $$ BEGIN
-                CREATE TYPE locale_text AS (
-                    "enUS" TEXT, "deDE" TEXT, "esES" TEXT, "esMX" TEXT,
-                    "frFR" TEXT, "itIT" TEXT, "jaJP" TEXT, "koKR" TEXT,
-                    "plPL" TEXT, "ptBR" TEXT, "ruRU" TEXT, "thTH" TEXT,
-                    "zhCN" TEXT, "zhTW" TEXT
-                );
-            EXCEPTION WHEN duplicate_object THEN NULL;
-            END $$;
-        """)
-        cur.execute("""
             CREATE TABLE IF NOT EXISTS card_raw (
                 version_id   INTEGER NOT NULL REFERENCES version(id),
-                dbf_id       INTEGER NOT NULL,
-                set_id       INTEGER,
-                guid         TEXT,
-                artist_name  TEXT,
-                name         locale_text NOT NULL,
-                short_name   locale_text NOT NULL,
-                flavor_text  locale_text NOT NULL,
-                how_to_get   locale_text NOT NULL,
+                m_id         INTEGER NOT NULL,
                 data         JSONB NOT NULL,
-                PRIMARY KEY (version_id, dbf_id)
+                PRIMARY KEY (version_id, m_id)
             )
-        """)
-        cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_card_raw_name_zhcn_trgm
-            ON card_raw USING gin (((name).\"zhCN\") gin_trgm_ops)
-        """)
-        cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_card_raw_name_enus_trgm
-            ON card_raw USING gin (((name).\"enUS\") gin_trgm_ops)
         """)
     conn.commit()
     return conn
@@ -140,70 +122,27 @@ def step_parse_cards(event_map, tracker):
     return cards
 
 
-# ── Step 7: assemble & write ───────────────────────────────────────────────────
+# ── Step 6: write ──────────────────────────────────────────────────────────────
 
-def step_write(conn, version_id, cards, set_map, tracker):
-    tracker.info("Assembling rows...")
+def step_write(conn, version_id, cards, tracker):
+    tracker.info(f"Writing {len(cards)} card_raw rows...")
 
     import json as _json
 
-    value_lines = []
+    value_tuples = []
     for c in cards:
-        dbf_id = c["m_ID"]
-        set_id = set_map.get(dbf_id)
-        set_str = str(set_id) if set_id is not None else "NULL"
-        guid = extract_guid(c)
-        artist = c.get("m_artistName") or None
-
-        guid_str = "NULL" if guid is None else "'" + guid.replace("'", "''") + "'"
-        artist_str = "NULL" if artist is None else "'" + artist.replace("'", "''") + "'"
-
-        name_lt = build_locale_text(lambda loc, c=c: (c.get("m_name", {}) or {}).get(loc, ""))
-        short_lt = build_locale_text(lambda loc, c=c: (c.get("m_shortName", {}) or {}).get(loc, ""))
-        flavor_lt = build_locale_text(lambda loc, c=c: (c.get("m_flavorText", {}) or {}).get(loc, ""))
-        howto_lt = build_locale_text(lambda loc, c=c: (c.get("m_howToGetCard", {}) or {}).get(loc, ""))
-
+        m_id = c["m_ID"]
         data_json = _json.dumps(c, ensure_ascii=False)
-        data_str = "'" + data_json.replace("'", "''") + "'"
-
-        value_lines.append(
-            f"({version_id},{dbf_id},{set_str},{guid_str},{artist_str},"
-            f"{name_lt},{short_lt},{flavor_lt},{howto_lt},{data_str})"
-        )
-
-    tracker.info(f"Writing {len(value_lines)} card_raw rows...")
+        value_tuples.append((version_id, m_id, data_json))
 
     try:
         with conn.cursor() as cur:
-            if value_lines:
-                sql = (
-                    "INSERT INTO card_raw (version_id, dbf_id, set_id, guid, artist_name, "
-                    "name, short_name, flavor_text, how_to_get, data) VALUES "
-                    + ",".join(value_lines)
-                )
-                cur.execute(sql)
+            execute_values(cur,
+                "INSERT INTO card_raw (version_id, m_id, data) VALUES %s",
+                value_tuples)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    tracker.info(f"Wrote {len(value_lines)} card_raw rows")
-
-
-def extract_guid(card):
-    val = card.get("m_noteMiniGuid")
-    if val is None or val == "":
-        return None
-    return val
-
-
-def locale_text(card, field, locale):
-    val = card.get(field, {})
-    if isinstance(val, dict):
-        return val.get(locale) or ""
-    return ""
-
-
-def to_jsonb(card):
-    import json
-    return json.dumps(card, ensure_ascii=False)
+    tracker.info(f"Wrote {len(value_tuples)} card_raw rows")

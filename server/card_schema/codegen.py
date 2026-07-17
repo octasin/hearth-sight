@@ -188,12 +188,9 @@ def _direct_tag(source: dict, ftype: str, lock: dict) -> str:
 
 def _direct_card_data(source: dict, ftype: str, card_registry: dict) -> str:
     path = source["id"]
-    # path format: "card_raw.<col>" or "card_raw.data.<key>"
+    # path format: "card_asset_data.<col>" or "card_text.<col>"
     table, rest = path.split(".", 1)
-    if table == "card_raw" and rest.startswith("data."):
-        key = rest[5:]  # after "data."
-        return f"cr.data ->> '{key}'"
-    elif table == "card_raw":
+    if table == "card_asset_data":
         return f"cr.{rest}"
     elif table == "card_text":
         return f"ctext.{rest}"
@@ -243,7 +240,7 @@ def _check_tag_entry(entry: dict, lock: dict) -> str:
     not_prefix = "NOT " if entry.get("not") else ""
     return (
         f"{not_prefix}EXISTS(SELECT 1 FROM card_tag ct "
-        f"WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id} "
+        f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id} "
         f"AND {condition})"
     )
 
@@ -312,15 +309,7 @@ def _bit_mask(name: str, entry: dict, lock: dict) -> int:
 def _check_card_data_entry(entry: dict, card_registry: dict) -> str:
     path = entry["path"]
     table, rest = path.split(".", 1)
-    if table == "card_raw":
-        col = rest if not rest.startswith("data.") else None
-        if col:
-            ref = f"cr.{col}"
-        else:
-            key = rest[5:]
-            ref = f"(cr.data ->> '{key}')::int"
-    else:
-        ref = f"cr.{rest}"
+    ref = f"cr.{rest}"
 
     not_prefix = "NOT " if entry.get("not") else ""
     if "ge" in entry and "le" in entry:
@@ -330,7 +319,7 @@ def _check_card_data_entry(entry: dict, card_registry: dict) -> str:
     elif "le" in entry:
         return f"{not_prefix}({ref} <= {entry['le']})"
     elif "in" in entry:
-        if table == "card_raw":
+        if table == "card_asset_data":
             vals = ", ".join(f"'{v}'" for v in entry["in"])
             return f"{not_prefix}({ref} IN ({vals}))"
         else:
@@ -384,7 +373,7 @@ def _fill_label(entry: dict, tag_type: str, lock: dict) -> str:
         condition = f"ct.tag_value {op}"
     return (
         f"SELECT '{label}' AS v FROM card_tag ct "
-        f"WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id} "
+        f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id} "
         f"AND {condition}"
     )
 
@@ -394,7 +383,7 @@ def _fill_enum(entry: dict, tag_type: str, lock: dict) -> str:
     if tag_type in ("enum", "number"):
         return (
             f"SELECT ct.tag_value AS v FROM card_tag ct "
-            f"WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id} "
+            f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id} "
             f"AND ct.tag_value > 0"
         )
     elif tag_type == "bitfield":
@@ -416,7 +405,7 @@ def _build_special(special: str, lock: dict) -> str:
         return (
             "ARRAY(SELECT ct.tag_id FROM card_tag ct "
             "JOIN keyword_text kt ON ct.tag_id = kt.tag_id "
-            "WHERE ct.dbf_id = cr.dbf_id "
+            "WHERE ct.dbf_id = cr.m_id "
             "AND (ct.is_reference = FALSE OR ct.is_power_keyword = TRUE) "
             "AND ct.tag_value >= 1 "
             "ORDER BY kt.sort_order)"
@@ -425,7 +414,7 @@ def _build_special(special: str, lock: dict) -> str:
         return (
             "ARRAY(SELECT ct.tag_id FROM card_tag ct "
             "JOIN keyword_text kt ON ct.tag_id = kt.tag_id "
-            "WHERE ct.dbf_id = cr.dbf_id "
+            "WHERE ct.dbf_id = cr.m_id "
             "AND ct.is_reference = TRUE "
             "AND ct.tag_value >= 1 "
             "ORDER BY kt.sort_order)"
@@ -437,13 +426,13 @@ def _build_special(special: str, lock: dict) -> str:
             "SELECT ct.tag_value AS race_id, crace.sort_order "
             "FROM card_tag ct "
             "JOIN card_race crace ON ct.tag_value = crace.race_id "
-            "WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 200 "
+            "WHERE ct.dbf_id = cr.m_id AND ct.tag_id = 200 "
             "AND ct.tag_value > 0 "
             "UNION "
             "SELECT crace.race_id, crace.sort_order "
             "FROM card_race crace "
             "JOIN card_tag ct ON ct.tag_id = crace.tag_id "
-            "WHERE ct.dbf_id = cr.dbf_id AND ct.tag_value >= 1"
+            "WHERE ct.dbf_id = cr.m_id AND ct.tag_value >= 1"
             ") _race "
             "ORDER BY sort_order, race_id"
             ")"
@@ -460,7 +449,7 @@ def _build_special(special: str, lock: dict) -> str:
             f") "
             f"ELSE ARRAY("
             f"SELECT ct.tag_value FROM card_tag ct "
-            f"WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199 "
+            f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = 199 "
             f"AND ct.tag_value > 0"
             f") "
             f"END"
@@ -534,15 +523,15 @@ def _build_via_exists(tag_id: int, hops: list, target_condition: str,
             tables.append(f"card_tag {alias}")
             if reverse:
                 where_parts.append(
-                    f"{alias}.tag_id = {hop_tag} AND {alias}.tag_value = cr.dbf_id"
+                    f"{alias}.tag_id = {hop_tag} AND {alias}.tag_value = cr.m_id"
                 )
                 count_checks.append(
                     f"(SELECT COUNT(*) FROM card_tag "
-                    f"WHERE tag_id = {hop_tag} AND tag_value = cr.dbf_id) = 1"
+                    f"WHERE tag_id = {hop_tag} AND tag_value = cr.m_id) = 1"
                 )
             else:
                 where_parts.append(
-                    f"{alias}.dbf_id = cr.dbf_id AND {alias}.tag_id = {hop_tag}"
+                    f"{alias}.dbf_id = cr.m_id AND {alias}.tag_id = {hop_tag}"
                 )
         else:
             prev = f"ct_h{i - 1}"
@@ -604,7 +593,7 @@ def _tag_condition_for_via(tag_type: str, source: dict, lock: dict) -> str:
 def _tag_value_subquery(tag_id: int) -> str:
     return (
         f"(SELECT ct.tag_value FROM card_tag ct "
-        f"WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id})"
+        f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id})"
     )
 
 
