@@ -1,0 +1,62 @@
+/* ============================================================
+   tokens.css — 全项目共享视觉令牌
+
+   所有页面必须 import 此文件。颜色/间距/圆角/字体从变量取，禁止硬编码。
+   变量命名全语义化——表达用途而非色值，改色不改名。
+   ============================================================ */
+
+:root {
+  /* ── 颜色：亮色主题（加深羊皮纸） ── */
+  --color-surface:            #dcbf93;
+  --color-surface-raised:     #f2e4cc;
+  --color-surface-nav:        #2c1a18;
+  --color-surface-hover:      rgba(96,67,38,.08);
+  --color-surface-dark:       #1a0e0a;
+
+  --color-text:               #614326;
+  --color-text-secondary:     #8b7356;
+  --color-text-muted:         rgba(96,67,38,.50);
+  --color-text-inverse:       #ffffff;
+
+  --color-border:             rgba(96,67,38,.35);
+  --color-border-subtle:      rgba(96,67,38,.20);
+
+  --color-accent:             #233a6e;
+  --color-accent-highlight:   #fcd144;
+
+  /* ── 颜色：状态色 ── */
+  --color-status-new:         #4a8c3f;
+  --color-status-changed:     #c2780a;
+  --color-status-error:       #e05555;
+  --color-status-pending:     rgba(96,67,38,.25);
+
+  /* ── 字体 ── */
+  --font-display:  'Belwe Bold', 'Georgia', serif;
+  --font-body:     'FZLanTingHeiS-B-GB', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono:     'Consolas', 'Courier New', monospace;
+
+  /* ── 字号阶梯 ── */
+  --text-xs:   11px;
+  --text-sm:   13px;
+  --text-base: 14px;
+  --text-md:   16px;
+  --text-lg:   18px;
+
+  /* ── 间距阶梯 ── */
+  --space-xs:  4px;
+  --space-sm:  8px;
+  --space-md:  16px;
+  --space-lg:  24px;
+  --space-xl:  32px;
+
+  /* ── 圆角阶梯 ── */
+  --radius-xs:   6px;
+  --radius-sm:   8px;
+  --radius-card: 10px;
+  --radius-pill: 15px;
+
+  /* ── 阴影 ── */
+  --shadow-card:       0 2px 8px rgba(60,30,10,.12);
+  --shadow-card-hover: 0 4px 16px rgba(60,30,10,.2);
+  --shadow-panel:      0 0 40px rgba(0,0,0,.4);
+}

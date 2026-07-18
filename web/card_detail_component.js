@@ -1,0 +1,235 @@
+/* ============================================================
+   card_detail_component.js — reusable card detail renderer
+
+   Exposes window.CardDetail with:
+     CardDetail.render(container, dbfId)  — fetch + render into container
+     CardDetail.clear(container)          — remove rendered content
+
+   Accordion layout: Tag (open) → Set (closed) → Card (closed).
+   Tag rows are clickable — opens tag_editor in new window.
+   Requires card_detail.css to be loaded on the page.
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  // ── Helpers ──
+  function esc(s) {
+    if (s == null) return '';
+    var d = document.createElement('div');
+    d.textContent = String(s);
+    return d.innerHTML;
+  }
+
+  function txt(s) { return document.createTextNode(String(s ?? '')); }
+
+  // ── Identity display order + labels ──
+  var IDENTITY_ORDER = ['class', 'card_type', 'rarity', 'race', 'spell_school'];
+  var IDENTITY_NAMES = {
+    class: '职业', card_type: '类型', rarity: '稀有度',
+    race: '种族', spell_school: '法术派系', collectible: '可收藏',
+  };
+
+  // ── Stat display order + labels ──
+  var STAT_ORDER = ['cost', 'atk', 'health', 'durability', 'armor', 'tech_level'];
+  var STAT_NAMES = {
+    cost: '费用', atk: '攻击', health: '生命',
+    durability: '耐久', armor: '护甲', tech_level: '酒馆等级',
+  };
+
+  // ── Format identity label for display ──
+  function formatLabel(idInfo) {
+    if (idInfo == null || idInfo.value == null) return '—';
+    var label = idInfo.label;
+    if (label == null) return '[ ' + idInfo.value + ' ]';
+    if (Array.isArray(label)) {
+      return label.map(function (b) { return b.label ? b.label + ' [' + b.bit + ']' : '[ ' + b.bit + ' ]'; }).join('  ') || '—';
+    }
+    return label + ' [' + idInfo.value + ']';
+  }
+
+  // ── Format tag value label ──
+  function formatTagLabel(tag) {
+    var vl = tag.value_label;
+    if (vl == null) return '';
+    if (Array.isArray(vl)) {
+      return vl.map(function (b) { return b.label ? b.label + ' [' + b.bit + ']' : '[ ' + b.bit + ' ]'; }).join('  ');
+    }
+    return vl;
+  }
+
+  // ── Accordion toggle ──
+  function setupAccordion(container) {
+    container.querySelectorAll('.accordion-header').forEach(function (header) {
+      header.addEventListener('click', function () {
+        var section = this.parentElement;
+        section.classList.toggle('open');
+      });
+    });
+  }
+
+
+  // ── Render ──
+  function render(container, dbfId) {
+    container.innerHTML = '<div class="card-detail" style="height:100%;"><div class="card-subheader">加载中...</div><div class="card-detail-row"><div class="card-detail-image"><div class="cd-no-img"><span>加载中...</span></div></div><div class="card-detail-body"><div class="detail-tabs"><span class="detail-tab active">raw</span></div><div class="detail-tab-content" style="display:flex;align-items:center;justify-content:center;color:var(--color-text-muted);height:100%;">加载中...</div></div></div></div>';
+
+    fetch('/api/cards/' + encodeURIComponent(dbfId))
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) { buildDOM(container, data); })
+      .catch(function (e) {
+        container.innerHTML = '<div class="card-detail" style="height:100%;"><div class="card-detail-body" style="border-left:none;display:flex;align-items:center;justify-content:center;padding:40px;color:var(--color-status-error);">加载失败: ' + esc(e.message) + '</div></div>';
+      });
+  }
+
+  function buildDOM(container, data) {
+    var html = '';
+
+    // ── Left: card image ──
+    html += '<div class="card-detail-row">';
+    html += '<div class="card-detail-image">';
+    if (data.has_image) {
+      html += '<img src="/images/current/' + data.dbf_id + '.webp" alt="" loading="lazy">';
+    } else {
+      html += '<div class="cd-no-img"><span>#' + esc(data.dbf_id) + '</span></div>';
+    }
+
+    // Version info
+    html += '<div class="version-row">';
+    html += '<span>版本: ' + esc(data.version_name) + '</span>';
+    html += '<span>首次出现: ' + esc(data.first_seen_version) + '</span>';
+    if (data.status) {
+      var statusText = {new: '新卡', changed: '已变更', unchanged: '未变化'}[data.status] || data.status;
+      html += '<span class="status-badge ' + esc(data.status) + '">' + esc(statusText) + '</span>';
+    }
+    html += '</div>';
+
+    // Diff section
+    if (data.diff_tags && data.diff_tags.length) {
+      html += '<div class="diff-section">';
+      html += '<div class="diff-section-title">版本变更</div>';
+      data.diff_tags.forEach(function (d) {
+        html += '<div class="diff-row">';
+        if (d.id) html += '<span class="diff-tag">' + esc(d.id) + '</span>';
+        html += '<span class="diff-tname">' + esc(d.name) + '</span>';
+        html += '<span class="diff-old">' + esc(d.old_label != null ? d.old_label : d.old) + '</span>';
+        html += '<span class="diff-arrow">→</span>';
+        html += '<span class="diff-new">' + esc(d.new_label != null ? d.new_label : d.new) + '</span>';
+        html += '</div>';
+      });
+      html += '</div>';
+    }
+
+    html += '</div>'; // end left panel
+
+    // ── Right: tab bar + accordion ──
+    html += '<div class="card-detail-body">';
+    html += '<div class="detail-tabs"><span class="detail-tab active">raw</span></div>';
+    html += '<div class="detail-tab-content">';
+    html += '<div class="accordion-sections">';
+
+    // ── Tag section (default open) ──
+    var tagCount = data.tags ? data.tags.length : 0;
+    html += '<div class="accordion-section open">';
+    html += '<div class="accordion-header">Tag<span class="accordion-count">(' + tagCount + ')</span></div>';
+    html += '<div class="accordion-body"><div class="accordion-body-inner">';
+    if (tagCount > 0) {
+      data.tags.forEach(function (t) {
+        var labelStr = formatTagLabel(t);
+        html += '<div class="tag-row" data-tag-id="' + t.id + '" title="点击/右键打开 Tag 编辑器">';
+        html += '<span class="tid">' + esc(t.id) + '</span>';
+        html += '<span class="tval">' + esc(t.value) + '</span>';
+        html += '<span class="tname">' + esc(t.name || '') + '</span>';
+        if (labelStr) html += '<span class="tlabel">' + esc(labelStr) + '</span>';
+        html += '<span class="ttype">' + esc(t.type) + '</span>';
+        html += '</div>';
+      });
+    } else {
+      html += '<p style="color:var(--color-text-muted);">无 tag 数据</p>';
+    }
+    html += '</div></div></div>';
+
+    // ── Set section (default collapsed) ──
+    var setSummary = '';
+    if (data.set_info && data.set_info.name) {
+      setSummary = ' — ' + esc(data.set_info.name);
+    } else if (data.set_id != null) {
+      setSummary = ' — #' + esc(data.set_id);
+    }
+    html += '<div class="accordion-section">';
+    html += '<div class="accordion-header">Set<span class="accordion-summary">' + setSummary + '</span></div>';
+    html += '<div class="accordion-body"><div class="accordion-body-inner">';
+    if (data.set_info) {
+      html += '<table class="set-detail-table">';
+      html += '<tr><td class="skey">set_id</td><td>' + esc(data.set_id) + '</td></tr>';
+      html += '<tr><td class="skey">name</td><td>' + esc(data.set_info.name || '') + '</td></tr>';
+      html += '<tr><td class="skey">enum_name</td><td>' + esc(data.set_info.enum_name || '') + '</td></tr>';
+      html += '</table>';
+    } else if (data.set_id != null) {
+      html += '<table class="set-detail-table">';
+      html += '<tr><td class="skey">set_id</td><td>' + esc(data.set_id) + '</td></tr>';
+      html += '</table>';
+    } else {
+      html += '<p style="color:var(--color-text-muted);">无 Set 数据</p>';
+    }
+    html += '</div></div></div>';
+
+    // ── Card section (default collapsed) ──
+    html += '<div class="accordion-section">';
+    html += '<div class="accordion-header">Card</div>';
+    html += '<div class="accordion-body"><div class="accordion-body-inner">';
+    if (data.asset_data) {
+      html += '<table class="card-info-table">';
+      Object.keys(data.asset_data).forEach(function (k) {
+        if (data.asset_data[k] == null || k === 'set_id') return;
+        html += '<tr><td class="ci-key">' + esc(k) + '</td><td class="ci-val">' + esc(data.asset_data[k]) + '</td></tr>';
+      });
+      html += '</table>';
+    } else {
+      html += '<p style="color:var(--color-text-muted);">无数据</p>';
+    }
+    html += '</div></div></div>';
+
+    html += '</div>'; // end accordion-sections
+    html += '</div>'; // end detail-tab-content
+    html += '</div>'; // end card-detail-body
+    html += '</div>'; // end card-detail-row
+
+    var info = data.dbf_id + ' · ' + (data.guid || '') + ' · ' + (data.name || '');
+    var subheaderHTML = '<div class="card-subheader">' + esc(info) + '</div>';
+    container.innerHTML = '<div class="card-detail" style="height:100%;">' + subheaderHTML + html + '</div>';
+
+    // Update drawer title
+    var drawerTitle = document.getElementById('drawer-title');
+    if (drawerTitle) drawerTitle.textContent = info;
+
+    // Wire up accordion toggles
+    setupAccordion(container);
+
+    // Wire up tag row clicks → open tag editor in new window
+    container.querySelectorAll('.tag-row').forEach(function (row) {
+      row.addEventListener('click', function () {
+        window.open('/web/tag_editor.html#' + this.dataset.tagId, '_blank');
+      });
+      row.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        var tval = this.querySelector('.tval');
+        if (tval) {
+          window.open('/web/card_detail.html?dbf=' + encodeURIComponent(tval.textContent.trim()), '_blank');
+        }
+      });
+    });
+  }
+
+  function clear(container) {
+    container.innerHTML = '';
+  }
+
+  // ── Export ──
+  window.CardDetail = {
+    render: render,
+    clear: clear,
+  };
+})();

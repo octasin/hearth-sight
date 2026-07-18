@@ -1,0 +1,277 @@
+/* ============================================================
+   card_detail.css — card detail component (shared by page + drawer)
+
+   Import after tokens.css. All colors/spacing from CSS variables.
+   ============================================================ */
+
+.card-detail {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Subheader bar inside card-detail ── */
+.card-subheader {
+  padding: 7px 20px;
+  font-size: var(--text-sm); font-family: var(--font-mono);
+  color: var(--color-text);
+  background: #c8a878;
+  border-bottom: 1px solid rgba(96,67,38,.25);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+/* Image + accordion row */
+.card-detail-row {
+  display: flex; flex: 1; min-height: 0;
+}
+
+/* ── Left: card image + metadata ── */
+.card-detail-image {
+  width: 300px; flex-shrink: 0;
+  padding: 16px;
+  display: flex; flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+.card-detail-image img {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+/* no-image placeholder */
+.card-detail-image .cd-no-img {
+  width: 100%; aspect-ratio: 512/707;
+  border-radius: var(--radius-card);
+  background: rgba(96,67,38,.08);
+  border: 2px solid rgba(96,67,38,.12);
+  display: flex; align-items: center; justify-content: center;
+}
+.card-detail-image .cd-no-img span {
+  font-size: var(--text-lg); color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+/* Stats row inside left panel */
+.card-detail-image .stats-row {
+  display: flex; gap: 4px; margin-top: 12px; width: 100%; justify-content: center;
+}
+.card-detail-image .stat-block {
+  width: 56px; text-align: center; padding: 5px 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+}
+.card-detail-image .stat-value { font-size: 16px; font-weight: 700; color: var(--color-text); line-height: 1.2; }
+.card-detail-image .stat-label { font-size: 9px; color: var(--color-text-muted); margin-top: 1px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* Version info inside left panel */
+.card-detail-image .version-row {
+  font-size: var(--text-xs); color: #999;
+  display: flex; flex-direction: column; gap: 2px;
+  margin-top: 10px; width: 100%;
+}
+.card-detail-image .version-row span { font-weight: 500; color: #777; }
+
+/* Status badge */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: var(--radius-pill);
+  font-size: var(--text-xs); font-weight: 700;
+  letter-spacing: 0.5px; align-self: flex-start;
+}
+.status-badge.new { background: #c8e6c9; color: #2e7d32; }
+.status-badge.changed { background: #fff3e0; color: #b06e08; }
+.status-badge.unchanged { background: #f5f5f5; color: #999; }
+
+/* ── Tab bar ── */
+.detail-tabs {
+  display: flex; gap: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  flex-shrink: 0;
+}
+.detail-tab {
+  padding: 8px 16px;
+  font-size: var(--text-sm); font-weight: 500;
+  color: var(--color-text-muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: default; user-select: none;
+  white-space: nowrap;
+}
+.detail-tab.active {
+  color: var(--color-text); font-weight: 600;
+  border-bottom-color: var(--color-text);
+}
+
+/* Tab content area */
+.detail-tab-content {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Right: accordion ── */
+.card-detail-body {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.accordion-sections {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.accordion-section {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.accordion-section:last-child { border-bottom: none; }
+
+.accordion-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px;
+  font-size: var(--text-sm); font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer; user-select: none;
+  background: var(--color-surface-hover);
+  transition: background .15s;
+}
+.accordion-header:hover { background: rgba(96,67,38,.12); }
+
+/* Arrow indicator */
+.accordion-header::before {
+  content: ''; display: inline-block; flex-shrink: 0;
+  width: 0; height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--color-text-muted);
+  transition: transform .2s;
+}
+.accordion-section.open .accordion-header::before {
+  transform: rotate(-90deg);
+}
+
+.accordion-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 400;
+}
+.accordion-summary {
+  font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 400;
+  margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.accordion-body {
+  max-height: 0; overflow: hidden;
+  transition: max-height .3s ease;
+}
+.accordion-section.open .accordion-body {
+  max-height: 3000px;
+  overflow-y: auto;
+}
+
+.accordion-body-inner {
+  padding: 12px 16px;
+}
+
+/* ── Tag rows inside accordion ── */
+.tag-row {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 5px 8px; font-size: var(--text-sm);
+  border-bottom: 1px solid var(--color-border-subtle); border-radius: 3px;
+  cursor: pointer; transition: background .1s;
+}
+.tag-row:hover { background: var(--color-surface-hover); }
+.tag-row .tid    { color: var(--color-text-muted); font-family: var(--font-mono); width: 48px; flex-shrink: 0; font-size: var(--text-xs); }
+.tag-row .tval   { color: var(--color-text); font-family: var(--font-mono); width: 56px; flex-shrink: 0; font-size: var(--text-sm); }
+.tag-row .tname  { color: var(--color-text-secondary); min-width: 80px; flex-shrink: 0; font-size: var(--text-xs); }
+.tag-row .tlabel { color: var(--color-accent); font-size: var(--text-xs); font-weight: 600; flex: 1; }
+.tag-row .ttype  { font-size: 10px; color: var(--color-text-muted); margin-left: auto; flex-shrink: 0; }
+
+/* ── Card asset data table ── */
+.card-info-table {
+  width: 100%; border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.card-info-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: top;
+}
+.card-info-table .ci-key {
+  color: var(--color-text-muted);
+  width: 240px; min-width: 160px;
+  font-size: var(--text-xs); font-family: var(--font-mono);
+  overflow-wrap: break-word;
+}
+.card-info-table .ci-val {
+  font-family: var(--font-mono); font-size: var(--text-sm);
+  word-break: break-all;
+}
+.card-info-group {
+  font-size: var(--text-xs); font-weight: 600;
+  color: var(--color-text-muted);
+  padding: 10px 8px 4px;
+  text-transform: uppercase; letter-spacing: 0.5px;
+}
+
+/* ── Set info table ── */
+.set-name {
+  font-size: var(--text-md); font-weight: 700;
+  margin-bottom: 2px;
+}
+.set-detail-table {
+  width: 100%; margin-top: 8px;
+  font-size: var(--text-sm);
+}
+.set-detail-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.set-detail-table .skey {
+  color: var(--color-text-muted); font-size: var(--text-xs);
+  width: 120px; font-family: var(--font-mono);
+}
+
+/* ── Diff section (inside left panel) ── */
+.card-detail-image .diff-section {
+  background: rgba(194,120,10,.06);
+  border: 1px solid rgba(194,120,10,.15);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px; margin-top: 10px; width: 100%;
+}
+.card-detail-image .diff-section-title {
+  font-size: var(--text-xs); font-weight: 600;
+  color: var(--color-status-changed);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+.diff-row {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 2px 0; font-size: var(--text-sm);
+}
+.diff-row .diff-tag { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); min-width: 36px; }
+.diff-row .diff-tname { font-size: var(--text-xs); color: var(--color-text-secondary); min-width: 80px; }
+.diff-row .diff-old { color: var(--color-status-error); text-decoration: line-through; }
+.diff-row .diff-new { color: var(--color-status-new); }
+.diff-row .diff-arrow { color: var(--color-text-muted); }
+
+/* ── Drawer: hide subheader (drawer has own header) ── */
+.drawer .card-subheader { display: none; }
+
+/* ── Responsive ── */
+@media (max-width: 600px) {
+  .card-detail { flex-direction: column; }
+  .card-detail-image { width: 100%; flex-direction: row; padding: 12px; gap: 12px; }
+  .card-detail-image img { width: 120px; }
+  .card-detail-body { border-left: none; border-top: 1px solid var(--color-border-subtle); }
+  .card-detail-image .stats-row,
+  .card-detail-image .version-row,
+  .card-detail-image .diff-section { display: none; }
+}
