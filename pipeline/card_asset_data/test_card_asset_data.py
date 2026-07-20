@@ -225,11 +225,11 @@ class TestCreateTable:
         assert "set_id INTEGER" in ddl
         assert "PRIMARY KEY (version_id, m_id)" in ddl
         assert "FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)" in ddl
-        # Columns sorted alphabetically: m_cost before m_id before m_name
+        # Columns appear in dict insertion order: m_id, m_name, m_cost
         m_cost_idx = ddl.index("m_cost")
         m_id_idx = ddl.index("m_id")
         m_name_idx = ddl.index("m_name")
-        assert m_cost_idx < m_id_idx < m_name_idx
+        assert m_id_idx < m_name_idx < m_cost_idx
 
 
 # ══════════════════════════════════════════════════════════════════════════

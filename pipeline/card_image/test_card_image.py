@@ -14,13 +14,13 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from src.pipeline.card_image.main import step_finalize_dirs
-from src.pipeline.card_image.render import (
+from src.card_image.render import (
     split_batches,
     load_checkpoint,
     save_checkpoint,
     run_render_loop,
 )
-from src.pipeline.card_image.entries import generate_entries, Card
+from src.card_image.entries import generate_entries, Card
 import src.pipeline.card_image.main as _card_image_mod
 
 
@@ -208,7 +208,7 @@ class TestFullExport:
         staging = dirs / "staging"
         ck_path = dirs / "checkpoint.toml"
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_mock_run_one_batch_success):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -235,9 +235,9 @@ class TestFullExport:
             completed_after.append(sorted(args[4]))  # completed is 5th positional arg
             return orig_save(*args, **kw)
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_mock_run_one_batch_success), \
-             patch("src.pipeline.card_image.render.save_checkpoint",
+             patch("src.card_image.render.save_checkpoint",
                    side_effect=_track_save):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -266,7 +266,7 @@ class TestFullExport:
                 (sd / f"{e['outName']}.webp").write_text("new")
             return len(ents), [], []
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_track_run):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -313,27 +313,27 @@ class TestFullExportCrash:
     # ── tests ──
 
     def test_launch_failure_fatal(self, dirs, entries, game_root):
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
-        with patch("src.pipeline.card_image.render._launch_game", return_value=None):
+        with patch("src.card_image.render._launch_game", return_value=None):
             with pytest.raises(_Fatal):
                 run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
 
     def test_startup_crash_fatal(self, dirs, entries, game_root):
         """crashed, no checkpoints/ dir → startup_crash → fatal."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
-        with patch("src.pipeline.card_image.render._launch_game",
+        with patch("src.card_image.render._launch_game",
                    side_effect=self._crashed_proc(game_root, create_checkpoints=None)):
             with pytest.raises(_Fatal):
                 run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
 
     def test_mid_batch_crash_with_residuals(self, dirs, entries, game_root):
         """crashed, checkpoints/ has residual files → rendering + unrendered."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
         # entry outName is "100" → create residual file with matching name
-        with patch("src.pipeline.card_image.render._launch_game",
+        with patch("src.card_image.render._launch_game",
                    side_effect=self._crashed_proc(game_root, create_checkpoints=["100"])):
             collected, rendering, unrendered = run_one_batch(
                 entries[0], 0, 3, game_root, staging, MagicMock())
@@ -343,9 +343,9 @@ class TestFullExportCrash:
 
     def test_pre_checkpoint_crash(self, dirs, entries, game_root):
         """crashed, checkpoints/ exists but empty → all unrendered."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
-        with patch("src.pipeline.card_image.render._launch_game",
+        with patch("src.card_image.render._launch_game",
                    side_effect=self._crashed_proc(game_root, create_checkpoints=[])):
             collected, rendering, unrendered = run_one_batch(
                 entries[0], 0, 3, game_root, staging, MagicMock())
@@ -354,32 +354,32 @@ class TestFullExportCrash:
 
     def test_timeout_fatal(self, dirs, entries, game_root):
         """Timeout waiting for game → fatal."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
         proc = MagicMock()
         proc.wait.side_effect = __import__('subprocess').TimeoutExpired("cmd", 600)
-        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+        with patch("src.card_image.render._launch_game", return_value=proc):
             with pytest.raises(_Fatal):
                 run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
 
     def test_wait_oserror_treated_as_crash(self, dirs, entries, game_root):
         """proc.wait() raises OSError → crashed=True → startup_crash → fatal."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
         proc = MagicMock()
         proc.wait.side_effect = OSError("process disappeared")
-        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+        with patch("src.card_image.render._launch_game", return_value=proc):
             with pytest.raises(_Fatal):
                 run_one_batch(entries[0], 0, 3, game_root, staging, self._fatal_tracker())
 
     def test_normal_exit_with_missing_webps(self, dirs, entries, game_root):
         """rc == 0, but WebP files missing → recorded as missing."""
-        from src.pipeline.card_image.render import run_one_batch
+        from src.card_image.render import run_one_batch
         staging = dirs / "staging"
         proc = MagicMock()
         proc.returncode = 0
         # Game exits normally but no WebP files are produced (batch "failed silently")
-        with patch("src.pipeline.card_image.render._launch_game", return_value=proc):
+        with patch("src.card_image.render._launch_game", return_value=proc):
             collected, rendering, unrendered = run_one_batch(
                 entries[0], 0, 3, game_root, staging, MagicMock())
         assert collected == 0
@@ -407,7 +407,7 @@ class TestFullExportCrash:
                     (sd / f"{e['outName']}.webp").write_text("ok")
                 return len(ents), [], []
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_crash_then_ok):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -439,7 +439,7 @@ class TestFullExportCrash:
                     (sd / f"{e['outName']}.webp").write_text("ok")
                 return len(ents), [], []
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_pre_ck_then_ok):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -465,7 +465,7 @@ class TestFullExportCrash:
                 (sd / f"{e['outName']}.webp").write_text("ok")
             return len(ents), [], []
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_keep_rendering):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -491,7 +491,7 @@ class TestFullExportCrash:
                 (sd / f"{e['outName']}.webp").write_text("ok")
             return collected, [], []
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_drop_last):
             run_render_loop(
                 entries, game_root, staging, MagicMock(),
@@ -530,7 +530,7 @@ class TestIncrementalExport:
             _make_entry(40),
         ]
 
-        with patch("src.pipeline.card_image.render.run_one_batch",
+        with patch("src.card_image.render.run_one_batch",
                    side_effect=_mock_run_one_batch_success):
             run_render_loop(
                 [batch], game_root, staging, MagicMock(),
