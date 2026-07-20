@@ -67,6 +67,7 @@ WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 203
 ```sql
 SELECT e.label FROM tag_enum e
 WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'
+  AND e.value > 0
   AND (SELECT ct.tag_value FROM card_tag ct
        WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476)
       & (1 << (e.value - 1)) > 0

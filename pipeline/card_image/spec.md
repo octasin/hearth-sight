@@ -2,9 +2,11 @@
 
 游戏版本更新后，检测版本变化、确定导出范围、生成 `change_card.json`，启动游戏渲染卡图 WebP。
 
-Python 管道负责：版本检测、范围判断、条目生成、分 batch、游戏启动/监控、崩溃日志、黑名单过滤。
+Python 管道负责：版本检测、范围判断、条目生成、分 batch、游戏启动/监控、崩溃日志、黑名单过滤、重生成队列集成。
 C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card.json` → 逐张调用 CardRenderer → 写 WebP 到指定的临时目录（libwebp P/Invoke）→ 写 checkpoint 文件 → `Application.Quit()`。
 
+> **渲染引擎**：`src/card_image/`（entries.py / render.py / regen.py），管道和手动重生成共享。引擎 spec 见 `specs/infra/card_image.md`。
+>
 > C# DLL 注入、AlphaTool 渲染循环、checkpoint 机制的细节见 `tools/alphatool.md`。
 
 ## 输入
@@ -16,6 +18,7 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 | PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
 | `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
 | `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知无法渲染的卡（手动维护，按 dbf_id） |
+| `regeneration_queue.toml` | `artifacts/card_images/regeneration_queue.toml` | 手动坏卡重生成队列（管线增量时顺手修复） |
 | 游戏安装目录 | `infra/paths/` | `paths.game()` → 游戏根目录 |
 
 ## 输出
@@ -27,7 +30,8 @@ artifacts/card_images/
 ├── staging/                   # 渲染临时目录（管道运行时存在，完成后清空）
 ├── state.toml                 # 导出状态
 ├── render_blacklist.toml      # 已知崩溃卡
-└── checkpoint.toml            # 断点续导（管道运行时存在，全部完成后删除）
+├── checkpoint.toml            # 断点续导（管道运行时存在，全部完成后删除）
+└── regeneration_queue.toml    # 手动坏卡重生成队列
 ```
 
 `current/` 下每个卡图只产出 `.webp`（lossless WebP，由 C# 层 `libwebp` P/Invoke 编码），如 `1234.webp`。
@@ -196,6 +200,29 @@ unrendered = ["111459", "111460"]
 4. 删除 `staging/` 目录
 
 若 entries 为空（增量导出无变化），跳过本步骤，`current/` 和 `previous/` 保持不动。
+
+### 7a. 重生成队列处理
+
+处理 `regeneration_queue.toml` 中的坏卡。
+
+**Full 时**：直接删除 `regeneration_queue.toml`。全量已重建，队列无意义。
+
+**Incremental 时**：
+
+```
+1. 读 regeneration_queue.toml → queue_ids
+2. queue_ids -= dbf_ids  # 剔除已在增量中重渲的卡
+3. if queue_ids:
+      从 src.card_image.regen import regenerate
+      regenerate(list(queue_ids))  # 渲染 → 直接覆盖 current/
+4. 清空队列（ids = []）
+```
+
+`regenerate()` 不经过 `step_finalize_dirs`——直接将渲染产出从 staging/ 搬到 current/，不碰 previous/。坏图被覆盖不进入 diff 视图。
+
+队列中的卡如果在当前版本已删除（PG 中无对应 dbf_id），`load_cards()` 自然跳过——不在队列中去重。
+
+队列文件不存在或 ids 为空 → 跳过此步骤。
 
 ### 8. 崩溃处理
 

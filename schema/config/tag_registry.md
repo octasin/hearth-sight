@@ -98,6 +98,7 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 | `deck_id` | 套牌 ID 引用 |
 | `subset_id` | 子集 ID 引用 |
 | `tag_id` | tag ID 引用 |
+| `entity_id` | 实体 ID 引用 |
 
 ### bool_kind 枚举
 

@@ -22,7 +22,7 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 |------|------|------|------|
 | 搜索 | 文本输入 | 空 | 匹配 ID、name、game_tag_name。包含即命中，不区分大小写 |
 | status | 多选 chip | 全选 | new / pending / done / review / retired |
-| type | 多选 chip | 全选 | unknown / scalar / bool / enum / bitfield / card_id / deck_id / subset_id / tag_id |
+| type | 多选 chip | 全选 | unknown / scalar / bool / enum / bitfield / card_id / deck_id / subset_id / tag_id / entity_id |
 
 搜索框 300ms 防抖触发查询。chip 点击即时触发。
 
