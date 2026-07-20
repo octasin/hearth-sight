@@ -13,16 +13,6 @@ from src.infra.version_check import get_current_version, toml_is_fresh
 
 OUTPUT_PATH = "config/card_registry.toml"
 
-# ── Field → storage mapping ──────────────────────────────────────────────────
-#
-# 所有 CARD asset 字段默认落入 card_asset_data 表的同名（小写）列。
-# 仅 card_text 的两个处理产物例外，需在下方显式映射。
-
-STORAGE = {
-    "m_textInHand":        "card_text.raw_text",
-    "m_cardTextBuilderType": "card_text.text_builder_type",
-}
-
 
 # ── main ────────────────────────────────────────────────────────────────────
 
@@ -130,15 +120,14 @@ def step3_read_card(tracker):
 def step4_classify(raw_record, tracker):
     """For each field in raw_record, determine type and storage.
 
-    Storage: explicit mapping in STORAGE takes priority, otherwise defaults to
-    card_asset_data.<field_name> (lowercased PG column).
+    All fields map to card_asset_data.<field_name> (lowercased PG column).
     """
     tracker.info("Step 4: classifying fields")
 
     fields = {}
     for key, val in raw_record.items():
         field_type = _classify_type(key, val)
-        storage = STORAGE.get(key, f"card_asset_data.{key.lower()}")
+        storage = f"card_asset_data.{key.lower()}"
         fields[key] = {"type": field_type, "storage": storage}
 
     tracker.info(f"Classified {len(fields)} fields")
@@ -228,12 +217,12 @@ def format_toml(fields, version_name, core_hash_value):
     lines.append(f'core_hash = {_format_toml_value(core_hash_value)}')
     lines.append("")
 
-    # [fields.<name>] — sorted alphabetically
-    for field_name in sorted(fields):
-        entry = fields[field_name]
+    # [fields.<name>] — native CARD asset order
+    for order, (field_name, entry) in enumerate(fields.items()):
         lines.append(f"[fields.{field_name}]")
 
         # Pipeline fields
+        lines.append(f'order = {order}')
         lines.append(f'type = {_format_toml_value(entry["type"])}')
         lines.append(f'storage = {_format_toml_value(entry["storage"])}')
 

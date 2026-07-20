@@ -1,4 +1,4 @@
-"""Card detail API — single card full data with tags, text, version info."""
+"""Card detail API — single card full data with tags, asset_data, set_info, version diff."""
 
 import tomllib
 from pathlib import Path
@@ -10,8 +10,11 @@ from ...infra.pg import connect
 
 router = APIRouter(prefix="/api")
 
-_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
+_TAG_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
+_CARD_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "card_registry.toml"
+_SET_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "set_registry.toml"
 _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
+_REGEN_QUEUE_PATH = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "regeneration_queue.toml"
 
 # Well-known tag IDs for stats extraction
 _STAT_TAG_IDS = {
@@ -34,8 +37,13 @@ _IDENTITY_TAG_IDS = {
 }
 
 
-def _load_registry() -> dict[str, Any]:
-    with open(_REGISTRY_PATH, "rb") as f:
+def _load_tag_registry() -> dict[str, Any]:
+    with open(_TAG_REGISTRY_PATH, "rb") as f:
+        return tomllib.load(f)
+
+
+def _load_card_registry() -> dict[str, Any]:
+    with open(_CARD_REGISTRY_PATH, "rb") as f:
         return tomllib.load(f)
 
 
@@ -45,8 +53,10 @@ def _get_pg() -> Any:
 
 @router.get("/cards/{dbf_id}")
 def get_card_detail(dbf_id: int):
-    registry = _load_registry()
-    tag_meta = registry.get("tags", {})
+    tag_registry = _load_tag_registry()
+    tag_meta = tag_registry.get("tags", {})
+    card_registry = _load_card_registry()
+    card_fields = card_registry.get("fields", {})
 
     conn = _get_pg()
     try:
@@ -58,21 +68,57 @@ def get_card_detail(dbf_id: int):
         if version_id is None:
             raise HTTPException(404, "No versions in database")
 
-        # ── card_asset_data ──
+        # ── card_asset_data (column discovery + TOML display order) ──
         cur.execute(
-            """SELECT m_id, m_noteminiguid, set_id,
-                      (m_name)."zhCN" AS name,
-                      (m_flavortext)."zhCN" AS flavor_text,
-                      m_artistname
-               FROM card_asset_data
-               WHERE m_id = %s AND version_id = %s""",
+            """SELECT column_name, udt_name
+               FROM information_schema.columns
+               WHERE table_name = 'card_asset_data'
+                 AND column_name NOT IN ('version_id', 'm_id')""",
+        )
+        pg_cols = {row[0]: row[1] for row in cur.fetchall()}
+
+        # Order columns by card_registry.toml `order` field
+        sorted_fields = sorted(card_fields.items(), key=lambda kv: kv[1].get("order", 999))
+        ordered_cols = []
+        for field_name, field_info in sorted_fields:
+            storage = field_info.get("storage", "")
+            if not storage.startswith("card_asset_data."):
+                continue
+            pg_col = storage.split(".", 1)[1]  # e.g. "m_name"
+            if pg_col in pg_cols:
+                ordered_cols.append((pg_col, pg_cols[pg_col]))
+
+        select_parts = []
+        for col_name, col_type in ordered_cols:
+            if col_type == "locale_text":
+                select_parts.append(f'(cad."{col_name}")."zhCN" AS "{col_name}"')
+            else:
+                select_parts.append(f'cad."{col_name}"')
+
+        cur.execute(
+            f"""SELECT {', '.join(select_parts)}
+                FROM card_asset_data cad
+                WHERE cad.m_id = %s AND cad.version_id = %s""",
             (dbf_id, version_id),
         )
         raw_row = cur.fetchone()
         if raw_row is None:
             raise HTTPException(404, f"Card {dbf_id} not found in version {version_id}")
 
-        card_dbf_id, guid, set_id, name, flavor_text, artist_name = raw_row
+        asset_data = {}
+        for i in range(len(ordered_cols)):
+            asset_data[ordered_cols[i][0]] = raw_row[i]
+        card_dbf_id = dbf_id
+        guid = asset_data.get("m_noteminiguid", "")
+        name = asset_data.get("m_name", "") or ""
+
+        # set_id is not in card_registry.toml — query it separately
+        cur.execute(
+            "SELECT set_id FROM card_asset_data WHERE m_id = %s AND version_id = %s",
+            (dbf_id, version_id),
+        )
+        set_row = cur.fetchone()
+        set_id = set_row[0] if set_row else None
 
         # ── Tags ──
         cur.execute(
@@ -105,6 +151,7 @@ def get_card_detail(dbf_id: int):
                 "type": tag_type,
                 "enum_ref": enum_ref or None,
                 "bit_enum": bit_enum or None,
+                "display_name": meta.get("name", ""),
             }
             tags.append(entry)
 
@@ -119,18 +166,6 @@ def get_card_detail(dbf_id: int):
                     "enum_ref": enum_ref or bit_enum,
                     "type": tag_type,
                 }
-
-        # ── card_text ──
-        cur.execute(
-            """SELECT (plain_text)."zhCN" AS plain_text,
-                      (export_text)."zhCN" AS export_text
-               FROM card_text
-               WHERE dbf_id = %s AND version_id = %s""",
-            (dbf_id, version_id),
-        )
-        text_row = cur.fetchone()
-        text_plain = text_row[0] if text_row else ""
-        text_export = text_row[1] if text_row else ""
 
         # ── Version name ──
         cur.execute("SELECT version_name FROM version WHERE id = %s", (version_id,))
@@ -172,8 +207,11 @@ def get_card_detail(dbf_id: int):
                 if t["type"] == "bitfield":
                     bits = []
                     v = int(t["value"])
-                    for bit_val, label in sorted(labels.items()):
-                        if bit_val != 0 and (v & bit_val) == bit_val:
+                    for enum_val, label in sorted(labels.items()):
+                        if enum_val <= 0:
+                            continue
+                        bit_val = 1 << (enum_val - 1)
+                        if (v & bit_val) == bit_val:
                             bits.append({"label": label, "bit": bit_val})
                             v &= ~bit_val
                     if v:
@@ -192,8 +230,11 @@ def get_card_detail(dbf_id: int):
                 if id_info["type"] == "bitfield":
                     bits = []
                     v = int(id_info["value"])
-                    for bit_val, label in sorted(labels.items()):
-                        if bit_val != 0 and (v & bit_val) == bit_val:
+                    for enum_val, label in sorted(labels.items()):
+                        if enum_val <= 0:
+                            continue
+                        bit_val = 1 << (enum_val - 1)
+                        if (v & bit_val) == bit_val:
                             bits.append({"label": label, "bit": bit_val})
                             v &= ~bit_val
                     id_info["label"] = bits
@@ -223,16 +264,8 @@ def get_card_detail(dbf_id: int):
                 )
                 prev_tags = {row[0]: row[1] for row in cur.fetchall()}
 
-                cur.execute(
-                    """SELECT (export_text)."zhCN" FROM card_text
-                       WHERE dbf_id = %s AND version_id = %s""",
-                    (dbf_id, prev_id),
-                )
-                prev_text_row = cur.fetchone()
-                prev_text = prev_text_row[0] if prev_text_row else ""
-
                 curr_tags = {t["id"]: t["value"] for t in tags}
-                if curr_tags != prev_tags or text_export != (prev_text or ""):
+                if curr_tags != prev_tags:
                     status = "changed"
                     # Build diff for changed tags
                     for t in tags:
@@ -253,16 +286,17 @@ def get_card_detail(dbf_id: int):
                                 diff_entry["old_label"] = labels.get(old_val) if old_val is not None else None
                                 diff_entry["new_label"] = labels.get(new_val)
                             diff_tags.append(diff_entry)
-                    # Add text diff
-                    if text_export != (prev_text or ""):
-                        diff_tags.append({
-                            "id": 0,
-                            "name": "TEXT",
-                            "old": prev_text or None,
-                            "new": text_export,
-                        })
                 else:
                     status = "unchanged"
+
+        # ── Set info ──
+        set_info = None
+        if set_id is not None:
+            with open(_SET_REGISTRY_PATH, "rb") as f:
+                set_registry = tomllib.load(f)
+            set_entry = set_registry.get("set", {}).get(str(set_id))
+            if set_entry is not None:
+                set_info = dict(set_entry)
 
         # ── has_image ──
         has_image = (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists()
@@ -272,9 +306,6 @@ def get_card_detail(dbf_id: int):
             "guid": guid,
             "set_id": set_id,
             "name": name,
-            "flavor_text": flavor_text,
-            "artist_name": artist_name,
-            "text": text_plain,
             "stats": stats,
             "identity": identity,
             "tags": tags,
@@ -283,7 +314,34 @@ def get_card_detail(dbf_id: int):
             "status": status,
             "diff_tags": diff_tags,
             "has_image": has_image,
+            "asset_data": asset_data,
+            "set_info": set_info,
         }
 
     finally:
         conn.close()
+
+
+@router.post("/cards/{dbf_id}/queue-regen")
+def queue_regen(dbf_id: int):
+    """Add card's dbf_id to the regeneration queue."""
+    import tomli_w
+
+    try:
+        with open(_REGEN_QUEUE_PATH, "rb") as f:
+            data = tomllib.load(f)
+    except (FileNotFoundError, tomllib.TOMLDecodeError):
+        data = {"ids": []}
+
+    ids = set(data.get("ids", []))
+    if dbf_id in ids:
+        return {"status": "ok", "already_queued": True, "dbf_id": dbf_id}
+
+    ids.add(dbf_id)
+    data["ids"] = sorted(ids)
+
+    _REGEN_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(_REGEN_QUEUE_PATH, "wb") as f:
+        tomli_w.dump(data, f)
+
+    return {"status": "ok", "already_queued": False, "dbf_id": dbf_id}

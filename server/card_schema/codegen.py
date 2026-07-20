@@ -391,6 +391,7 @@ def _fill_enum(entry: dict, tag_type: str, lock: dict) -> str:
         return (
             f"SELECT e.value AS v FROM tag_enum e "
             f"WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames' "
+            f"AND e.value > 0 "
             f"AND ({_tag_value_subquery(tag_id)} & (1 << (e.value - 1))) > 0"
         )
     else:
@@ -444,6 +445,7 @@ def _build_special(special: str, lock: dict) -> str:
             f"THEN ARRAY("
             f"SELECT e.value FROM tag_enum e "
             f"WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames' "
+            f"AND e.value > 0 "
             f"AND ({tag_476} & (1 << (e.value - 1))) > 0 "
             f"ORDER BY e.value"
             f") "

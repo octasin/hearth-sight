@@ -11,12 +11,14 @@ from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
 from src.infra.version_check import get_current_version
 
-from .scope import read_state, determine_scope, detect_changes
-from .entries import load_cards, generate_entries
-from .render import (
+from src.card_image.entries import load_cards, generate_entries
+from src.card_image.render import (
     check_injection, run_injection, split_batches, run_render_loop,
     load_blacklist, load_checkpoint,
 )
+from src.card_image.regen import read_queue, regenerate, delete_queue
+
+from .scope import read_state, determine_scope, detect_changes
 
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
@@ -30,6 +32,7 @@ STAGING_DIR = CARD_IMAGES_DIR / "staging"
 IMAGE_STATE = CARD_IMAGES_DIR / "state.toml"
 BLACKLIST_PATH = CARD_IMAGES_DIR / "render_blacklist.toml"
 CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
+REGEN_QUEUE_PATH = CARD_IMAGES_DIR / "regeneration_queue.toml"
 
 # 渲染所需 artifacts/ 所在盘最小可用空间 (GB)。覆盖: CARD_IMAGE_MIN_FREE_GB 环境变量。
 MIN_FREE_DISK_GB = 10
@@ -69,6 +72,8 @@ def run():
             step_finalize_dirs(dbf_ids, deleted_ids, tracker)
         else:
             tracker.info("No entries to render")
+
+        step_process_regeneration_queue(scope, dbf_ids, tracker)
 
         step_write_state(version_name, core_hash, tracker)
 
@@ -321,6 +326,35 @@ def step_write_state(version_name, core_hash, tracker):
         tomli_w.dump(state, f)
 
     tracker.info(f"Export state written: webp_count={webp_count}")
+
+
+def step_process_regeneration_queue(scope, dbf_ids, tracker):
+    """Process regeneration_queue.toml after normal rendering completes.
+
+    Full: delete queue file. Incremental: render queued cards not already
+    covered by this pipeline run, then clear the queue.
+    """
+    if scope == "full":
+        delete_queue()
+        tracker.info("Full export — regeneration queue deleted")
+        return
+
+    # incremental
+    queue_ids = read_queue()
+    if not queue_ids:
+        return
+
+    pending = queue_ids - set(dbf_ids)
+    if pending:
+        tracker.info(f"Regeneration queue: {len(pending)} cards to process")
+        regenerate(list(pending), tracker=tracker)
+    else:
+        tracker.info(f"Regeneration queue: all {len(queue_ids)} cards already in this pipeline run")
+
+    # Clear queue (regen.py clear_queue)
+    from src.card_image.regen import clear_queue
+    clear_queue()
+    tracker.info("Regeneration queue cleared")
 
 
 def _check_disk_space(tracker):

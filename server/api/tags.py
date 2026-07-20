@@ -24,7 +24,7 @@ _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artif
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 VALID_STATUSES = {"new", "pending", "done", "review", "retired"}
-VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id"}
+VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id"}
 TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
 
 
@@ -59,6 +59,7 @@ def list_tags(
     order: str = Query("asc"),
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=200),
+    near_id: int = Query(None),
 ):
     registry = _load_registry()
     tags_data = registry.get("tags", {})
@@ -104,6 +105,13 @@ def list_tags(
         rows.sort(key=lambda r: str(r.get(sort_key, "")).lower(), reverse=reverse)
 
     total = len(rows)
+
+    # If near_id provided, find the page containing that tag
+    if near_id is not None:
+        for i, r in enumerate(rows):
+            if r["id"] == near_id:
+                page = (i // per_page) + 1
+                break
 
     # Paginate
     start = (page - 1) * per_page
@@ -159,7 +167,7 @@ async def update_tag(tag_id: int, request: Request):
     meta = registry.get("metadata", {})
     enum_keys = [k for k in meta if k.startswith("s_")]
     extra_field = TYPE_EXTRA_MAP.get(new_type)
-    if extra_field:
+    if extra_field and extra_field in ("enum_ref", "bit_enum"):
         extra_val = body.get(extra_field)
         if extra_val and extra_val not in enum_keys:
             raise HTTPException(400, f"{extra_field} '{extra_val}' not in metadata")
@@ -210,7 +218,12 @@ def get_value_labels(tag_id: int):
                 "SELECT value, (label).\"zhCN\" FROM tag_enum WHERE variant = %s",
                 (enum_ref,),
             )
-            labels = {str(row[0]): row[1] for row in cur.fetchall()}
+            if tag_type == "bitfield":
+                for row in cur.fetchall():
+                    if row[0] > 0:
+                        labels[str(1 << (row[0] - 1))] = row[1]
+            else:
+                labels = {str(row[0]): row[1] for row in cur.fetchall()}
         finally:
             conn.close()
 
@@ -406,13 +419,19 @@ def get_tag_cards(
 
         # Enrich value labels from tag_enum if available
         value_labels: dict[str, str] = {}
-        if enum_ref:
+        label_variant = enum_ref if tag_type == "enum" else (bit_enum if tag_type == "bitfield" else "")
+        if label_variant:
             try:
                 cur.execute(
                     "SELECT value, (label).\"zhCN\" FROM tag_enum WHERE variant = %s",
-                    (enum_ref,),
+                    (label_variant,),
                 )
-                value_labels = {str(row[0]): row[1] for row in cur.fetchall()}
+                if tag_type == "bitfield":
+                    for row in cur.fetchall():
+                        if row[0] > 0:
+                            value_labels[str(1 << (row[0] - 1))] = row[1]
+                else:
+                    value_labels = {str(row[0]): row[1] for row in cur.fetchall()}
             except Exception:
                 pass
 
@@ -420,19 +439,18 @@ def get_tag_cards(
         for c in cards:
             tv = c["tag_value"]
             if tag_type == "bitfield" and value_labels:
-                bits = []
+                names = []
                 v = int(tv)
+                orig = v
                 for bit_str, label in value_labels.items():
                     bit = int(bit_str)
                     if bit != 0 and (v & bit) == bit:
-                        bits.append(f"{label} [{bit}]")
+                        names.append(label)
                         v &= ~bit
-                if bits:
-                    c["value_display"] = "  ".join(bits)
-                elif v:
-                    c["value_display"] = "  ".join(bits + [f"[ {v} ]"])
+                if names:
+                    c["value_display"] = " ".join(names) + f" [{orig}]"
                 else:
-                    c["value_display"] = "0"
+                    c["value_display"] = f"[ {orig} ]"
             else:
                 label = value_labels.get(str(tv))
                 c["value_display"] = f"{label} [{tv}]" if label else f"[ {tv} ]"

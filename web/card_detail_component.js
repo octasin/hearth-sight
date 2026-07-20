@@ -43,7 +43,7 @@
     var label = idInfo.label;
     if (label == null) return '[ ' + idInfo.value + ' ]';
     if (Array.isArray(label)) {
-      return label.map(function (b) { return b.label ? b.label + ' [' + b.bit + ']' : '[ ' + b.bit + ' ]'; }).join('  ') || '—';
+      return label.map(function (b) { return b.label || ('[ ' + b.bit + ' ]'); }).join(' ') || '—';
     }
     return label + ' [' + idInfo.value + ']';
   }
@@ -53,7 +53,7 @@
     var vl = tag.value_label;
     if (vl == null) return '';
     if (Array.isArray(vl)) {
-      return vl.map(function (b) { return b.label ? b.label + ' [' + b.bit + ']' : '[ ' + b.bit + ' ]'; }).join('  ');
+      return vl.map(function (b) { return b.label || ('[ ' + b.bit + ' ]'); }).join(' ');
     }
     return vl;
   }
@@ -122,6 +122,9 @@
       html += '</div>';
     }
 
+    // Regen queue button
+    html += '<button class="regen-btn" onclick="CardDetail._queueRegen(' + esc(data.dbf_id) + ', this)">加入修复队列</button>';
+
     html += '</div>'; // end left panel
 
     // ── Right: tab bar + accordion ──
@@ -138,11 +141,13 @@
     if (tagCount > 0) {
       data.tags.forEach(function (t) {
         var labelStr = formatTagLabel(t);
-        html += '<div class="tag-row" data-tag-id="' + t.id + '" title="点击/右键打开 Tag 编辑器">';
+        var tip = [t.name, t.display_name, labelStr].filter(Boolean).join(' · ');
+        html += '<div class="tag-row" data-tag-id="' + t.id + '" title="' + esc(tip) + '">';
         html += '<span class="tid">' + esc(t.id) + '</span>';
         html += '<span class="tval">' + esc(t.value) + '</span>';
+        html += '<span class="tlabel">' + (labelStr ? esc(labelStr) : '') + '</span>';
         html += '<span class="tname">' + esc(t.name || '') + '</span>';
-        if (labelStr) html += '<span class="tlabel">' + esc(labelStr) + '</span>';
+        html += '<span class="tdname">' + (t.display_name ? esc(t.display_name) : '') + '</span>';
         html += '<span class="ttype">' + esc(t.type) + '</span>';
         html += '</div>';
       });
@@ -227,9 +232,33 @@
     container.innerHTML = '';
   }
 
+  // ── Regen queue ──
+  function queueRegen(dbfId, btn) {
+    btn.disabled = true;
+    btn.textContent = '…';
+    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/queue-regen', { method: 'POST' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (resp) {
+        if (resp.already_queued) {
+          btn.textContent = '已在队列中';
+        } else {
+          btn.textContent = '已加入队列';
+        }
+        setTimeout(function () { btn.textContent = '加入修复队列'; btn.disabled = false; }, 2000);
+      })
+      .catch(function () {
+        btn.textContent = '失败，点击重试';
+        btn.disabled = false;
+      });
+  }
+
   // ── Export ──
   window.CardDetail = {
     render: render,
     clear: clear,
+    _queueRegen: queueRegen,
   };
 })();

@@ -86,17 +86,17 @@ input { font: inherit; outline: none; }
 .tag-table th .sort-arrow { margin-left: 2px; opacity: 0.3; }
 .tag-table th.sorted .sort-arrow { opacity: 1; }
 
-.tag-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-sm); vertical-align: middle; }
+.tag-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-lg); vertical-align: middle; }
 .tag-table tbody tr { transition: background .08s; }
 .tag-table tbody tr:hover { background: var(--color-surface-hover); cursor: pointer; }
 .tag-table tbody tr.hl { background: rgba(255,213,79,.35) !important; box-shadow: inset 3px 0 0 rgba(255,180,0,.6); }
 
-.td-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); width: 64px; }
-.td-status { font-size: var(--text-xs); white-space: nowrap; width: 80px; }
-.td-type { font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; width: 80px; }
-.td-gtag { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 200px; }
+.td-id { font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text-secondary); width: 64px; }
+.td-status { font-size: var(--text-base); white-space: nowrap; width: 80px; }
+.td-type { font-size: var(--text-base); color: var(--color-text); white-space: nowrap; width: 80px; }
+.td-gtag { font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 200px; }
 .td-name { font-weight: 600; color: var(--color-text); }
-.td-count { text-align: right; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); width: 64px; }
+.td-count { text-align: right; font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text-secondary); width: 64px; }
 
 .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: middle; position: relative; top: -1px; }
 .status-dot.done { background: var(--color-status-new); }
@@ -113,7 +113,6 @@ input { font: inherit; outline: none; }
 <header class="topbar">
   <span class="topbar-brand">炉石卡查</span>
   <span class="topbar-spacer"></span>
-  <span class="cs-text" id="cs-indicator"><span class="cs-dot gray"></span>连接中...</span>
   </header>
 
 <div class="filter-bar">
@@ -143,10 +142,12 @@ input { font: inherit; outline: none; }
 
 <script>
 var STATUSES = ['new', 'pending', 'done', 'review', 'retired'];
-var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id'];
 
 var state = {
-  search: '', sort: 'id', order: 'asc', page: 0, rows: [], loading: false, hasMore: true,
+  search: '', sort: 'id', order: 'asc',
+  firstPage: null, rows: [], loading: false, hasMore: true, hasLess: false,
+  loadingDir: '', // 'up' | 'down' | ''
   selStatus: new Set(STATUSES), selTypes: new Set(TYPES),
 };
 var restoreTarget = null; // tag ID to auto-load towards, cleared once found
@@ -157,7 +158,7 @@ function saveListState(clickedId) {
   sessionStorage.setItem('tagList', JSON.stringify({
     search: state.search, sort: state.sort, order: state.order,
     selStatus: Array.from(state.selStatus), selTypes: Array.from(state.selTypes),
-    clickedId: clickedId,
+    firstPage: state.firstPage, clickedId: clickedId,
   }));
 }
 
@@ -179,7 +180,7 @@ function buildChips(parentId, options, selected) {
     chip.addEventListener('click', function() {
       if (selected.has(o)) selected.delete(o); else selected.add(o);
       chip.classList.toggle('on');
-      state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+      state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
     });
     el.appendChild(chip);
   });
@@ -191,7 +192,7 @@ document.getElementById('search').addEventListener('input', function() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(function() {
     state.search = document.getElementById('search').value;
-    state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
   }, 300);
 });
 
@@ -201,40 +202,81 @@ document.querySelectorAll('th[data-sort]').forEach(function(th) {
     var s = this.dataset.sort;
     if (state.sort === s) state.order = state.order === 'asc' ? 'desc' : 'asc';
     else { state.sort = s; state.order = 'asc'; }
-    state.page = 0; state.rows = []; state.hasMore = true; loadPage();
+    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
     document.querySelectorAll('th').forEach(function(h) { h.classList.remove('sorted'); });
     this.classList.add('sorted');
   });
 });
 
 // ── Load ──
-function loadPage() {
-  if (state.loading || !state.hasMore) return;
-  state.loading = true;
+// dir: 'up' (prepend previous page) | 'down' (append next page)
+// nearId: if set, the API will return the page containing this tag
+function loadPage(dir, nearId) {
+  dir = dir || 'down';
+  if (state.loading) return;
+  if (dir === 'down' && !state.hasMore && state.firstPage !== null) return;
+  if (dir === 'up' && !state.hasLess) return;
+
+  state.loading = true; state.loadingDir = dir;
   var params = new URLSearchParams();
   if (state.search) params.set('search', state.search);
   state.selStatus.forEach(function(s) { params.append('status', s); });
   state.selTypes.forEach(function(t) { params.append('type', t); });
   params.set('sort', state.sort);
   params.set('order', state.order);
-  params.set('page', state.page + 1);
+
+  if (nearId !== undefined && nearId !== null) {
+    params.set('near_id', nearId);
+    params.set('page', '1'); // fallback if near_id not found
+  } else if (dir === 'up') {
+    params.set('page', state.firstPage - 1);
+  } else if (state.firstPage !== null) {
+    // next page after last loaded page
+    var nextPage = state.firstPage + Math.ceil(state.rows.length / 50);
+    params.set('page', nextPage);
+  } else {
+    params.set('page', 1);
+  }
   params.set('per_page', '50');
 
   fetch('/api/tags?' + params)
     .then(function(r) { return r.json(); })
     .then(function(data) {
-      if (state.page === 0) state.rows = [];
+      state.loading = false; state.loadingDir = '';
       var newRows = data.tags || [];
-      state.rows = state.rows.concat(newRows);
-      state.page = data.page;
-      state.hasMore = state.page * data.per_page < data.total;
-      state.loading = false;
-      render();
+      var dataPage = data.page; // 1-based
+
+      if (state.firstPage === null || nearId !== undefined) {
+        // First load or near_id jump — replace
+        state.rows = newRows;
+        state.firstPage = dataPage;
+      } else if (dir === 'up') {
+        // Prepend — newRows go before existing rows
+        state.rows = newRows.concat(state.rows);
+        state.firstPage = dataPage;
+      } else {
+        // Append
+        state.rows = state.rows.concat(newRows);
+      }
+
+      state.hasMore = (state.firstPage + Math.ceil(state.rows.length / 50) - 1) * data.per_page < data.total;
+      state.hasLess = state.firstPage > 1;
+      render(dir);
     })
-    .catch(function(e) { console.error(e); state.loading = false; });
+    .catch(function(e) { console.error(e); state.loading = false; state.loadingDir = ''; });
 }
 
-function render() {
+function render(dir) {
+  // For prepend: save scroll anchor before DOM rebuild
+  var anchorId = null, anchorTop = 0;
+  if (dir === 'up') {
+    var curRows = document.getElementById('tbody').querySelectorAll('tr');
+    for (var i = 0; i < curRows.length; i++) {
+      var rect = curRows[i].getBoundingClientRect();
+      if (rect.bottom > 0) { anchorId = curRows[i].dataset.id; anchorTop = rect.top; break; }
+    }
+  }
+
   var html = '';
   state.rows.forEach(function(t) {
     html += '<tr data-id="' + t.id + '">' +
@@ -248,10 +290,26 @@ function render() {
   });
   document.getElementById('tbody').innerHTML = html;
 
-  var total = state.rows.length > 0 ? (state.hasMore ? state.rows.length + '+' : state.rows.length) : 0;
-  var totalAll = state.page > 0 ? '共 ' + (state.hasMore ? (state.page * 50 + '+') : state.rows.length) + ' 条' : '...';
+  // Restore scroll anchor after prepend
+  if (dir === 'up' && anchorId) {
+    var anchorRow = document.getElementById('tbody').querySelector('tr[data-id="' + anchorId + '"]');
+    if (anchorRow) {
+      var newTop = anchorRow.getBoundingClientRect().top;
+      window.scrollBy(0, newTop - anchorTop);
+    }
+  }
+
+  var totalLoaded = state.rows.length;
+  var totalAll = state.hasMore || state.hasLess
+    ? '≈ ' + totalLoaded + ' 条已加载'
+    : totalLoaded + ' 条';
   document.getElementById('results-bar').innerHTML = totalAll + ' · 左键编辑 &nbsp;·&nbsp; 右键新窗口';
-  document.getElementById('load-marker').textContent = state.hasMore ? '↓ 滚动加载更多 ...' : '已全部加载';
+
+  var markerText = '';
+  if (state.hasLess) markerText += '↑ 上滚加载更早页面 ';
+  if (state.hasMore) markerText += (markerText ? '· ' : '') + '↓ 滚动加载更多';
+  if (!markerText) markerText = '已全部加载';
+  document.getElementById('load-marker').textContent = markerText;
   updateStickyTops();
 
   // Row clicks
@@ -272,7 +330,7 @@ function render() {
     if (hlRow) hlRow.classList.add('hl');
   }
 
-  // Restore: auto-load pages until target row is found
+  // Restore: scroll to and highlight target tag (already loaded via near_id)
   if (restoreTarget) {
     var targetRow = document.getElementById('tbody').querySelector('tr[data-id="' + restoreTarget + '"]');
     if (targetRow) {
@@ -280,22 +338,25 @@ function render() {
       highlightedId = restoreTarget;
       targetRow.classList.add('hl');
       restoreTarget = null;
-    } else if (state.hasMore && !state.loading) {
-      setTimeout(function() { loadPage(); }, 50);
-    } else {
-      restoreTarget = null;
     }
+    // If not found (shouldn't happen with near_id), just give up — no chained loads
   }
 }
 
-// ── Infinite scroll ──
+// ── Infinite scroll (both directions) ──
 var scrollTimer;
 window.addEventListener('scroll', function() {
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(function() {
+    var tbody = document.getElementById('tbody');
+    var firstRow = tbody.querySelector('tr');
+    if (firstRow && state.hasLess) {
+      var r = firstRow.getBoundingClientRect();
+      if (r.top > -100) loadPage('up');
+    }
     var marker = document.getElementById('load-marker');
-    var rect = marker.getBoundingClientRect();
-    if (rect.top < window.innerHeight + 200) loadPage();
+    var mRect = marker.getBoundingClientRect();
+    if (mRect.top < window.innerHeight + 200) loadPage('down');
   }, 100);
 });
 
@@ -332,21 +393,9 @@ var sortTh = document.querySelector('th[data-sort="' + state.sort + '"]');
 if (sortTh) sortTh.classList.add('sorted');
 else document.querySelector('th[data-sort="id"]').classList.add('sorted');
 
-loadPage();
+// Use near_id to jump directly to the page containing the previously-clicked tag
+loadPage('down', restoreTarget || undefined);
 </script>
 
-<script src="/web/connection_monitor.js"></script>
-<script>
-HearthstoneConnection.onStateChange(function(state, fails) {
-  var el = document.getElementById("cs-indicator");
-  if (!el) return;
-  if (state === "stable") { el.style.display = "none"; return; }
-  var map = {unstable: ["orange", "连接中..."], reconnecting: ["orange", "重连(" + fails + ")"], disconnected: ["red", "已断开"]};
-  var p = map[state] || ["gray", "..."];
-  el.style.display = "";
-  el.innerHTML = '<span class="cs-dot ' + p[0] + '"></span>' + p[1];
-});
-HearthstoneConnection.start();
-</script>
 </body>
 </html>

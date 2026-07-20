@@ -44,15 +44,10 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
 }
 .topbar-spacer { flex: 1; }
 .topbar-title { font-size: var(--text-sm); color: rgba(255,255,255,.7); }
-.cs-text { font-size: var(--text-xs); color: rgba(255,255,255,.5); display: flex; align-items: center; gap: 5px; }
-.cs-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.cs-dot.gray { background: rgba(255,255,255,.3); }
-.cs-dot.orange { background: #f0a040; }
-.cs-dot.red { background: #e04040; }
 
 /* Page layout: centered with max-width */
 .page-container {
-  max-width: 900px; margin: 0 auto;
+  max-width: 1100px; margin: 0 auto;
   padding: 24px 32px;
 }
 .page-container .card-detail { height: auto; min-height: 500px; box-shadow: 0 2px 12px rgba(60,30,10,.25); border-color: rgba(96,67,38,.35); }
@@ -63,7 +58,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
 <header class="topbar">
   <span class="topbar-brand" onclick="window.close() || (location.href='/web/tag_list.html')">炉石卡查</span>
   <span class="topbar-spacer"></span>
-  <span class="cs-text" id="cs-indicator"><span class="cs-dot gray"></span>连接中...</span>
   <span class="topbar-title" id="topbar-title">卡牌详情</span>
 </header>
 
@@ -92,20 +86,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   document.getElementById('topbar-title').textContent = '卡牌 #' + dbfId;
   CardDetail.render(document.getElementById('card-root'), dbfId);
 })();
-</script>
-
-<script src="/web/connection_monitor.js"></script>
-<script>
-HearthstoneConnection.onStateChange(function(state, fails) {
-  var el = document.getElementById("cs-indicator");
-  if (!el) return;
-  if (state === "stable") { el.style.display = "none"; return; }
-  var map = {unstable: ["orange", "连接中..."], reconnecting: ["orange", "重连(" + fails + ")"], disconnected: ["red", "已断开"]};
-  var p = map[state] || ["gray", "..."];
-  el.style.display = "";
-  el.innerHTML = '<span class="cs-dot ' + p[0] + '"></span>' + p[1];
-});
-HearthstoneConnection.start();
 </script>
 
 </body>

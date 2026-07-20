@@ -144,12 +144,11 @@ def step_ensure_ddl(conn, cards, tracker):
     null_fields = set()  # fields still null after sampling
 
     sample = cards[:100]
-    # Collect all field names first
-    all_keys = set()
-    for _, data in sample:
-        all_keys.update(data.keys())
+    # Use first card's field order (native CARD asset order from card_raw.data)
+    first_data = sample[0][1]
+    ordered_keys = list(first_data.keys())
 
-    for key in sorted(all_keys):
+    for key in ordered_keys:
         pg_col = key.lower()
         pg_type = infer_field_type(key, sample, tracker)
         if pg_type is not None:
@@ -235,7 +234,7 @@ def _create_table(conn, inferred, tracker):
     tracker.info("Creating card_asset_data table...")
     cols = ["version_id INTEGER NOT NULL REFERENCES version(id)",
             "set_id INTEGER"]
-    for pg_col in sorted(inferred):
+    for pg_col in inferred:
         cols.append(f"{pg_col} {inferred[pg_col]}")
 
     ddl = (
@@ -260,7 +259,7 @@ def _migrate_table(conn, inferred, tracker):
         """)
         existing = {row[0]: row[1] for row in cur.fetchall()}
 
-    for pg_col in sorted(inferred):
+    for pg_col in inferred:
         new_type = inferred[pg_col]
         if pg_col not in existing:
             tracker.info(f"ADD COLUMN {pg_col} {new_type}")
