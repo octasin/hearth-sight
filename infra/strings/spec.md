@@ -43,9 +43,13 @@ TSV，三列：
 TAG\tTEXT\tCOMMENT
 ```
 
-只提取前两列，`COMMENT` 丢弃。
+只提取前两列，`COMMENT` 丢弃。`#` 开头的行为注释，跳过不解析。空 key 的行也跳过。
 
-`csv.reader(delimiter="\t")`，`encoding="utf-8"`。格式错误的行（列数不足）跳过，不中断解析。用 `@lru_cache(maxsize=128)` 缓存已加载的 locale/name 组合。
+每行的 value 经过两步处理（对应 C# `GameStringTable.LoadEntry`）：
+1. `.strip()` — 去除首尾空白
+2. `_decode_whitespaces()` — `\n` → 真实换行符，`\t` → 真实 tab（对应 C# `TextUtils.DecodeWhitespaces`）
+
+`csv.reader(delimiter="\t")`，`encoding="utf-8"`。用 `@lru_cache(maxsize=128)` 缓存已加载的 locale/name 组合。
 
 ## 错误处理
 
@@ -64,3 +68,4 @@ TAG\tTEXT\tCOMMENT
 |------|------|
 | `pipeline/tag_registry/` | Step 4 元数据中文标签、Step 6 关键字中文描述 |
 | `pipeline/set_registry/` | Step 7 GLOBAL.txt 中文名解析、Step 9 GLUE.txt 年份名 |
+| `pipeline/card_text/` | renderer 通过 `game_strings.py` → `get_gs()` 加载 GAMEPLAY.txt |

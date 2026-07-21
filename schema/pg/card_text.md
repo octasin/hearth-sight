@@ -15,7 +15,7 @@ CREATE TABLE card_text (
     export_text        locale_text NOT NULL,
     PRIMARY KEY (version_id, dbf_id),
     FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
-    FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id) ON DELETE CASCADE
+    FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_card_text_plain_zhcn_trgm ON card_text USING gin (((plain_text)."zhCN") gin_trgm_ops);
@@ -32,7 +32,7 @@ CREATE INDEX idx_card_text_plain_enus_trgm ON card_text USING gin (((plain_text)
 | `raw_text` | `locale_text` | NOT NULL | CARD.`m_textInHand` | 原始模板文本，含 `$1`/`$2` 占位符和 `<b>` 标签，14 locale |
 | `html_text` | `locale_text` | NOT NULL | 渲染产物 | 含 HTML 标签的格式化文本，14 locale |
 | `plain_text` | `locale_text` | NOT NULL | 渲染产物 | 纯文本，搜索匹配目标，14 locale |
-| `export_text` | `locale_text` | NOT NULL | 渲染产物 | 供导出使用的纯文本，14 locale |
+| `export_text` | `locale_text` | NOT NULL | 渲染产物 | 含 HTML 标签的格式化文本，brace escaped（`{NAME}` → `{{NAME}}`），换行保留。供 AlphaTool 卡图渲染使用，14 locale |
 
 ## 索引
 

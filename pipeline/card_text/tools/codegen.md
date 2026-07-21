@@ -64,7 +64,7 @@ git commit -m "pre-codegen: <version_name> <timestamp>"
 
 调用 `_render_cards(conn, version_id, tracker)` 获取当前（旧）代码的全量渲染结果 `rows_before`。
 
-每行结构：`(version_id, dbf_id, text_builder_type, locale, raw_text, html_text, plain_text, export_text)`
+每行结构：`(version_id, dbf_id, text_builder_type, raw_sql, html_sql, plain_sql, export_sql, html_by_loc, raw_by_loc)`。`html_by_loc` 和 `raw_by_loc` 是 `{locale: text}` dict，供 diff 对比使用。
 
 ### 4. 调用 ccb
 
@@ -86,12 +86,12 @@ ccb -p "<prompt>" \
 ccb 修改完成后，`importlib.reload` 所有 renderer 子模块，使后续渲染使用新代码。
 
 ```python
-importlib.reload(common)
-importlib.reload(game_strings)
-importlib.reload(minion_type_ref)
-importlib.reload(bonus_effects)
-importlib.reload(builders)
-importlib.reload(renderer)
+importlib.reload(sys.modules["src.pipeline.card_text.renderer.common"])
+importlib.reload(sys.modules["src.pipeline.card_text.renderer.game_strings"])
+importlib.reload(sys.modules["src.pipeline.card_text.renderer.minion_type_ref"])
+importlib.reload(sys.modules["src.pipeline.card_text.renderer.bonus_effects"])
+importlib.reload(sys.modules["src.pipeline.card_text.renderer.builders"])
+importlib.reload(sys.modules["src.pipeline.card_text.renderer"])
 ```
 
 ### 6. 渲染（codegen 后）
@@ -122,7 +122,7 @@ git diff HEAD
 (dbf_id, locale, text_builder_type, raw_text, before_html, after_html)
 ```
 
-`raw_text` 来自 `rows_after`（前后渲染的 raw_text 相同，都从 card_raw 读取）。
+`raw_text` 来自 `rows_after`（前后渲染的 raw_text 相同，都从 card_asset_data 读取）。
 
 ### 9. 生成 HTML 报告
 
