@@ -8,6 +8,7 @@ import psycopg2
 from psycopg2.extras import execute_values, register_composite
 
 from src.pipeline.card_text.renderer import build_text
+from src.pipeline.card_text.renderer.common import _normalize_newlines
 from src.infra.locale_text import LOCALES, build_locale_text
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
@@ -373,8 +374,8 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
             )
             html_text = raw_text
 
-        html_by_loc[loc] = html_text
-        plain_by_loc[loc] = strip_html_tags(html_text)
+        html_by_loc[loc] = _normalize_newlines(html_text)
+        plain_by_loc[loc] = _normalize_newlines(strip_html_tags(html_text))
         export_by_loc[loc] = brace_escape(html_text)
 
     raw_lt = _locale_text_expr(raw_by_loc)
@@ -428,5 +429,5 @@ def strip_html_tags(text):
 
 
 def brace_escape(text):
-    """Escape named braces for AlphaTool: {某张牌} → {{某张牌}} but {0}/{1} unchanged."""
+    """Escape named braces for AlphaTool: {「某张牌」} → {{「某张牌」}} but {0}/{1} unchanged."""
     return re.sub(r"\{([^0-9}][^}]*)\}", r"{{\1}}", text)
