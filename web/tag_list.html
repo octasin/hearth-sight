@@ -178,8 +178,19 @@ function buildChips(parentId, options, selected) {
     chip.className = 'chip' + (selected.has(o) ? ' on' : '');
     chip.textContent = o;
     chip.addEventListener('click', function() {
-      if (selected.has(o)) selected.delete(o); else selected.add(o);
-      chip.classList.toggle('on');
+      var allOn = options.every(function(opt) { return selected.has(opt); });
+      var onlyThisOn = selected.has(o) && selected.size === 1;
+
+      if (allOn) {
+        options.forEach(function(opt) { selected.delete(opt); });
+        selected.add(o);
+      } else if (onlyThisOn) {
+        options.forEach(function(opt) { selected.add(opt); });
+      } else {
+        if (selected.has(o)) selected.delete(o); else selected.add(o);
+      }
+
+      buildChips(parentId, options, selected);
       state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
     });
     el.appendChild(chip);
