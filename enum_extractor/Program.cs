@@ -31,8 +31,7 @@ class Program
             using var assembly = AssemblyDefinition.ReadAssembly(dllPath,
                 new ReaderParameters { ReadWrite = false });
 
-            var enumType = assembly.MainModule.Types
-                .FirstOrDefault(t => t.Name == enumTypeName);
+            var enumType = ResolveType(assembly, enumTypeName);
 
             if (enumType == null)
             {
@@ -63,5 +62,17 @@ class Program
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
+    }
+
+    static TypeDefinition ResolveType(AssemblyDefinition assembly, string typeName)
+    {
+        var parts = typeName.Split('.');
+        var type = assembly.MainModule.Types
+            .FirstOrDefault(t => t.Name == parts[0]);
+
+        for (int i = 1; i < parts.Length && type != null; i++)
+            type = type.NestedTypes.FirstOrDefault(t => t.Name == parts[i]);
+
+        return type;
     }
 }

@@ -9,7 +9,7 @@ enum_extractor <dll_path> <enum_type_name>
 ```
 
 - `<dll_path>` — `Assembly-CSharp.dll` 的完整路径
-- `<enum_type_name>` — 枚举类型名，不含命名空间（如 `GAME_TAG`）
+- `<enum_type_name>` — 枚举类型名，不含命名空间。支持嵌套类型，用 `.` 分隔（如 `TAG_RACE`、`RewardItem.UnlockableGameMode`）
 
 ## 构建
 
@@ -18,6 +18,9 @@ cd tools/src/enum_extractor
 rm -rf bin obj
 dotnet build -c Release -r win-x64
 cp bin/Release/net10.0/win-x64/enum_extractor.exe ../../bin/enum_extractor.exe
+cp bin/Release/net10.0/win-x64/enum_extractor.dll ../../bin/enum_extractor.dll
+cp bin/Release/net10.0/win-x64/enum_extractor.runtimeconfig.json ../../bin/enum_extractor.runtimeconfig.json
+cp bin/Release/net10.0/win-x64/enum_extractor.deps.json ../../bin/enum_extractor.deps.json
 ```
 
 ## 消费者
