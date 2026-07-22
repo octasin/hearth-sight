@@ -291,30 +291,30 @@ def _build_tag_number(
         if op_name == "eq":
             p = _next_param("tag", params)
             params[p] = v1
-            cond_sqls.append(f"{alias}.tag_value = %({p})s")
+            cond_sqls.append(f"{alias}.value = %({p})s")
         elif op_name == "gt":
             p = _next_param("tag", params)
             params[p] = v1
-            cond_sqls.append(f"{alias}.tag_value > %({p})s")
+            cond_sqls.append(f"{alias}.value > %({p})s")
         elif op_name == "lt":
             p = _next_param("tag", params)
             params[p] = v1
-            cond_sqls.append(f"{alias}.tag_value < %({p})s")
+            cond_sqls.append(f"{alias}.value < %({p})s")
         elif op_name == "gte":
             p = _next_param("tag", params)
             params[p] = v1
-            cond_sqls.append(f"{alias}.tag_value >= %({p})s")
+            cond_sqls.append(f"{alias}.value >= %({p})s")
         elif op_name == "lte":
             p = _next_param("tag", params)
             params[p] = v1
-            cond_sqls.append(f"{alias}.tag_value <= %({p})s")
+            cond_sqls.append(f"{alias}.value <= %({p})s")
         elif op_name == "between":
             p1 = _next_param("tag", params)
             p2 = _next_param("tag", params)
             params[p1] = v1
             params[p2] = v2
             cond_sqls.append(
-                f"{alias}.tag_value >= %({p1})s AND {alias}.tag_value <= %({p2})s"
+                f"{alias}.value >= %({p1})s AND {alias}.value <= %({p2})s"
             )
 
     if not cond_sqls:
@@ -386,7 +386,7 @@ def _build_tag_enum(
                 f"WHERE cr.version_id = {_tag_table_alias(tag_id)}.version_id "
                 f"AND cr.m_id = {_tag_table_alias(tag_id)}.dbf_id "
                 f"AND {_tag_table_alias(tag_id)}.tag_id = {tag_id} "
-                f"AND {_tag_table_alias(tag_id)}.tag_value::text ILIKE %({p})s)"
+                f"AND {_tag_table_alias(tag_id)}.value::text ILIKE %({p})s)"
             )
             return f"NOT ({inner})" if node.negated else inner
 
@@ -395,13 +395,13 @@ def _build_tag_enum(
     if len(matched_ids) == 1:
         p = _next_param("enum", params)
         params[p] = matched_ids[0]
-        inner = f"{alias}.tag_value = %({p})s"
+        inner = f"{alias}.value = %({p})s"
     else:
         placeholders = []
         for mid in matched_ids:
             p = _next_param("enum", params)
             params[p] = mid
-            placeholders.append(f"{alias}.tag_value = %({p})s")
+            placeholders.append(f"{alias}.value = %({p})s")
         inner = "(" + " OR ".join(placeholders) + ")"
 
     # Synthetic expansion
@@ -451,7 +451,7 @@ def _build_tag_bitfield(
     bits: list[int] = [mid - 1 for mid in matched_ids]
     alias = _tag_table_alias(tag_id)
 
-    bit_conds = [f"(({alias}.tag_value >> {b}) & 1) = 1" for b in bits]
+    bit_conds = [f"(({alias}.value >> {b}) & 1) = 1" for b in bits]
     inner = "(" + " AND ".join(bit_conds) + ")" if len(bit_conds) > 1 else bit_conds[0]
 
     inner = (
@@ -495,7 +495,7 @@ def _build_tag_boolean(
     inner = (
         f"EXISTS (SELECT 1 FROM card_tag {alias} "
         f"WHERE cr.version_id = {alias}.version_id AND cr.m_id = {alias}.dbf_id "
-        f"AND {alias}.tag_id = {tag_id} AND {alias}.tag_value {op} %({p})s)"
+        f"AND {alias}.tag_id = {tag_id} AND {alias}.value {op} %({p})s)"
     )
 
     if node.negated:
@@ -522,7 +522,7 @@ def _expand_synthetic(
                 f"EXISTS (SELECT 1 FROM card_tag tbm "
                 f"WHERE cr.version_id = tbm.version_id AND cr.m_id = tbm.dbf_id "
                 f"AND tbm.tag_id = {multi_tag} "
-                f"AND ((tbm.tag_value >> {bit}) & 1) = 1)"
+                f"AND ((tbm.value >> {bit}) & 1) = 1)"
             )
         inner = "(" + inner + " OR " + " OR ".join(extras) + ")"
 
@@ -531,7 +531,7 @@ def _expand_synthetic(
             neutral_cond = (
                 f"NOT EXISTS (SELECT 1 FROM card_tag tbm "
                 f"WHERE cr.version_id = tbm.version_id AND cr.m_id = tbm.dbf_id "
-                f"AND tbm.tag_id = {multi_tag} AND tbm.tag_value > 0)"
+                f"AND tbm.tag_id = {multi_tag} AND tbm.value > 0)"
             )
             inner = f"({inner}) AND ({neutral_cond})"
 
@@ -546,7 +546,7 @@ def _expand_synthetic(
                 extras.append(
                     f"EXISTS (SELECT 1 FROM card_tag tr "
                     f"WHERE cr.version_id = tr.version_id AND cr.m_id = tr.dbf_id "
-                    f"AND tr.tag_id = {race_tag_id} AND tr.tag_value = 1)"
+                    f"AND tr.tag_id = {race_tag_id} AND tr.value = 1)"
                 )
         if extras:
             inner = "(" + inner + " OR " + " OR ".join(extras) + ")"

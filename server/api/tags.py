@@ -60,6 +60,7 @@ def list_tags(
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=200),
     near_id: int = Query(None),
+    hide_zero: bool = Query(False),
 ):
     registry = _load_registry()
     tags_data = registry.get("tags", {})
@@ -85,6 +86,10 @@ def list_tags(
     if type:
         type_set = set(type)
         rows = [r for r in rows if r["type"] in type_set]
+
+    # Filter: hide zero card_count
+    if hide_zero:
+        rows = [r for r in rows if r["card_count"] > 0]
 
     # Filter: search
     if search:
@@ -312,6 +317,7 @@ def get_code_refs(tag_id: int):
 def get_tag_cards(
     tag_id: int,
     value_filter: str = Query(""),
+    scope: str = Query(""),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -349,35 +355,42 @@ def get_tag_cards(
                     for cond in p["conditions"]:
                         cond_op = cond[0]
                         if cond_op == "eq":
-                            sub_parts.append("ct.tag_value = %s")
+                            sub_parts.append("ct.origin_value = %s")
                             params.append(cond[1])
                         elif cond_op == "gte":
-                            sub_parts.append("ct.tag_value >= %s")
+                            sub_parts.append("ct.origin_value >= %s")
                             params.append(cond[1])
                         elif cond_op == "lte":
-                            sub_parts.append("ct.tag_value <= %s")
+                            sub_parts.append("ct.origin_value <= %s")
                             params.append(cond[1])
                         elif cond_op == "gt":
-                            sub_parts.append("ct.tag_value > %s")
+                            sub_parts.append("ct.origin_value > %s")
                             params.append(cond[1])
                         elif cond_op == "lt":
-                            sub_parts.append("ct.tag_value < %s")
+                            sub_parts.append("ct.origin_value < %s")
                             params.append(cond[1])
                         elif cond_op == "between":
-                            sub_parts.append("ct.tag_value BETWEEN %s AND %s")
+                            sub_parts.append("ct.origin_value BETWEEN %s AND %s")
                             params.append(cond[1])
                             params.append(cond[2])
                     if sub_parts:
                         where_parts.append("(" + " OR ".join(sub_parts) + ")")
 
+        # Scope filter
+        if scope == "main":
+            where_parts.append("NOT (ct.is_reference AND NOT ct.is_power_keyword)")
+        elif scope == "ref":
+            where_parts.append("ct.is_reference")
+
         where_clause = " AND ".join(where_parts)
 
         # Query cards (using latest version)
         cur.execute(f"""
-            SELECT ct.dbf_id, ct.tag_value, ct.is_power_keyword, ct.is_reference,
+            SELECT ct.dbf_id, ct.origin_value, ct.ref_value,
+                   ct.is_power_keyword, ct.is_reference,
                    (cr.m_name)."zhCN", cr.m_noteminiguid, (ctx.plain_text)."zhCN"
             FROM card_tag ct
-            JOIN card_asset_data cr ON cr.m_id = ct.dbf_id
+            JOIN card_asset_data cr ON cr.m_id = ct.dbf_id AND cr.version_id = ct.version_id
             LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND {where_clause}
@@ -389,21 +402,22 @@ def get_tag_cards(
         for row in cur.fetchall():
             cards.append({
                 "dbf_id": row[0],
-                "tag_value": row[1],
-                "is_power_keyword": row[2],
-                "is_reference": row[3],
-                "name": row[4],
-                "guid": row[5],
-                "text": row[6],
+                "value": row[1],
+                "ref_value": row[2],
+                "is_power_keyword": row[3],
+                "is_reference": row[4],
+                "name": row[5],
+                "guid": row[6],
+                "text": row[7],
             })
 
         # Value distribution for filter dropdown
         cur.execute(f"""
-            SELECT ct.tag_value, COUNT(*)
+            SELECT ct.origin_value, COUNT(*)
             FROM card_tag ct
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND ct.tag_id = %s
-            GROUP BY ct.tag_value
+            GROUP BY ct.origin_value
             ORDER BY COUNT(*) DESC
             LIMIT 50
         """, (tag_id,))
@@ -437,7 +451,7 @@ def get_tag_cards(
 
         # Second pass: compute value_display + has_image per card
         for c in cards:
-            tv = c["tag_value"]
+            tv = c["value"]
             if tag_type == "bitfield" and value_labels:
                 names = []
                 v = int(tv)

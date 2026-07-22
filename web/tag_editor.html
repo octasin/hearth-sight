@@ -51,6 +51,7 @@ input, select, textarea { font: inherit; outline: none; }
 .back-link:hover { text-decoration: underline; }
 .back-title { font-family: var(--font-display); font-size: var(--text-lg); color: var(--color-text); }
 .back-title .id { color: var(--color-text-muted); font-family: var(--font-mono); font-size: var(--text-sm); margin-right: 6px; }
+.back-count { margin-left: 12px; font-size: var(--text-xs); color: var(--color-text-muted); }
 
 .editor-layout { display: flex; height: calc(100vh - 81px); }
 
@@ -106,9 +107,9 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .detail-tab:hover { color: var(--color-text); }
 .detail-tab.active { color: var(--color-text); font-weight: 600; border-bottom-color: var(--color-text); }
 
-.detail-tab-content { flex: 1; padding: 0 24px 20px; overflow-y: auto; font-size: var(--text-sm); scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
-.tab-pane { display: none; }
-.tab-pane.active { display: block; }
+.detail-tab-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tab-pane { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 20px; font-size: var(--text-sm); scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
+.tab-pane.active { display: flex; flex-direction: column; }
 #pane-ref, #pane-code { padding-top: 20px; }
 
 /* reference markdown */
@@ -162,6 +163,14 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .filter-dropdown-item .fval { font-family: var(--font-mono); font-weight: 600; color: var(--color-text); }
 .filter-dropdown-item .finfo { font-size: var(--text-xs); color: var(--color-text-muted); }
 
+.card-filter-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; align-items: center; }
+.card-filter-chip { padding: 2px 10px; border-radius: var(--radius-pill); font-size: 11px; cursor: pointer; user-select: none; border: 1px solid var(--color-border-subtle); color: var(--color-text-muted); transition: all .12s; white-space: nowrap; }
+.card-filter-chip:hover { border-color: var(--color-border); color: var(--color-text); }
+.card-filter-chip.on { background: var(--color-text); color: var(--color-text-inverse); border-color: var(--color-text); }
+
+.badge-green { background: rgba(46,125,50,.7); }
+.badge-red { background: rgba(198,40,40,.7); }
+
 /* card detail drawer */
 .drawer-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,.3);
@@ -214,6 +223,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 <div class="back-bar">
   <span class="back-link" id="btn-back">&larr; 返回列表</span>
   <span class="back-title" id="detail-title"></span>
+  <span class="back-count" id="detail-count"></span>
 </div>
 
 <div class="editor-layout">
@@ -263,6 +273,11 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
             <span style="font-size:var(--text-xs);font-weight:600;color:var(--color-text-muted);text-transform:uppercase;">值筛选</span>
             <input class="card-filter-input" id="val-filter" placeholder="4 | >=3 & <7 ..." autocomplete="off">
             <div class="filter-dropdown" id="val-dropdown"></div>
+          </div>
+          <div class="card-filter-chips" id="card-filter-chips"></div>
+          <div class="card-filter-chips" id="scope-chips">
+            <span class="card-filter-chip" data-scope="main">主值</span>
+            <span class="card-filter-chip" data-scope="ref">引用值</span>
           </div>
           <div style="font-size:var(--text-xs);color:var(--color-text-muted);" id="cards-info"></div>
         </div>
@@ -319,6 +334,8 @@ function loadTag() {
 function renderEdit() {
   document.getElementById('detail-title').innerHTML =
     '<span class="id">#' + tagId + '</span>' + (tagData.game_tag_name || 'tag ' + tagId);
+  document.getElementById('detail-count').textContent =
+    tagData.card_count ? Number(tagData.card_count).toLocaleString() + ' 张卡' : '';
   document.getElementById('edit-name').value = tagData.name || '';
   document.getElementById('edit-description').value = tagData.description || '';
 
@@ -361,6 +378,7 @@ function updateTypeExtra() {
     }).join('');
     select.style.visibility = 'visible';
   } else {
+    label.textContent = '';
     select.innerHTML = '';
     select.style.visibility = 'hidden';
   }
@@ -449,7 +467,14 @@ function autoSave() {
         cardTagType = body.type;
         fetch('/api/tags/' + tagId + '/value-labels')
           .then(function(r) { return r.json(); })
-          .then(function(d) { valueLabels = d.labels || {}; cardTagType = d.tag_type; refreshCardValues(); });
+          .then(function(d) {
+            valueLabels = d.labels || {};
+            cardTagType = d.tag_type;
+            refreshCardValues();
+            if (window._valDist !== undefined) {
+              buildCardFilterChips({value_distribution: window._valDist, value_labels: d.labels || {}});
+            }
+          });
       }
     })
     .catch(function(e) {
@@ -463,7 +488,22 @@ function setupEditListeners() {
   document.querySelectorAll('#edit-name, #edit-description, #edit-type, #type-extra-select').forEach(function(el) {
     el.addEventListener('input', markDirty);
     el.addEventListener('change', function() {
-      if (el.id === 'edit-type') updateTypeExtra();
+      if (el.id === 'edit-type') {
+        updateTypeExtra();
+        // Optimistic: update tagData.type and rebuild chips immediately
+        tagData.type = el.value;
+        if (document.getElementById('pane-cards').classList.contains('active')) {
+          cardTagType = tagData.type;
+          fetch('/api/tags/' + tagId + '/value-labels')
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+              valueLabels = d.labels || {};
+              if (window._valDist !== undefined) {
+                buildCardFilterChips({value_distribution: window._valDist, value_labels: d.labels || {}});
+              }
+            });
+        }
+      }
       markDirty();
     });
   });
@@ -561,6 +601,83 @@ function loadCodeRefs() {
 var valueLabels = {};
 var cardTagType = '';
 var _cardGrid = null;
+var _activeChipValue = '';
+var _scopeFilter = ''; // '' | 'main' | 'ref'
+
+// ── Card filter chips ──
+function buildCardFilterChips(data) {
+  var vtype = tagData.type;
+  var dist = data.value_distribution || {};
+  var labels = data.value_labels || {};
+  var container = document.getElementById('card-filter-chips');
+  var chips = [];
+
+  if (vtype === 'bool') {
+    var has0 = '0' in dist, has1 = '1' in dist;
+    var hasGt1 = Object.keys(dist).some(function(k) { return parseInt(k) > 1; });
+    if (has0) chips.push({label: '= 0', value: '0'});
+    if (has1) chips.push({label: '= 1', value: '1'});
+    if (hasGt1) chips.push({label: '> 1', value: '>1'});
+  } else if (vtype === 'enum') {
+    Object.keys(labels).sort(function(a, b) { return parseInt(a) - parseInt(b); }).forEach(function(v) {
+      if (v in dist) chips.push({label: labels[v], value: v});
+    });
+    var unknown = Object.keys(dist).filter(function(v) { return !(v in labels); });
+    if (unknown.length) chips.push({label: '其他值', value: unknown.join('|')});
+  } else if (vtype === 'bitfield') {
+    Object.keys(labels).sort(function(a, b) { return parseInt(a) - parseInt(b); }).forEach(function(v) {
+      if (v in dist) chips.push({label: labels[v], value: v});
+    });
+    var unknown = Object.keys(dist).filter(function(v) { return !(v in labels); });
+    if (unknown.length) chips.push({label: '其他值', value: unknown.join('|')});
+  }
+
+  var prevActive = _activeChipValue;
+  _activeChipValue = '';
+  container.innerHTML = chips.length
+    ? chips.map(function(c) { return '<span class="card-filter-chip" data-val="' + esc(c.value) + '">' + esc(c.label) + '</span>'; }).join('')
+    : '';
+
+  // Restore active chip after rebuild (e.g. after reload with filter)
+  if (prevActive) {
+    var activeEl = container.querySelector('.card-filter-chip[data-val="' + esc(prevActive) + '"]');
+    if (activeEl) { activeEl.classList.add('on'); _activeChipValue = prevActive; }
+  }
+}
+
+// Chip click → set filter and reload
+document.getElementById('card-filter-chips').addEventListener('click', function(e) {
+  var chip = e.target.closest('.card-filter-chip');
+  if (!chip) return;
+  var wasOn = chip.classList.contains('on');
+  this.querySelectorAll('.card-filter-chip').forEach(function(c) { c.classList.remove('on'); });
+
+  if (wasOn) {
+    _activeChipValue = '';
+    document.getElementById('val-filter').value = '';
+  } else {
+    _activeChipValue = chip.dataset.val;
+    chip.classList.add('on');
+    document.getElementById('val-filter').value = _activeChipValue;
+  }
+  if (_cardGrid) _cardGrid.reload();
+});
+
+// Scope chip toggle (exclusive)
+document.getElementById('scope-chips').addEventListener('click', function(e) {
+  var chip = e.target.closest('.card-filter-chip');
+  if (!chip) return;
+  var scope = chip.dataset.scope;
+  var wasOn = chip.classList.contains('on');
+  this.querySelectorAll('.card-filter-chip').forEach(function(c) { c.classList.remove('on'); });
+  if (wasOn) {
+    _scopeFilter = '';
+  } else {
+    _scopeFilter = scope;
+    chip.classList.add('on');
+  }
+  if (_cardGrid) _cardGrid.reload();
+});
 
 function computeValueDisplay(val, vtype, labels) {
   if (!labels || !Object.keys(labels).length) return '[ ' + val + ' ]';
@@ -584,17 +701,24 @@ function refreshCardValues() {
   _cardGrid.refresh(function(el, card) {
     if (card.value_display === undefined) return;
     var overlay = el.querySelector('.card-cell-overlay');
-    if (overlay) overlay.textContent = computeValueDisplay(card.tag_value, vtype, labels);
+    if (overlay) overlay.textContent = computeValueDisplay(card.value, vtype, labels);
   });
 }
 
 function initCardGrid() {
   if (_cardGrid) return;
   _cardGrid = CardGrid.render(document.getElementById('card-waterfall'), {
+    badges: function(c) {
+      var b = [];
+      if (!c.is_reference || c.is_power_keyword) b.push({text: 'pk', cls: 'badge-green'});
+      if (c.is_reference) b.push({text: 'r', cls: 'badge-red'});
+      return b;
+    },
     fetch: function(offset) {
       var params = new URLSearchParams();
       var vf = document.getElementById('val-filter').value;
       if (vf) params.set('value_filter', vf);
+      if (_scopeFilter) params.set('scope', _scopeFilter);
       params.set('offset', offset);
       params.set('limit', '50');
       return fetch('/api/tags/' + tagId + '/cards?' + params)
@@ -607,12 +731,10 @@ function initCardGrid() {
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</div>';
       } else {
-        var inner = '<div class="no-img-id">#' + esc(c.dbf_id) + (c.guid ? ' · ' + esc(c.guid) : '') + '</div>';
-        if (c.name) inner += '<div class="no-img-name">' + esc(c.name) + '</div>';
-        inner += '<div class="no-img-spacer"></div>';
-        if (c.text) inner += '<div class="no-img-text">' + esc(c.text) + '</div>';
-        inner += '<div class="no-img-spacer"></div>';
-        h = '<span class="no-img"><div class="no-img-inner">' + inner + '</div>';
+        h = '<span class="no-img"><div class="no-img-inner">'
+          + '<div class="no-img-name">' + (c.name ? esc(c.name) : '#' + esc(c.dbf_id)) + '</div>'
+          + '<div class="no-img-id">#' + esc(c.dbf_id) + '</div>'
+          + '</div>';
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</span>';
       }
@@ -625,17 +747,23 @@ function initCardGrid() {
       window._valLabels = data.value_labels || {};
       valueLabels = data.value_labels || {};
       cardTagType = tagData ? tagData.type : '';
+      buildCardFilterChips(data);
     },
     onPage: function(s) {
       document.getElementById('cards-info').textContent =
         '共 ' + s.total.toLocaleString() + ' 张 · dbf_id 升序 · ' + s.loaded.toLocaleString() + ' / ' + s.total.toLocaleString();
     },
-    scrollContainer: document.getElementById('tab-content'),
+    scrollContainer: document.getElementById('pane-cards'),
   });
 }
 
 // Value filter dropdown
 document.getElementById('val-filter').addEventListener('input', function() {
+  if (_activeChipValue) return; // chip is setting the value, suppress dropdown
+  // Clear chip selection on manual typing
+  document.getElementById('card-filter-chips').querySelectorAll('.card-filter-chip').forEach(function(c) { c.classList.remove('on'); });
+  _activeChipValue = '';
+
   var tokens = this.value.split(/[\s|&]+/);
   var last = tokens[tokens.length - 1].replace(/[><=!-]/g, '');
   var dropdown = document.getElementById('val-dropdown');
@@ -669,6 +797,8 @@ document.getElementById('val-dropdown').addEventListener('click', function(e) {
 document.getElementById('val-filter').addEventListener('keydown', function(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
+    _activeChipValue = '';
+    document.getElementById('card-filter-chips').querySelectorAll('.card-filter-chip').forEach(function(c) { c.classList.remove('on'); });
     document.getElementById('val-dropdown').classList.remove('show');
     if (_cardGrid) _cardGrid.reload();
   }

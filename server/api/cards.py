@@ -122,7 +122,7 @@ def get_card_detail(dbf_id: int):
 
         # ── Tags ──
         cur.execute(
-            """SELECT tag_id, tag_value
+            """SELECT tag_id, origin_value, is_power_keyword, is_reference
                FROM card_tag
                WHERE dbf_id = %s AND version_id = %s
                ORDER BY tag_id""",
@@ -136,6 +136,8 @@ def get_card_detail(dbf_id: int):
         for tag_row in cur.fetchall():
             tag_id = tag_row[0]
             tag_value = tag_row[1]
+            is_pk = tag_row[2]
+            is_ref = tag_row[3]
             tid_str = str(tag_id)
 
             meta = tag_meta.get(tid_str, {})
@@ -147,6 +149,8 @@ def get_card_detail(dbf_id: int):
             entry: dict[str, Any] = {
                 "id": tag_id,
                 "value": tag_value,
+                "is_power_keyword": is_pk,
+                "is_reference": is_ref,
                 "name": tag_name,
                 "type": tag_type,
                 "enum_ref": enum_ref or None,
@@ -258,7 +262,7 @@ def get_card_detail(dbf_id: int):
             if cur.fetchone():
                 # Compare tags
                 cur.execute(
-                    """SELECT tag_id, tag_value FROM card_tag
+                    """SELECT tag_id, origin_value, is_power_keyword, is_reference FROM card_tag
                        WHERE dbf_id = %s AND version_id = %s""",
                     (dbf_id, prev_id),
                 )

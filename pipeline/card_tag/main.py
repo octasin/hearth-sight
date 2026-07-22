@@ -6,6 +6,23 @@ from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
 
 
+def _compute_tag_values(origin_value, is_power_keyword, is_reference):
+    """Translate C# EntityDef.LoadTagFromDBF_SetTags logic to value/ref_value.
+
+    | is_reference | is_power_keyword | value          | ref_value      |
+    | FALSE        | —                | origin_value   | NULL           |
+    | TRUE         | TRUE             | origin_value   | origin_value   |
+    | TRUE         | FALSE            | 0              | origin_value   |
+    """
+    if is_reference:
+        if is_power_keyword:
+            return origin_value, origin_value
+        else:
+            return 0, origin_value
+    else:
+        return origin_value, None
+
+
 def run():
     logger = setup_logger("card_tag")
     tracker = ErrorTracker(logger)
@@ -36,9 +53,11 @@ def step_connect(tracker):
                 version_id       INTEGER NOT NULL,
                 dbf_id           INTEGER NOT NULL,
                 tag_id           INTEGER NOT NULL,
-                tag_value        INTEGER NOT NULL,
+                origin_value     INTEGER NOT NULL,
                 is_power_keyword BOOLEAN NOT NULL DEFAULT FALSE,
                 is_reference     BOOLEAN NOT NULL DEFAULT FALSE,
+                value            INTEGER NOT NULL,
+                ref_value        INTEGER,
                 PRIMARY KEY (version_id, dbf_id, tag_id),
                 FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id)
             )
@@ -49,7 +68,7 @@ def step_connect(tracker):
         """)
         cur.execute("""
             CREATE INDEX IF NOT EXISTS idx_card_tag_v_t_v
-            ON card_tag (version_id, tag_id, tag_value)
+            ON card_tag (version_id, tag_id, value)
         """)
     conn.commit()
     return conn
@@ -125,13 +144,11 @@ def step_parse_tags(card_ids, tracker):
             orphans += 1
             tracker.error(f"CARD_TAG orphan: m_cardId={cid} not in card_asset_data")
             continue
-        rows.append((
-            rec["m_cardId"],
-            rec["m_tagId"],
-            rec["m_tagValue"],
-            bool(rec.get("m_isPowerKeywordTag", False)),
-            bool(rec.get("m_isReferenceTag", False)),
-        ))
+        origin = rec["m_tagValue"]
+        is_pk = bool(rec.get("m_isPowerKeywordTag", False))
+        is_ref = bool(rec.get("m_isReferenceTag", False))
+        value, ref_value = _compute_tag_values(origin, is_pk, is_ref)
+        rows.append((cid, rec["m_tagId"], origin, is_pk, is_ref, value, ref_value))
 
     if orphans > 0:
         tracker.info(f"Orphans filtered: {orphans}")
@@ -144,14 +161,14 @@ def step_parse_tags(card_ids, tracker):
 def step_write(conn, version_id, rows, tracker):
     tracker.info(f"Writing {len(rows)} rows...")
 
-    tagged = [(version_id, dbf_id, tag_id, tag_value, is_pk, is_ref)
-              for dbf_id, tag_id, tag_value, is_pk, is_ref in rows]
+    tagged = [(version_id, dbf_id, tag_id, origin, is_pk, is_ref, value, ref_value)
+              for dbf_id, tag_id, origin, is_pk, is_ref, value, ref_value in rows]
 
     try:
         with conn.cursor() as cur:
             execute_values(cur,
-                "INSERT INTO card_tag (version_id, dbf_id, tag_id, tag_value, "
-                "is_power_keyword, is_reference) VALUES %s",
+                "INSERT INTO card_tag (version_id, dbf_id, tag_id, origin_value, "
+                "is_power_keyword, is_reference, value, ref_value) VALUES %s",
                 tagged,
                 page_size=1000,
             )

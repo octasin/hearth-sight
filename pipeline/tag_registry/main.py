@@ -365,7 +365,7 @@ def _fetch_tag_values(conn, version_id, tag_ids):
     """Fetch (tag_value, dbf_id) from card_tag, grouped by tag_id."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT tag_id, tag_value, dbf_id FROM card_tag "
+            "SELECT tag_id, origin_value, dbf_id FROM card_tag "
             "WHERE version_id = %s AND tag_id = ANY(%s)",
             (version_id, list(tag_ids)),
         )

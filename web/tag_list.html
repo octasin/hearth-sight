@@ -105,6 +105,8 @@ input { font: inherit; outline: none; }
 .status-dot.review { background: var(--color-status-changed); }
 .status-dot.retired { background: var(--color-text-muted); }
 
+.toggle-zero { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--color-text-muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.toggle-zero input { accent-color: var(--color-text); cursor: pointer; }
 .load-marker { text-align: center; padding: 20px 0; color: var(--color-text-muted); font-size: var(--text-sm); }
 </style>
 </head>
@@ -116,7 +118,13 @@ input { font: inherit; outline: none; }
   </header>
 
 <div class="filter-bar">
-  <input class="search-input" id="search" placeholder="搜索 ID / name / game_tag ...">
+  <div style="display:flex; align-items:center; gap:12px;">
+    <input class="search-input" id="search" placeholder="搜索 ID / name / game_tag ...">
+    <label class="toggle-zero" id="toggle-zero-label">
+      <input type="checkbox" id="toggle-zero-check">
+      <span>隐藏 0 卡牌</span>
+    </label>
+  </div>
   <div class="chip-row" id="status-chips"></div>
   <div class="chip-row" id="type-chips"></div>
 </div>
@@ -149,6 +157,7 @@ var state = {
   firstPage: null, rows: [], loading: false, hasMore: true, hasLess: false,
   loadingDir: '', // 'up' | 'down' | ''
   selStatus: new Set(STATUSES), selTypes: new Set(TYPES),
+  hideZero: true,
 };
 var restoreTarget = null; // tag ID to auto-load towards, cleared once found
 var highlightedId = null; // tag ID to re-highlight after each render, persists across renders
@@ -158,7 +167,7 @@ function saveListState(clickedId) {
   sessionStorage.setItem('tagList', JSON.stringify({
     search: state.search, sort: state.sort, order: state.order,
     selStatus: Array.from(state.selStatus), selTypes: Array.from(state.selTypes),
-    firstPage: state.firstPage, clickedId: clickedId,
+    firstPage: state.firstPage, clickedId: clickedId, hideZero: state.hideZero,
   }));
 }
 
@@ -207,6 +216,12 @@ document.getElementById('search').addEventListener('input', function() {
   }, 300);
 });
 
+// ── Hide zero toggle ──
+document.getElementById('toggle-zero-check').addEventListener('change', function() {
+  state.hideZero = this.checked;
+  state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
+});
+
 // ── Sort ──
 document.querySelectorAll('th[data-sort]').forEach(function(th) {
   th.addEventListener('click', function() {
@@ -233,6 +248,7 @@ function loadPage(dir, nearId) {
   if (state.search) params.set('search', state.search);
   state.selStatus.forEach(function(s) { params.append('status', s); });
   state.selTypes.forEach(function(t) { params.append('type', t); });
+  if (state.hideZero) params.set('hide_zero', 'true');
   params.set('sort', state.sort);
   params.set('order', state.order);
 
@@ -392,9 +408,13 @@ if (saved) {
   state.order = saved.order;
   state.selStatus = new Set(saved.selStatus);
   state.selTypes = new Set(saved.selTypes);
+  state.hideZero = saved.hideZero !== undefined ? saved.hideZero : true;
   restoreTarget = saved.clickedId;
   document.getElementById('search').value = saved.search;
+  document.getElementById('toggle-zero-check').checked = state.hideZero;
 }
+
+document.getElementById('toggle-zero-check').checked = state.hideZero;
 
 buildChips('status-chips', STATUSES, state.selStatus);
 buildChips('type-chips', TYPES, state.selTypes);

@@ -85,7 +85,7 @@ def _load_all_tags(conn, version_id, dbf_ids):
         return {}
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT dbf_id, tag_id, tag_value
+            SELECT dbf_id, tag_id, value
             FROM card_tag
             WHERE version_id = %s AND dbf_id = ANY(%s)
         """, (version_id, dbf_ids))

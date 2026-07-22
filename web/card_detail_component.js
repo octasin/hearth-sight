@@ -200,12 +200,18 @@
         var labelStr = formatTagLabel(t);
         var tip = [t.name, t.display_name, labelStr].filter(Boolean).join(' · ');
         html += '<div class="tag-row" data-tag-id="' + t.id + '" title="' + esc(tip) + '">';
-        html += '<span class="tid">' + esc(t.id) + '</span>';
-        html += '<span class="tval">' + esc(t.value) + '</span>';
-        html += '<span class="tlabel">' + (labelStr ? esc(labelStr) : '') + '</span>';
-        html += '<span class="tname">' + esc(t.name || '') + '</span>';
-        html += '<span class="tdname">' + (t.display_name ? esc(t.display_name) : '') + '</span>';
-        html += '<span class="ttype">' + esc(t.type) + '</span>';
+	        html += '<span class="tid">' + esc(t.id) + '</span>';
+	        html += '<span class="ttype">' + esc(t.type) + '</span>';
+	        html += '<span class="tdname">' + (t.display_name ? esc(t.display_name) : '') + '</span>';
+	        html += '<span class="tname">' + esc(t.name || '') + '</span>';
+	        html += '<span class="tlabel">' + (labelStr ? esc(labelStr) : '') + '</span>';
+	        html += '<span class="tval">' + esc(t.value) + '</span>';
+        var pkOn = !t.is_reference || t.is_power_keyword;
+        var rOn = !!t.is_reference;
+        html += '<span class="tflags">';
+        html += '<span class="tflag tflag-pk' + (pkOn ? ' on' : '') + '">pk</span>';
+        html += '<span class="tflag tflag-r' + (rOn ? ' on' : '') + '">r</span>';
+        html += '</span>';
         html += '</div>';
       });
     } else {

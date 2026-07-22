@@ -86,9 +86,22 @@
       var startIdx = self.cards.length;
       var html = '';
       for (var i = 0; i < cards.length; i++) {
-        self.cards.push(cards[i]);
+        var card = cards[i];
+        self.cards.push(card);
+        var badgesHtml = '';
+        if (self.opts.badges) {
+          var badges = self.opts.badges(card);
+          if (badges && badges.length) {
+            badgesHtml = '<div class="card-cell-badges">';
+            for (var b = 0; b < badges.length; b++) {
+              badgesHtml += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + _esc(badges[b].text) + '</span>';
+            }
+            badgesHtml += '</div>';
+          }
+        }
         html += '<div class="card-cell" data-cg-idx="' + (startIdx + i) + '">'
-          + self.opts.renderCell(cards[i], startIdx + i)
+          + badgesHtml
+          + self.opts.renderCell(card, startIdx + i)
           + '</div>';
       }
       self.el.insertAdjacentHTML('beforeend', html);
@@ -139,6 +152,26 @@
     }
   };
 
+  Ctrl.prototype.refreshBadges = function() {
+    var self = this;
+    var cells = this.el.querySelectorAll('.card-cell');
+    for (var i = 0; i < cells.length; i++) {
+      var idx = +cells[i].dataset.cgIdx;
+      if (idx >= this.cards.length) continue;
+      var existing = cells[i].querySelector('.card-cell-badges');
+      if (existing) existing.remove();
+      if (!self.opts.badges) continue;
+      var badges = self.opts.badges(this.cards[idx]);
+      if (!badges || !badges.length) continue;
+      var html = '<div class="card-cell-badges">';
+      for (var b = 0; b < badges.length; b++) {
+        html += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + _esc(badges[b].text) + '</span>';
+      }
+      html += '</div>';
+      cells[i].insertAdjacentHTML('afterbegin', html);
+    }
+  };
+
   Ctrl.prototype.clear = function() {
     this.destroyed = true;
     this.el.removeEventListener('click', this._onClick);
@@ -173,6 +206,8 @@
   };
 
   // ── Helpers ──
+  function _esc(s) { var d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
+
   function findScrollParent(el) {
     while (el && el !== document.documentElement) {
       var s = window.getComputedStyle(el);

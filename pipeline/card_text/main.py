@@ -267,12 +267,12 @@ def _render_cards(conn, version_id, tracker):
         card_rows = cur.fetchall()
 
         cur.execute(
-            "SELECT dbf_id, tag_id, tag_value FROM card_tag WHERE version_id = %s",
+            "SELECT dbf_id, tag_id, value FROM card_tag WHERE version_id = %s",
             (version_id,),
         )
         tags_by_card = {}
-        for dbf_id, tag_id, tag_value in cur.fetchall():
-            tags_by_card.setdefault(dbf_id, {})[str(tag_id)] = tag_value
+        for dbf_id, tag_id, value in cur.fetchall():
+            tags_by_card.setdefault(dbf_id, {})[str(tag_id)] = value
 
     total = len(card_rows)
     tracker.info(f"Rendering {total} cards...")

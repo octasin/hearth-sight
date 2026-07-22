@@ -248,7 +248,7 @@ def _check_tag_entry(entry: dict, lock: dict) -> str:
 def _tag_condition(tag_type: str, entry: dict, lock: dict) -> str:
     if tag_type == "boolean":
         bool_kind = _get_tag_info(str(entry["id"]), lock).get("bool_kind", "ge1")
-        return f"ct.tag_value {'= 1' if bool_kind == 'eq1' else '>= 1'}"
+        return f"ct.value {'= 1' if bool_kind == 'eq1' else '>= 1'}"
     elif tag_type == "number":
         return _number_condition(entry)
     elif tag_type == "enum":
@@ -257,14 +257,14 @@ def _tag_condition(tag_type: str, entry: dict, lock: dict) -> str:
             # values are strings (enum names) — for now pass through as-is
             # the caller should have resolved them to ints from lock
             vals_str = ", ".join(str(_resolve_enum_value(v, entry, lock)) for v in values)
-            return f"ct.tag_value IN ({vals_str})"
+            return f"ct.value IN ({vals_str})"
         else:
             raise ValueError(f"enum tag {entry['id']}: check requires 'in'")
     elif tag_type == "bitfield":
         if "in" in entry:
             values = entry["in"]
             total_mask = sum(_bit_mask(v, entry, lock) for v in values)
-            return f"(ct.tag_value & {total_mask}) > 0"
+            return f"(ct.value & {total_mask}) > 0"
         else:
             raise ValueError(f"bitfield tag {entry['id']}: check requires 'in'")
     else:
@@ -274,12 +274,12 @@ def _tag_condition(tag_type: str, entry: dict, lock: dict) -> str:
 def _number_condition(entry: dict) -> str:
     parts = []
     if "ge" in entry:
-        parts.append(f"ct.tag_value >= {entry['ge']}")
+        parts.append(f"ct.value >= {entry['ge']}")
     if "le" in entry:
-        parts.append(f"ct.tag_value <= {entry['le']}")
+        parts.append(f"ct.value <= {entry['le']}")
     if "in" in entry:
         vals = ", ".join(str(v) for v in entry["in"])
-        parts.append(f"ct.tag_value IN ({vals})")
+        parts.append(f"ct.value IN ({vals})")
     return " AND ".join(parts) if parts else "TRUE"
 
 
@@ -370,7 +370,7 @@ def _fill_label(entry: dict, tag_type: str, lock: dict) -> str:
     if tag_type == "boolean":
         bool_kind = _get_tag_info(str(tag_id), lock).get("bool_kind", "ge1")
         op = "= 1" if bool_kind == "eq1" else ">= 1"
-        condition = f"ct.tag_value {op}"
+        condition = f"ct.value {op}"
     return (
         f"SELECT '{label}' AS v FROM card_tag ct "
         f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id} "
@@ -382,9 +382,9 @@ def _fill_enum(entry: dict, tag_type: str, lock: dict) -> str:
     tag_id = entry["id"]
     if tag_type in ("enum", "number"):
         return (
-            f"SELECT ct.tag_value AS v FROM card_tag ct "
+            f"SELECT ct.value AS v FROM card_tag ct "
             f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id} "
-            f"AND ct.tag_value > 0"
+            f"AND ct.value > 0"
         )
     elif tag_type == "bitfield":
         # No entry-level values specified — use all bits from tag_enum
@@ -408,7 +408,7 @@ def _build_special(special: str, lock: dict) -> str:
             "JOIN keyword_text kt ON ct.tag_id = kt.tag_id "
             "WHERE ct.dbf_id = cr.m_id "
             "AND (ct.is_reference = FALSE OR ct.is_power_keyword = TRUE) "
-            "AND ct.tag_value >= 1 "
+            "AND ct.value >= 1 "
             "ORDER BY kt.sort_order)"
         )
     elif special == "ref_keyword":
@@ -417,23 +417,23 @@ def _build_special(special: str, lock: dict) -> str:
             "JOIN keyword_text kt ON ct.tag_id = kt.tag_id "
             "WHERE ct.dbf_id = cr.m_id "
             "AND ct.is_reference = TRUE "
-            "AND ct.tag_value >= 1 "
+            "AND ct.ref_value >= 1 "
             "ORDER BY kt.sort_order)"
         )
     elif special == "race":
         return (
             "ARRAY("
             "SELECT race_id FROM ("
-            "SELECT ct.tag_value AS race_id, crace.sort_order "
+            "SELECT ct.value AS race_id, crace.sort_order "
             "FROM card_tag ct "
-            "JOIN card_race crace ON ct.tag_value = crace.race_id "
+            "JOIN card_race crace ON ct.value = crace.race_id "
             "WHERE ct.dbf_id = cr.m_id AND ct.tag_id = 200 "
-            "AND ct.tag_value > 0 "
+            "AND ct.value > 0 "
             "UNION "
             "SELECT crace.race_id, crace.sort_order "
             "FROM card_race crace "
             "JOIN card_tag ct ON ct.tag_id = crace.tag_id "
-            "WHERE ct.dbf_id = cr.m_id AND ct.tag_value >= 1"
+            "WHERE ct.dbf_id = cr.m_id AND ct.value >= 1"
             ") _race "
             "ORDER BY sort_order, race_id"
             ")"
@@ -450,9 +450,9 @@ def _build_special(special: str, lock: dict) -> str:
             f"ORDER BY e.value"
             f") "
             f"ELSE ARRAY("
-            f"SELECT ct.tag_value FROM card_tag ct "
+            f"SELECT ct.value FROM card_tag ct "
             f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = 199 "
-            f"AND ct.tag_value > 0"
+            f"AND ct.value > 0"
             f") "
             f"END"
         )
@@ -504,8 +504,8 @@ def _build_via_exists(tag_id: int, hops: list, target_condition: str,
     """Build EXISTS with multi-hop via chain.
 
     Each hop introduces one JOIN:
-      Forward:  ct_h{i}.dbf_id = ct_h{i-1}.tag_value
-      Reverse:  ct_h{i}.tag_value = ct_h{i-1}.dbf_id  (+ COUNT = 1 check)
+      Forward:  ct_h{i}.dbf_id = ct_h{i-1}.value
+      Reverse:  ct_h{i}.value = ct_h{i-1}.dbf_id  (+ COUNT = 1 check)
 
     Target table joins to the last hop.
     """
@@ -525,11 +525,11 @@ def _build_via_exists(tag_id: int, hops: list, target_condition: str,
             tables.append(f"card_tag {alias}")
             if reverse:
                 where_parts.append(
-                    f"{alias}.tag_id = {hop_tag} AND {alias}.tag_value = cr.m_id"
+                    f"{alias}.tag_id = {hop_tag} AND {alias}.value = cr.m_id"
                 )
                 count_checks.append(
                     f"(SELECT COUNT(*) FROM card_tag "
-                    f"WHERE tag_id = {hop_tag} AND tag_value = cr.m_id) = 1"
+                    f"WHERE tag_id = {hop_tag} AND value = cr.m_id) = 1"
                 )
             else:
                 where_parts.append(
@@ -539,16 +539,16 @@ def _build_via_exists(tag_id: int, hops: list, target_condition: str,
             prev = f"ct_h{i - 1}"
             if reverse:
                 joins.append(
-                    f"JOIN card_tag {alias} ON {alias}.tag_value = {prev}.dbf_id"
+                    f"JOIN card_tag {alias} ON {alias}.value = {prev}.dbf_id"
                 )
                 where_parts.append(f"{alias}.tag_id = {hop_tag}")
                 count_checks.append(
                     f"(SELECT COUNT(*) FROM card_tag "
-                    f"WHERE tag_id = {hop_tag} AND tag_value = {prev}.dbf_id) = 1"
+                    f"WHERE tag_id = {hop_tag} AND value = {prev}.dbf_id) = 1"
                 )
             else:
                 joins.append(
-                    f"JOIN card_tag {alias} ON {alias}.dbf_id = {prev}.tag_value"
+                    f"JOIN card_tag {alias} ON {alias}.dbf_id = {prev}.value"
                 )
                 where_parts.append(f"{alias}.tag_id = {hop_tag}")
 
@@ -562,7 +562,7 @@ def _build_via_exists(tag_id: int, hops: list, target_condition: str,
         )
     else:
         joins.append(
-            f"JOIN card_tag {target_alias} ON {target_alias}.dbf_id = {last}.tag_value"
+            f"JOIN card_tag {target_alias} ON {target_alias}.dbf_id = {last}.value"
         )
     where_parts.append(
         f"{target_alias}.tag_id = {tag_id} AND {target_condition}"
@@ -586,7 +586,7 @@ def _tag_condition_for_via(tag_type: str, source: dict, lock: dict) -> str:
             entry[key] = source[key]
 
     cond = _tag_condition(tag_type, entry, lock)
-    return cond.replace("ct.tag_value", "ct_target.tag_value")
+    return cond.replace("ct.value", "ct_target.value")
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -594,7 +594,7 @@ def _tag_condition_for_via(tag_type: str, source: dict, lock: dict) -> str:
 
 def _tag_value_subquery(tag_id: int) -> str:
     return (
-        f"(SELECT ct.tag_value FROM card_tag ct "
+        f"(SELECT ct.value FROM card_tag ct "
         f"WHERE ct.dbf_id = cr.m_id AND ct.tag_id = {tag_id})"
     )
 

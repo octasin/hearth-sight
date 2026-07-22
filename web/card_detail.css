@@ -234,7 +234,7 @@
 /* ── Tag rows inside accordion ── */
 .tag-row {
   display: grid;
-  grid-template-columns: 40px 48px 140px 210px 90px 48px 1fr;
+  grid-template-columns: 40px 64px 210px 140px 90px 48px auto;
   gap: 8px; align-items: baseline;
   padding: 5px 8px; font-size: var(--text-base);
   border-bottom: 1px solid var(--color-border-subtle); border-radius: 3px;
@@ -247,6 +247,12 @@
 .tag-row .tname  { color: var(--color-text); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-row .tdname { color: var(--color-text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 .tag-row .ttype  { font-size: var(--text-xs); color: var(--color-text-secondary); }
+
+.tag-row .tflags { display: inline-flex; gap: 3px; margin-left: 4px; }
+.tag-row .tflag { display: inline-block; padding: 1px 5px; border-radius: var(--radius-xs); font-size: 10px; font-weight: 700; font-family: var(--font-mono); background: var(--color-surface-hover); color: var(--color-text-muted); }
+.tag-row .tflag.on { color: #fff; }
+.tag-row .tflag-pk.on { background: rgba(46,125,50,.7); }
+.tag-row .tflag-r.on { background: rgba(198,40,40,.7); }
 
 /* ── Card asset data table ── */
 .card-info-table {

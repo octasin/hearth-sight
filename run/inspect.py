@@ -75,20 +75,24 @@ def main():
     # Load tags
     dbf_ids = list(cards.keys())
     cur.execute(
-        "SELECT dbf_id, tag_id, tag_value, is_power_keyword, is_reference "
+        "SELECT dbf_id, tag_id, origin_value, value, ref_value, is_power_keyword, is_reference "
         "FROM card_tag WHERE version_id = %s AND dbf_id = ANY(%s) "
         "ORDER BY dbf_id, tag_id",
         (vid, dbf_ids),
     )
-    for dbf_id, tag_id, tag_value, is_pk, is_ref in cur.fetchall():
-        tag_info = tag_value
+    for dbf_id, tag_id, origin, val, ref_val, is_pk, is_ref in cur.fetchall():
+        tag_info = str(val)
         if is_pk or is_ref:
             flags = []
             if is_pk:
                 flags.append("pk")
             if is_ref:
                 flags.append("ref")
-            tag_info = f"{tag_value}|{'|'.join(flags)}"
+            tag_info = f"{val}|{'|'.join(flags)}"
+        if origin != val:
+            tag_info += f" [origin={origin}]"
+        if ref_val is not None:
+            tag_info += f" ref={ref_val}"
         cards[dbf_id]["tags"][str(tag_id)] = tag_info
 
     conn.close()

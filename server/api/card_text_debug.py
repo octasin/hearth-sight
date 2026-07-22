@@ -104,7 +104,7 @@ def list_cards(
               AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND ct.text_builder_type = %s
-              AND (ctype.tag_value IS NULL OR ctype.tag_value NOT IN (6, 12, 22, 45))
+              AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))
         """, (builder_type,))
         total = cur.fetchone()[0]
 
@@ -117,7 +117,7 @@ def list_cards(
               AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND ct.text_builder_type = %s
-              AND (ctype.tag_value IS NULL OR ctype.tag_value NOT IN (6, 12, 22, 45))
+              AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))
             ORDER BY ct.dbf_id
             LIMIT %s OFFSET %s
         """, (builder_type, per_page, offset))

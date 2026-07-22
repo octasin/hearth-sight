@@ -75,7 +75,7 @@ def detect_changes(conn, curr_vid, prev_vid):
              AND prev.dbf_id = curr.dbf_id
              AND prev.tag_id = curr.tag_id
             WHERE curr.version_id = %s
-              AND curr.tag_value IS DISTINCT FROM prev.tag_value
+              AND curr.value IS DISTINCT FROM prev.value
         """, (prev_vid, curr_vid))
         changed.update(row[0] for row in cur.fetchall())
 
