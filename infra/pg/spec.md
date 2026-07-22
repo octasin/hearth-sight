@@ -5,15 +5,19 @@
 ```
 infra/pg/
     ↑
-    ├── pipeline/version/       (写入 version 行)
-    ├── pipeline/card_raw/      (写入 card_raw 行)
-    ├── pipeline/card_tag/      (写入 card_tag 行)
+    ├── pipeline/version/          (写入 version 行)
+    ├── pipeline/card_raw/         (写入 card_raw 行)
+    ├── pipeline/card_asset_data/  (写入 card_asset_data 行)
+    ├── pipeline/card_tag/         (写入 card_tag 行)
     ├── pipeline/card_text/        (写入 card_text 行)
     ├── pipeline/card_counterpart/ (写入 card_counterpart 行)
     ├── pipeline/card_related/     (写入 card_related 行)
-    ├── pipeline/card_image/       (读取 card_raw + card_text)
-    ├── pipeline/build/            (读取全表导出)
-    └── web/                     (API 查询)
+    ├── pipeline/keyword_text/     (写入 keyword_text 行)
+    ├── pipeline/card_race/        (写入 card_race 行)
+    ├── pipeline/tag_enum/         (写入 tag_enum 行)
+    ├── pipeline/tag_registry/     (读取 card_asset_data + card_tag)
+    ├── pipeline/card_image/       (读取 card_asset_data + card_tag)
+    └── web/                       (API 查询)
 ```
 
 ## 配置
@@ -145,7 +149,7 @@ poll is_running() 30s        ← 步骤 5：等待就绪
 
 | 扩展 | 用途 |
 |------|------|
-| `pg_trgm` | trigram GIN 索引，加速 `card_raw.(name).zhCN/enUS` 和 `card_text.(plain_text).zhCN/enUS` 的 ILIKE 子串搜索 |
+| `pg_trgm` | trigram GIN 索引，加速 `card_asset_data.(m_name).zhCN/enUS` 和 `card_text.(plain_text).zhCN/enUS` 的 ILIKE 子串搜索 |
 
 ## 蓝屏后完整性校验
 
@@ -154,7 +158,7 @@ poll is_running() 30s        ← 步骤 5：等待就绪
 ```sql
 -- 全扫触发 data_checksums 校验，覆盖所有表
 SELECT count(*) FROM card_raw;
-
+SELECT count(*) FROM card_asset_data;
 SELECT count(*) FROM card_tag;
 SELECT count(*) FROM card_text;
 SELECT count(*) FROM card_counterpart;
@@ -175,15 +179,19 @@ SELECT count(*) FROM card_related;
 
 | 类型 | 格式定义 | 说明 |
 |------|---------|------|
-| `locale_text` | `schema/pg/locale_text.md` | 14 locale 文本复合类型，被 `card_raw` 和 `card_text` 共同引用 |
+| `locale_text` | `schema/pg/locale_text.md` | 14 locale 文本复合类型，被 `card_asset_data` 和 `card_text` 共同引用 |
 
 ### 表
 
 | 表 | 格式定义 | 说明 |
 |----|---------|------|
 | `version` | `schema/pg/version.md` | 版本元数据 |
-| `card_raw` | `schema/pg/card_raw.md` | CARD 记录 + set_id + guid + data JSONB + 多语言 locale_text 列 |
+| `card_raw` | `schema/pg/card_raw.md` | 原始 CARD asset 数据（version_id, m_id, data JSONB），归档用 |
+| `card_asset_data` | `schema/pg/card_asset_data.md` | CARD 展开列（m_name/m_id/m_noteminiguid/set_id 等 locale_text / 标量列） |
 | `card_tag` | `schema/pg/card_tag.md` | tag 独立存储 |
 | `card_text` | `schema/pg/card_text.md` | 渲染后卡牌文本（locale_text 复合列） |
 | `card_counterpart` | `schema/pg/card_counterpart.md` | 牌库等效 |
 | `card_related` | `schema/pg/card_related.md` | 卡牌关联 |
+| `keyword_text` | —（见代码 DDL） | 关键字 name + text + ref_text |
+| `card_race` | —（见代码 DDL） | 种族 name |
+| `tag_enum` | `schema/pg/tag_enum.md` | 枚举值 → label 翻译 |

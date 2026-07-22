@@ -13,7 +13,7 @@ CREATE TABLE card_tag (
     is_power_keyword BOOLEAN NOT NULL DEFAULT FALSE,
     is_reference     BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (version_id, dbf_id, tag_id),
-    FOREIGN KEY (version_id, dbf_id) REFERENCES card_raw(version_id, dbf_id)
+    FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id)
 );
 
 CREATE INDEX idx_card_tag_v_t ON card_tag (version_id, tag_id);

@@ -16,18 +16,26 @@
 | `card_raw` | `SELECT COUNT(*) FROM card_raw WHERE version_id = %s` > 0 |
 | `card_asset_data` | `SELECT COUNT(*) FROM card_asset_data WHERE version_id = %s` > 0 |
 | `card_tag` | `SELECT COUNT(*) FROM card_tag WHERE version_id = %s` > 0 |
-| `card_counterpart` | `SELECT COUNT(*) FROM card_counterpart WHERE version_id = %s` > 0 |
-| `card_related` | `SELECT COUNT(*) FROM card_related WHERE version_id = %s` > 0 |
+| `card_counterpart` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `card_related` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_text` | `SELECT COUNT(*) FROM card_text WHERE version_id = %s` > 0 |
+| `keyword_text` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `card_race` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `tag_enum` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `card_registry` | `config/card_registry.toml` 存在且 metadata 匹配 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
 | `set_registry` | `config/set_registry.toml` 存在且 metadata 匹配 |
 | `card_image` | `artifacts/card_images/state.toml` 中 `current_version` 匹配 |
+
+跳过条件分两种模式：
+- **COUNT 模式**（card_raw / card_asset_data / card_tag / card_text）：检测 `version_id` 下是否有数据行
+- **pipeline_meta 模式**（card_counterpart / card_related / keyword_text / card_race / tag_enum）：通过 `pipeline_meta` 表追踪版本，TRUNCATE + INSERT 全量覆盖
 
 ### 恢复 = 重新运行
 
 每个步骤写入时走自己的事务（commit 或 rollback），不存在跨步骤事务。中断后重新跑整条管道即可——已完成的步骤跳过，从中断点继续。
 
-不需要 checkpoint、回滚、resume-from。管道是 append-only——只 INSERT，不 UPDATE/DELETE。
+不需要 checkpoint、回滚、resume-from。
 
 ### 错误分类与传播
 
@@ -53,32 +61,37 @@ DAG 中的依赖关系分两类：
 ## 步骤依赖图
 
 ```
-backup ─────────────────────────────────────────────────┐
-                                                         │
-full_cs ────────────────────────────────────────────────┤
-                                                        │
-version ──┬── card_raw ── card_asset_data ──┬── card_tag ─────────────┤
-          │                                  │                          │
-          │                                  ├── card_counterpart ──────┤
-          │                                  ├── card_related ──────────┤
-          │                                  │                          │
-          │                                  │   [顺序锁]               │
-          │                                  ├── card_text ─────────────┤
-          │                                  │   依赖 card_asset_data/  │
+backup ─────────────────────────────────────────────────────────┐
+                                                                 │
+full_cs ────────────────────────────────────────────────────────┤
+                                                                 │
+version ──┬── keyword_text ─────────────────────────────────────┤
+          ├── card_race ────────────────────────────────────────┤
+          ├── tag_enum (依赖 full_cs) ──────────────────────────┤
+          ├── card_raw ── card_asset_data ──┬── card_tag ───────┤
+          │                                  │                    │
+          │                                  ├── card_counterpart ┤
+          │                                  ├── card_related ────┤
+          │                                  │                    │
+          │                                  │   [顺序锁]         │
+          │                                  ├── card_text ───────┤
+          │                                  │   依赖 card_asset_data/
           │                                  │   card_tag/card_counterpart/
-          │                                  │   card_related            │
-          │                                  │   作为 PG 写入顺序保证    │
-          │                                  │                          │
-          │                                  │              ┌─ enum_extractor
-          │                                  │              ├─ game_strings
+          │                                  │   card_related      │
+          │                                  │                    │
+          │                                  │             ┌─ enum_extractor
+          │                                  │             ├─ game_strings
           │                                  ├── tag_registry ── strings
-          │                                  │              ├─ dbf
-          │                                  │              └─ card_tag
-          │                                  │                          │
-          │                                  │              ┌─ enum_extractor
-          │                                  │              ├─ game_strings
+          │                                  │             ├─ dbf
+          │                                  │             ├─ card_tag
+          │                                  │             └─ tag_enum
+          │                                  │                    │
+          │                                  │             ┌─ enum_extractor
+          │                                  │             ├─ game_strings
           │                                  └── set_registry ─ strings
-          │                                                 └─ dbf
+          │                                                └─ dbf
+          │
+          ├── card_registry ── [版本检测 + dbf]
           │
           └── card_image ── [顺序锁]
               依赖所有步骤，确保最后一个执行
@@ -90,31 +103,35 @@ version ──┬── card_raw ── card_asset_data ──┬── card_tag
 
 ```python
 STEPS = [
-    ("backup",           "backup",           [],                                            "src.pipeline.backup"),
-    ("full_cs",          "full_cs",          [],                                            "src.pipeline.full_cs"),
-    ("version",          "version",          [],                                            "src.pipeline.version"),
-    ("card_raw",         "card_raw",         ["version"],                                   "src.pipeline.card_raw"),
-    ("card_asset_data",  "card_asset_data",  ["version", "card_raw"],                       "src.pipeline.card_asset_data"),
-    ("card_tag",         "card_tag",         ["version", "card_asset_data"],                "src.pipeline.card_tag"),
-    ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                "src.pipeline.card_counterpart"),
-    ("card_related",     "card_related",     ["version", "card_asset_data"],                "src.pipeline.card_related"),
+    ("backup",           "backup",           [],                                                          "src.pipeline.backup"),
+    ("full_cs",          "full_cs",          [],                                                          "src.pipeline.full_cs"),
+    ("version",          "version",          [],                                                          "src.pipeline.version"),
+    ("keyword_text",     "keyword_text",     ["version"],                                                 "src.pipeline.keyword_text"),
+    ("card_race",        "card_race",        ["version"],                                                 "src.pipeline.card_race"),
+    ("tag_enum",         "tag_enum",         ["version", "full_cs"],                                      "src.pipeline.tag_enum"),
+    ("card_raw",         "card_raw",         ["version"],                                                 "src.pipeline.card_raw"),
+    ("card_asset_data",  "card_asset_data",  ["version", "card_raw"],                                     "src.pipeline.card_asset_data"),
+    ("card_tag",         "card_tag",         ["version", "card_asset_data"],                               "src.pipeline.card_tag"),
+    ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                               "src.pipeline.card_counterpart"),
+    ("card_related",     "card_related",     ["version", "card_asset_data"],                               "src.pipeline.card_related"),
     ("card_text",        "card_text",        ["version", "card_asset_data", "card_tag",
-                                              "card_counterpart", "card_related"],           "src.pipeline.card_text"),
+                                              "card_counterpart", "card_related"],                         "src.pipeline.card_text"),
+    ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
     ("tag_registry",     "tag_registry",     ["version", "card_asset_data", "card_tag",
-                                              "full_cs", "card_text"],                      "src.pipeline.tag_registry"),
-    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],           "src.pipeline.set_registry"),
+                                              "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),
+    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.pipeline.set_registry"),
     ("card_image",       "card_image",       ["backup", "version", "card_asset_data", "card_tag",
-                                              "card_text", "tag_registry", "set_registry"], "src.pipeline.card_image"),
+                                              "card_text", "tag_registry", "set_registry"],               "src.pipeline.card_image"),
 ]
 ```
 
-格式：`(name, display_name, dependencies, module_path)`。共 12 步。
+格式：`(name, display_name, dependencies, module_path)`。共 16 步。
 
 `card_text` 和 `card_image` 的依赖列表中部分为顺序锁（不读其产出），部分为数据依赖（真读 PG/文件）。具体哪些是数据依赖见代码中对应 pipeline 的实际查询。
 
 ## 日志
 
-编排层日志写入 `logs/pipeline/pipeline.log`。每个步骤的详细日志仍写各自文件。
+管道日志按运行分目录：`logs/pipeline/<YYYY-MM-DD_HH-MM>/`，包含编排器日志和所有 step 日志。每轮运行结束后自动轮换，保留最近 5 次。
 
 ## 退出码约定
 

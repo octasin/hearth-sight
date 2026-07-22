@@ -75,6 +75,5 @@ INSERT INTO version (version_name, core_hash) VALUES (%s, %s) RETURNING id;
 | `card_image` | 同 |
 | `tag_registry` | 读 `version_name` 写入 tag_registry.toml metadata |
 | `set_registry` | 同 |
-| `build` | 读最新 `version.id` 导出 JSON |
 
 version 管道本身不感知下游——它只负责发现版本并写入 version 行。下游管道各自验证 version 行存在后再执行。

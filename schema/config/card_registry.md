@@ -39,6 +39,7 @@ field_name 是 CARD asset 中的原始字段名（如 `m_ID`、`m_noteMiniGuid`�
 
 | 字段 | 类型 | 来源 | 说明 |
 |------|------|------|------|
+| `order` | int | 管道按 CARD asset 字段序编号 | 字段排序权重，从 0 开始自增 |
 | `type` | string | 管道按规则推断 | 数据类型，见 type 枚举 |
 | `storage` | string | 硬编码映射表 | DB 存储路径，格式 `表.列` 或 `表.列.jsonb键` |
 

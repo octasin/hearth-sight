@@ -9,12 +9,9 @@
 version = "36.0.0.245258"
 core_hash = "5a4d5605..."
 
-[metadata.class]
-1 = "死亡骑士"
-2 = "德鲁伊"
-
-[metadata.class.fallback]
-13 = "WHIZBANG"
+s_classNames = "TAG_CLASS"
+s_raceNames = "TAG_RACE"
+# 枚举值→标签映射在 PG tag_enum 表中
 
 [tags.48]
 name = "法力值消耗"
@@ -34,23 +31,22 @@ card_count = 35314
 |------|------|------|
 | `version` | string | 管道上次处理的 `version_name`。编辑器不修改此值 |
 | `core_hash` | string | 管道上次处理的 `core_hash`。编辑器不修改此值 |
+| `<variant>` | string | 每个 `s_*Names` 变量名 → 对应的 C# enum class 名。例：`s_raceNames = "TAG_RACE"`、`s_classNames = "TAG_CLASS"`。实际枚举值→标签映射存储在 PG `tag_enum` 表中，不内联在此 |
 
-## `[metadata.<key>]` 节
+例：
 
-key 为 8 个枚举 key 之一：`class`、`minion_type`、`rarity`、`card_type`、`spell_school`、`premium`、`role`、`mercenary_faction`。
-
-**结构**：两层键值对。读时合并 `{**fallback, **values}`，values 优先。
-
-### `[metadata.<key>]`（values 层）
-
-管道每轮全量覆盖，跟最新游戏数据。`enum_extractor` + `GameStrings.cs` + `GLOBAL.txt` → 直接写入。
-
-### `[metadata.<key>.fallback]`（fallback 层）
-
-保护层。管道自动维护 + 人可编辑：
-
-- **管道写入**：首次运行 → fallback 全抄 values。后续每轮 → values 中消失的值追加到 fallback（不删已有条目）。见 `spec.md` Step 4。
-- **人工写入**：人可修改 fallback 中的值。管道只追加不覆盖，人工编辑天然安全。
+```toml
+[metadata]
+version = "36.0.3.247416.246003"
+core_hash = "d963244f5ec374935aa9f8df1362bfc5"
+s_cardSetNames = "TAG_CARD_SET"
+s_cardTypeNames = "TAG_CARDTYPE"
+s_classNames = "TAG_CLASS"
+s_raceNames = "TAG_RACE"
+s_rarityNames = "TAG_RARITY"
+s_spellSchoolNames = "TAG_SPELL_SCHOOL"
+# ... 等
+```
 
 ## `[tags."<id>"]` 节
 

@@ -172,17 +172,17 @@ is_standard:false
 
 | 字段名 | 类型 | 数据源 |
 |--------|------|--------|
-| set_id | number | `card_raw.set_id` |
-| 系列 / set / cardset | enum | `set_registry.toml` → `card_raw.set_id` |
-| is_standard | boolean | `set_registry.toml` → `card_raw.set_id` IN set_ids |
-| is_wild | boolean | `set_registry.toml` → `card_raw.set_id` IN set_ids |
+| set_id | number | `card_asset_data.set_id` |
+| 系列 / set / cardset | enum | `set_registry.toml` → `card_asset_data.set_id` |
+| is_standard | boolean | `set_registry.toml` → `card_asset_data.set_id` IN set_ids |
+| is_wild | boolean | `set_registry.toml` → `card_asset_data.set_id` IN set_ids |
 
 ### 特殊字段
 
 | 字段名 | 类型 | 数据源 |
 |--------|------|--------|
-| dbfid / dbf_id / id | number | `card_raw.dbf_id` |
-| guid | string | `card_raw.guid` |
+| dbfid / dbf_id / id | number | `card_asset_data.m_id` |
+| guid | string | `card_asset_data.m_noteminiguid` |
 
 ### 查找表
 
@@ -227,7 +227,7 @@ WHERE (t199.tag_value = 3 OR ((t476 >> 2) & 1 = 1))  ← 合成字段自动展�
 
 ## SQL 翻译
 
-查询 AST → 参数化 SQL WHERE。所有用户值通过 psycopg2 `%(name)s` 绑定，杜绝注入。base table 始终为 `card_raw cr`。
+查询 AST → 参数化 SQL WHERE。所有用户值通过 psycopg2 `%(name)s` 绑定，杜绝注入。base table 始终为 `card_asset_data cr`。
 
 JOIN 策略：
 
@@ -236,14 +236,14 @@ JOIN 策略：
 | `card_text` | LEFT | 展示列，部分卡可能无渲染文本 |
 | `card_tag` | EXISTS / NOT EXISTS 子查询 | 正向过滤（`费用:>5`）、null（`费用:null`）、n?（`费用:0?`）统一用 EXISTS 模式，FROM 子句不出现 card_tag |
 
-locale 维度已从行变为列（`locale_text` composite type），不再需要按 locale 做多次 JOIN。card 多语言字段直接在 `card_raw` 上通过 `(cr.name)."zhCN"` / `(cr.name)."enUS"` 访问。
+locale 维度已从行变为列（`locale_text` composite type），不再需要按 locale 做多次 JOIN。card 多语言字段直接在 `card_asset_data` 上通过 `(cr.m_name)."zhCN"` / `(cr.m_name)."enUS"` 访问。
 
 ### Base query shape
 
 ```sql
-SELECT cr.dbf_id, ...
-FROM card_raw cr
-LEFT JOIN card_text ct ON cr.version_id = ct.version_id AND cr.dbf_id = ct.dbf_id
+SELECT cr.m_id AS dbf_id, ...
+FROM card_asset_data cr
+LEFT JOIN card_text ct ON cr.version_id = ct.version_id AND cr.m_id = ct.dbf_id
 WHERE cr.version_id = %(version_id)s
   AND ...
 ```

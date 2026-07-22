@@ -5,7 +5,7 @@
 > **前置依赖**：
 > - `infra/dbf/` — 从 dbf.unity3d 提取 CARD_TAG asset
 > - `pipeline/version/` — version 行必须已存在
-> - `pipeline/card_raw/` — card_raw 表必须有同版本数据，用于孤儿检测
+> - `pipeline/card_asset_data/` — card_asset_data 表必须有同版本数据，用于孤儿检测
 
 ## 输入
 
@@ -13,7 +13,7 @@
 |--------|------|------|
 | CARD_TAG asset | `infra/dbf/` | `read_records("CARD_TAG")` |
 | `version_id` | PG `version` 表 | 取最新 `id` |
-| 有效 `dbf_id` 集合 | PG `card_raw` 表 | `SELECT dbf_id FROM card_raw WHERE version_id = %s` |
+| 有效 `m_id` 集合 | PG `card_asset_data` 表 | `SELECT m_id FROM card_asset_data WHERE version_id = %s` |
 
 ## 输出 — card_tag 表
 
@@ -40,13 +40,13 @@ SELECT COUNT(*) FROM card_tag WHERE version_id = %s;
 - 有数据 → 已完成，跳过
 - 无数据 → 正常导入
 
-### 3. 加载有效 dbf_id 集合
+### 3. 加载有效 m_id 集合
 
 ```sql
-SELECT dbf_id FROM card_raw WHERE version_id = %s;
+SELECT m_id FROM card_asset_data WHERE version_id = %s;
 ```
 
-构建 `set[int]` 用于孤儿检测。card_raw 无数据 → fatal（card_raw 管道未运行）。
+构建 `set[int]` 用于孤儿检测。card_asset_data 无数据 → fatal（card_asset_data 管道未运行）。
 
 ### 4. 解析 CARD_TAG
 
@@ -79,11 +79,11 @@ except Exception:
 
 | 级别 | 场景 |
 |------|------|
-| **fatal** | version 表无数据 / CARD_TAG asset 缺失 / card_raw 无同版本数据 / PG 连接失败 |
-| **error** | 孤儿记录（`m_cardId` 不在 card_raw 中） |
+| **fatal** | version 表无数据 / CARD_TAG asset 缺失 / card_asset_data 无同版本数据 / PG 连接失败 |
+| **error** | 孤儿记录（`m_cardId` 不在 card_asset_data 中） |
 
 ## 边界情况
 
 - **某卡无 tag**：该卡不产生任何 card_tag 行（正常，不 log）
 - **重复运行**：card_tag 已有数据 → 跳过
-- **card_raw 的数据晚于 card_tag**：如果 card_raw 被重建（DELETE + 重导），card_tag 的 FK 会断链。此时的修复方式：DELETE card_tag 行后重跑本管道
+- **card_asset_data 的数据晚于 card_tag**：如果 card_asset_data 被重建（DELETE + 重导），card_tag 的 FK 会断链。此时的修复方式：DELETE card_tag 行后重跑本管道

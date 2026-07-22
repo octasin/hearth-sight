@@ -8,17 +8,24 @@ specs/
 │
 ├── pipeline/                  # 管线 — 每个 step 是一个独立的完整 spec
 │   ├── main.md                #   编排器（按依赖顺序调度所有 step）
-│   ├── version/               #   版本发现（product.db → version 表）
-│   ├── card_raw/              #   dbf CARD + CARD_SET_TIMING → card_raw 表（含 locale_text 多语言列）
-│   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
+│   ├── backup/                #   游戏文件快照存档
 │   ├── full_cs/               #   全量 C# 反编译（每次覆盖，供工具和 AI 读取）
+│   ├── version/               #   版本发现（product.db → version 表）
+│   ├── keyword_text/          #   dbf KEYWORD_TEXT → keyword_text 表
+│   ├── card_race/             #   dbf CARD_RACE → card_race 表
+│   ├── tag_enum/              #   C# 枚举 → tag_enum 表（枚举值翻译）
+│   ├── card_raw/              #   dbf CARD → card_raw 表（JSONB 归档）
+│   ├── card_asset_data/       #   card_raw → card_asset_data 表（展开列 + locale_text + CARD_SET_TIMING）
+│   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
+│   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
+│   ├── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
 │   ├── card_text/             #   文本渲染管线
-│   ├── card_image/            #   卡图渲染管线
+│   ├── card_registry/         #   CARD asset 字段发现 → card_registry.toml
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
 │   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
 │   ├── set_registry/          #   系列提取 → set_registry.toml
-│   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
-│   └── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
+│   ├── card_image/            #   卡图渲染管线
+│   └── card_field/            #   [计划] MATERIALIZED VIEW — 字段求值结果（搜索直接查此表）
 │
 ├── schema/                    # 跨层数据格式 — 配置文件格式 + PG 表定义
 │   ├── config/                #   人手可编辑的 TOML 格式定义（config/ 目录下的文件）
