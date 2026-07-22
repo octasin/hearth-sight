@@ -11,7 +11,6 @@ from src.pipeline.set_registry.main import (
     derive_is_standard,
     step8_resolve_names,
     step2_load_existing,
-    format_toml,
     ROTATE_YEAR,
     WILD_EXCLUDED_SET_IDS,
     STORE_PATH,
@@ -153,47 +152,3 @@ is_wild = false
         assert old_is_wild == {2: True, 3: False}
         assert old_names == {2: "基本"}  # empty name not kept
 
-
-# ── format_toml ────────────────────────────────────────────────────────
-
-class TestFormatToml:
-    def test_outputs_metadata_and_sets(self):
-        sets = {
-            2: {
-                "name": "基本", "is_wild": True,
-                "enum_name": "BASIC", "release_order": 1,
-                "is_collectible": True, "is_expansion": False,
-                "craftable_when_wild": False, "set_filter_event": "always",
-                "standard_event": "always",
-            }
-        }
-        result = format_toml("1.0", "abc", "甲虫年", "迅猛龙年", sets)
-        assert '[metadata]' in result
-        assert 'version = "1.0"' in result
-        assert 'core_hash = "abc"' in result
-        assert '[set.2]' in result
-        assert 'name = "基本"' in result
-        assert 'is_wild = true' in result
-        assert 'enum_name = "BASIC"' in result
-
-    def test_omits_is_standard_when_absent(self):
-        sets = {1: {"name": "test", "is_wild": False, "enum_name": "TEST",
-                     "release_order": 0, "is_collectible": False,
-                     "is_expansion": False, "craftable_when_wild": False,
-                     "set_filter_event": "", "standard_event": ""}}
-        result = format_toml("1.0", "abc", "", "", sets)
-        assert "is_standard" not in result
-
-    def test_sets_sorted_by_id(self):
-        sets = {3: {"name": "c"}, 1: {"name": "a"}, 2: {"name": "b"}}
-        # Add required auto fields to avoid key errors
-        for e in sets.values():
-            e.update({"is_wild": False, "enum_name": "X", "release_order": 0,
-                       "is_collectible": False, "is_expansion": False,
-                       "craftable_when_wild": False, "set_filter_event": "",
-                       "standard_event": ""})
-        result = format_toml("1.0", "abc", "", "", sets)
-        idx1 = result.index("[set.1]")
-        idx2 = result.index("[set.2]")
-        idx3 = result.index("[set.3]")
-        assert idx1 < idx2 < idx3

@@ -14,7 +14,6 @@ from src.pipeline.card_registry.main import (
     step2_load_existing,
     step3_read_card,
     step6_write,
-    format_toml,
     OUTPUT_PATH,
 )
 
@@ -167,75 +166,6 @@ class TestStep5Merge:
         assert "aliases" not in merged["m_ID"]
 
 
-# ── format_toml ────────────────────────────────────────────────────────────
-
-
-class TestFormatToml:
-    """TOML serialization — section order, field order, optional fields."""
-
-    def test_outputs_metadata(self):
-        """[metadata] section with version and core_hash."""
-        result = format_toml({}, "36.0.0", "abc123")
-        assert "[metadata]" in result
-        assert 'version = "36.0.0"' in result
-        assert 'core_hash = "abc123"' in result
-
-    def test_fields_preserve_insertion_order(self):
-        """[fields.*] sections appear in dict insertion order (native CARD asset order)."""
-        fields = {
-            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""},
-            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
-        }
-        result = format_toml(fields, "1.0", "abc")
-        idx_id = result.index("[fields.m_ID]")
-        idx_name = result.index("[fields.m_name]")
-        assert idx_id < idx_name
-
-    def test_optional_fields_omitted(self):
-        """aliases and description only present when non-empty."""
-        fields = {
-            "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": "", "aliases": ["id"]},
-            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
-        }
-        result = format_toml(fields, "1.0", "abc")
-        assert 'aliases = ["id"]' in result
-        m_name_section = result[result.index("[fields.m_name]"):]
-        next_section = m_name_section.find("[")
-        if next_section == -1:
-            m_name_block = m_name_section
-        else:
-            m_name_block = m_name_section[:next_section]
-        assert "aliases" not in m_name_block
-        assert "description" not in m_name_block
-
-    def test_pipeline_fields_before_human(self):
-        """Within each [fields.*], type/storage come before name/aliases/description."""
-        fields = {
-            "m_ID": {
-                "type": "number", "storage": "card_asset_data.m_id",
-                "name": "ID", "aliases": ["id"], "description": "desc",
-            },
-        }
-        result = format_toml(fields, "1.0", "abc")
-        idx_type = result.index("type = ")
-        idx_storage = result.index("storage = ")
-        idx_name = result.index("name = ")
-        idx_aliases = result.index("aliases = ")
-        idx_desc = result.index("description = ")
-        assert idx_type < idx_storage < idx_name < idx_aliases < idx_desc
-
-    def test_string_values_quoted(self):
-        """String values are double-quoted in TOML output."""
-        fields = {"m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": "名称"}}
-        result = format_toml(fields, "1.0", "abc")
-        assert 'name = "名称"' in result
-        assert 'type = "locale_string"' in result
-
-    def test_number_values_bare(self):
-        """Numeric values are written without quotes."""
-        fields = {"m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""}}
-        result = format_toml(fields, "1.0", "abc")
-        assert 'type = "number"' in result
 
 
 # ── step2_load_existing ────────────────────────────────────────────────────
@@ -298,14 +228,13 @@ aliases = []
 
         assert "m_ID" not in result
 
-    def test_corrupted_file_treated_as_first_run(self, tmp_path, tracker):
+    def test_corrupted_file_fatal(self, tmp_path, tracker):
         toml = tmp_path / "card_registry.toml"
         toml.write_text("not valid toml [[[", encoding="utf-8")
 
         with patch("src.pipeline.card_registry.main.OUTPUT_PATH", str(toml)):
-            result = step2_load_existing(tracker)
-
-        assert result == {}
+            with pytest.raises(SystemExit):
+                step2_load_existing(tracker)
 
 
 # ── step1_version ──────────────────────────────────────────────────────────

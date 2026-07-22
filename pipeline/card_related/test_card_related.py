@@ -118,25 +118,32 @@ class TestWrite:
     def test_writes_rows(self, tracker):
         conn = MagicMock()
         rows = [(1, 10), (2, 20)]
-        step_write(conn, rows, tracker)
+        with patch("src.pipeline.card_related.main.execute_values") as mock_ev:
+            step_write(conn, rows, tracker)
         cursor = conn.cursor.return_value.__enter__.return_value
         cursor.execute.assert_any_call("TRUNCATE card_related")
-        insert_sql = cursor.execute.call_args_list[1][0][0]
-        assert "INSERT INTO card_related" in insert_sql
-        assert "(1,10),(2,20)" in insert_sql
+        mock_ev.assert_called_once_with(
+            cursor,
+            "INSERT INTO card_related (src_dbf_id, tgt_dbf_id) VALUES %s",
+            rows,
+        )
         conn.commit.assert_called_once()
 
     def test_empty_rows_truncate_only(self, tracker):
         conn = MagicMock()
-        step_write(conn, [], tracker)
+        with patch("src.pipeline.card_related.main.execute_values") as mock_ev:
+            step_write(conn, [], tracker)
         cursor = conn.cursor.return_value.__enter__.return_value
         cursor.execute.assert_called_once_with("TRUNCATE card_related")
+        mock_ev.assert_not_called()
 
     def test_db_error_rollback(self, tracker):
         conn = MagicMock()
         conn.cursor.return_value.__enter__.return_value.execute.side_effect = [None, Exception("db error")]
-        with pytest.raises(Exception, match="db error"):
-            step_write(conn, [(1, 10)], tracker)
+        with patch("src.pipeline.card_related.main.execute_values") as mock_ev:
+            mock_ev.side_effect = Exception("db error")
+            with pytest.raises(Exception, match="db error"):
+                step_write(conn, [(1, 10)], tracker)
         conn.rollback.assert_called_once()
 
 

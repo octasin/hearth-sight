@@ -1,4 +1,4 @@
-"""Tests for tag_registry pipeline — finalize, TOML formatting, tag inclusion, validation, retirement."""
+"""Tests for tag_registry pipeline — finalize, tag inclusion, validation, retirement."""
 
 import pytest
 
@@ -7,7 +7,6 @@ from src.pipeline.tag_registry.main import (
     step5c_validation_targets,
     step5e_retirement,
     step6_finalize,
-    format_toml,
 )
 
 
@@ -59,69 +58,6 @@ class TestFinalize:
         assert tags["1"]["status"] == "new"
         assert tags["2"]["status"] == "done"
         assert tags["3"]["status"] == "retired"
-
-
-# ── format_toml ──────────────────────────────────────────────────────
-
-class TestFormatToml:
-    def test_outputs_metadata_registry(self):
-        metadata = {
-            "version": "1.0", "core_hash": "abc",
-            "s_classNames": "TAG_CLASS",
-            "s_raceNames": "TAG_RACE",
-        }
-        result = format_toml(metadata, {})
-        assert '[metadata]' in result
-        assert 'version = "1.0"' in result
-        assert 's_classNames = "TAG_CLASS"' in result
-        assert 's_raceNames = "TAG_RACE"' in result
-        # No old-style [metadata.class] sections
-        assert '[metadata.class]' not in result
-        assert '[metadata.class.fallback]' not in result
-
-    def test_outputs_tag_with_fields(self):
-        metadata = {"version": "1.0", "core_hash": "abc"}
-        tags = {
-            "48": {
-                "name": "法力值消耗",
-                "type": "scalar",
-                "game_tag_name": "COST",
-                "aliases": ["cost", "COST"],
-                "status": "done",
-                "first_seen_version": "35.6.0",
-                "card_count": 35314,
-            },
-        }
-        result = format_toml(metadata, tags)
-        assert '[tags.48]' in result
-        assert 'name = "\\u6cd5\\u529b\\u503c\\u6d88\\u8017"' in result or '法力值消耗' in result
-        assert 'type = "scalar"' in result
-        assert 'game_tag_name = "COST"' in result
-        assert 'aliases = ["cost", "COST"]' in result
-        assert 'status = "done"' in result
-        assert "card_count = 35314" in result
-
-    def test_tags_sorted_by_id(self):
-        metadata = {"version": "1.0", "core_hash": "abc"}
-        tags = {
-            "200": {"type": "unknown", "status": "new", "first_seen_version": "1.0", "card_count": 0},
-            "10": {"type": "scalar", "status": "done", "first_seen_version": "1.0", "card_count": 100},
-        }
-        result = format_toml(metadata, tags)
-        idx10 = result.index("[tags.10]")
-        idx200 = result.index("[tags.200]")
-        assert idx10 < idx200
-
-    def test_omits_optional_fields_when_absent(self):
-        metadata = {"version": "1.0", "core_hash": "abc"}
-        tags = {
-            "1": {"type": "unknown", "status": "new",
-                   "first_seen_version": "1.0", "card_count": 0},
-        }
-        result = format_toml(metadata, tags)
-        assert "enum_ref" not in result
-        assert "keyword_name" not in result
-        assert "review_reason" not in result
 
 
 # ── step5b_tag_inclusion ────────────────────────────────────────────
