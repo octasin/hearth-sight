@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/tokens.css">
 <link rel="stylesheet" href="/web/card_detail.css">
+<link rel="stylesheet" href="/web/card_grid.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -134,20 +135,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
 }
 .code-block .hl { background: rgba(252,209,68,.25); color: var(--color-accent-highlight); display: inline-block; width: 100%; }
 
-/* ── Card grid (matches tag_editor style) ── */
-.card-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-.card-cell { cursor: pointer; transition: transform .15s ease; }
-.card-cell:hover { transform: translateY(-3px); }
-.card-cell-image { border-radius: var(--radius-card); overflow: hidden; position: relative; }
-.card-cell-image img { width: 100%; height: auto; display: block; }
-/* 缺卡图占位 */
-.no-img { display: block; width: 100%; aspect-ratio: 512/707; border-radius: var(--radius-card); overflow: hidden; position: relative; }
-.no-img-inner { position: absolute; top: 11%; left: 11%; right: 14%; bottom: 13%; border-radius: 7px; background: rgba(96,67,38,.08); border: 2px solid rgba(96,67,38,.12); display: flex; flex-direction: column; align-items: center; }
-.no-img-id { margin-top: 8%; font-size: var(--text-sm); font-family: var(--font-mono); color: var(--color-text-secondary); text-align: center; line-height: 1.3; }
-.no-img-name { margin-top: 4%; font-size: var(--text-md); font-weight: 700; color: var(--color-text); text-align: center; line-height: 1.3; }
-.no-img-spacer { flex: 1; min-height: 0; }
-.no-img-text { font-size: var(--text-sm); color: var(--color-text); text-align: center; line-height: 1.4; padding: 0 6%; }
-
 /* card detail drawer */
 .drawer-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,.3);
@@ -223,7 +210,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
       <div class="tab-pane active" id="pane-images">
         <div class="tab-pane-scroll" id="images-scroll">
           <div class="card-grid" id="card-waterfall"></div>
-          <div style="text-align:center;padding:20px 0;color:var(--color-text-muted);font-size:var(--text-sm);" id="cards-marker"></div>
         </div>
       </div>
 
@@ -253,10 +239,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
 var S = {
   btypes: [],
   selBtype: null,
-  cards: [],
-  cardPage: 1,
-  cardTotal: 0,
-  cardLoading: false,
   builderSources: null,
 };
 
@@ -289,19 +271,16 @@ function renderSidebar() {
 
 function selectBtype(type) {
   S.selBtype = type;
-  S.cards = [];
-  S.cardPage = 1;
   S.builderSources = null;
   renderSidebar();
   showDetail(true);
   document.getElementById('py-content').innerHTML = '';
   document.getElementById('cs-content').innerHTML = '';
-  document.getElementById('card-waterfall').innerHTML = '';
   document.getElementById('dt-name').textContent = document.querySelector('.btype-row.sel .btype-name').textContent.trim();
   document.getElementById('dt-btype').textContent = '';
   document.getElementById('topbar-info').textContent = '文本调试 · ' + S.selBtype;
   loadBuilderSources();
-  loadCards();
+  initCardGrid();
 }
 
 function loadBuilderSources() {
@@ -314,22 +293,31 @@ function loadBuilderSources() {
     });
 }
 
-function loadCards(page, append) {
-  page = page || 1;
-  S.cardPage = page;
-  S.cardLoading = true;
-  fetch('/api/card-text-debug/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50')
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      S.cardLoading = false;
-      S.cardTotal = data.total;
-      if (append) {
-        S.cards = S.cards.concat(data.cards);
-      } else {
-        S.cards = data.cards;
-      }
-      buildCardGrid(append);
-    });
+function initCardGrid() {
+  if (window._cardGrid) {
+    window._cardGrid.reload();
+    return;
+  }
+  window._cardGrid = CardGrid.render(document.getElementById('card-waterfall'), {
+    fetch: function(offset) {
+      var page = Math.floor(offset / 50) + 1;
+      return fetch('/api/card-text-debug/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50')
+        .then(function(r) { return r.json(); });
+    },
+    renderCell: function(c) {
+      return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy"'
+        + ' onerror="this.parentElement.innerHTML=\''
+        + '<span class=no-img>'
+        + '<div class=no-img-inner>'
+        + '<div class=no-img-id>#' + esc(String(c.dbf_id)) + '</div>'
+        + (c.name ? '<div class=no-img-name>' + esc(c.name) + '</div>' : '')
+        + '<div class=no-img-spacer></div>'
+        + '</div></span>\'"></div>';
+    },
+    onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
+    onContextMenu: function(c) { window.open('/web/card_detail.html?dbf=' + c.dbf_id, '_blank'); },
+    scrollContainer: document.getElementById('images-scroll'),
+  });
 }
 
 // ── Code: Python ──
@@ -377,62 +365,6 @@ function renderCsCode() {
   }
   document.getElementById('cs-content').innerHTML = h || '<div style="padding:16px 0;color:var(--color-text-muted);font-size:var(--text-sm)">无 C# 代码</div>';
 }
-
-// ── Waterfall ──
-function buildCardGrid(append) {
-  var grid = document.getElementById('card-waterfall');
-  if (!append) grid.innerHTML = '';
-  var start = append ? (S.cardPage - 1) * 50 : 0;
-  var h = '';
-  S.cards.slice(start).forEach(function(c) {
-    h += '<div class="card-cell" data-dbf="' + c.dbf_id + '" data-name="' + esc(c.name || '') + '">';
-    h += '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy"'
-      + ' onerror="this.parentElement.innerHTML=\''
-      + '<span class=no-img>'
-      + '<div class=no-img-inner>'
-      + '<div class=no-img-id>#' + esc(String(c.dbf_id)) + '</div>'
-      + (c.name ? '<div class=no-img-name>' + esc(c.name) + '</div>' : '')
-      + '<div class=no-img-spacer></div>'
-      + '</div></span>\'"></div>';
-    h += '</div>';
-  });
-  grid.insertAdjacentHTML('beforeend', h);
-
-  document.getElementById('cards-marker').textContent =
-    S.cards.length >= S.cardTotal ? '已全部加载' : '↓ 滚动加载更多 ...';
-}
-
-// Card waterfall — left-click → drawer, right-click → new page
-document.getElementById('card-waterfall').addEventListener('click', function(e) {
-  var cell = e.target.closest('.card-cell');
-  if (!cell) return;
-  e.preventDefault();
-  openCardDrawer(cell.dataset.dbf, cell.dataset.name || ('#' + cell.dataset.dbf));
-});
-document.getElementById('card-waterfall').addEventListener('contextmenu', function(e) {
-  var cell = e.target.closest('.card-cell');
-  if (!cell) return;
-  e.preventDefault();
-  window.open('/web/card_detail.html?dbf=' + cell.dataset.dbf, '_blank');
-});
-
-// ── Infinite scroll for card waterfall ──
-var cardsScrollTimer;
-document.getElementById('images-scroll').addEventListener('scroll', function() {
-  var pane = document.getElementById('pane-images');
-  if (!pane.classList.contains('active')) return;
-  clearTimeout(cardsScrollTimer);
-  cardsScrollTimer = setTimeout(function() {
-    if (S.cardLoading) return;
-    if (S.cards.length === 0 || S.cards.length >= S.cardTotal) return;
-    var marker = document.getElementById('cards-marker');
-    if (!marker) return;
-    var rect = marker.getBoundingClientRect();
-    if (rect.top < window.innerHeight + 200) {
-      loadCards(S.cardPage + 1, true);
-    }
-  }, 100);
-});
 
 // ── Tabs ──
 document.getElementById('detail-tabs').addEventListener('click', function(e) {
@@ -509,6 +441,7 @@ function highlightCS(code) {
   }).join('\n');
 }
 </script>
+<script src="/web/card_grid.js"></script>
 <script src="/web/card_detail_component.js"></script>
 </body>
 </html>

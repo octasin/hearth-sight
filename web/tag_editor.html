@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/tokens.css">
 <link rel="stylesheet" href="/web/card_detail.css">
+<link rel="stylesheet" href="/web/card_grid.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -161,22 +162,6 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .filter-dropdown-item .fval { font-family: var(--font-mono); font-weight: 600; color: var(--color-text); }
 .filter-dropdown-item .finfo { font-size: var(--text-xs); color: var(--color-text-muted); }
 
-.card-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-.card-cell { cursor: pointer; transition: transform .15s ease; }
-.card-cell:hover { transform: translateY(-3px); }
-.card-cell-image { border-radius: var(--radius-card); overflow: hidden; position: relative; }
-.card-cell-image img { width: 100%; height: auto; display: block; }
-.card-cell-value { position: absolute; bottom: 4%; left: 11%; right: 14%; text-align: center; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; color: var(--color-text); pointer-events: none; }
-.card-cell-name { text-align: center; font-size: var(--text-base); font-weight: 600; color: var(--color-text); line-height: 1.2; margin-top: 6px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 缺卡图占位 */
-.no-img { display: block; width: 100%; aspect-ratio: 512/707; border-radius: var(--radius-card); overflow: hidden; position: relative; }
-.no-img-inner { position: absolute; top: 11%; left: 11%; right: 14%; bottom: 13%; border-radius: 7px; background: rgba(96,67,38,.08); border: 2px solid rgba(96,67,38,.12); display: flex; flex-direction: column; align-items: center; }
-.no-img-id { margin-top: 8%; font-size: var(--text-sm); font-family: var(--font-mono); color: var(--color-text-secondary); text-align: center; line-height: 1.3; }
-.no-img-name { margin-top: 4%; font-size: var(--text-md); font-weight: 700; color: var(--color-text); text-align: center; line-height: 1.3; }
-.no-img-spacer { flex: 1; min-height: 0; }
-.no-img-text { font-size: var(--text-sm); color: var(--color-text); text-align: center; line-height: 1.4; padding: 0 6%; }
-.no-img-value { position: absolute; bottom: 4%; left: 11%; right: 14%; text-align: center; font-size: var(--text-sm); font-weight: 700; font-family: var(--font-mono); color: var(--color-text); }
-
 /* card detail drawer */
 .drawer-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,.3);
@@ -282,7 +267,6 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
           <div style="font-size:var(--text-xs);color:var(--color-text-muted);" id="cards-info"></div>
         </div>
         <div class="card-grid" id="card-waterfall"></div>
-        <div style="text-align:center;padding:20px 0;color:var(--color-text-muted);font-size:var(--text-sm);" id="cards-marker"></div>
       </div>
     </div>
   </div>
@@ -505,7 +489,7 @@ document.getElementById('tabs').addEventListener('click', function(e) {
   document.getElementById('tab-content').querySelectorAll('.tab-pane').forEach(function(p) { p.classList.remove('active'); });
   document.getElementById('pane-' + tabName).classList.add('active');
   if (tabName === 'code') loadCodeRefs();
-  if (tabName === 'cards') loadCards();
+  if (tabName === 'cards') initCardGrid();
 });
 
 // ── Tab: Reference ──
@@ -574,9 +558,9 @@ function loadCodeRefs() {
 }
 
 // ── Tab: Cards ──
-var cardsState = { offset: 0, loading: false, hasMore: true };
 var valueLabels = {};
 var cardTagType = '';
+var _cardGrid = null;
 
 function computeValueDisplay(val, vtype, labels) {
   if (!labels || !Object.keys(labels).length) return '[ ' + val + ' ]';
@@ -595,74 +579,59 @@ function computeValueDisplay(val, vtype, labels) {
 }
 
 function refreshCardValues() {
+  if (!_cardGrid) return;
   var labels = valueLabels, vtype = cardTagType;
-  document.querySelectorAll('#card-waterfall .card-cell-value, #card-waterfall .no-img-value').forEach(function(el) {
-    var cell = el.closest('.card-cell');
-    if (!cell) return;
-    var val = cell.dataset.value;
-    if (val) el.textContent = computeValueDisplay(val, vtype, labels);
+  _cardGrid.refresh(function(el, card) {
+    if (card.value_display === undefined) return;
+    var overlay = el.querySelector('.card-cell-overlay');
+    if (overlay) overlay.textContent = computeValueDisplay(card.tag_value, vtype, labels);
   });
 }
 
-function reloadCards() {
-  cardsState = { offset: 0, loading: false, hasMore: true };
-  document.getElementById('card-waterfall').innerHTML = '';
-  loadCards();
-}
-function loadCards() {
-  if (cardsState.loading || !cardsState.hasMore) return;
-  cardsState.loading = true;
-  var params = new URLSearchParams();
-  var valFilter = document.getElementById('val-filter').value;
-  if (valFilter) params.set('value_filter', valFilter);
-  params.set('offset', cardsState.offset);
-  params.set('limit', '50');
-
-  fetch('/api/tags/' + tagId + '/cards?' + params)
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (cardsState.offset === 0) document.getElementById('card-waterfall').innerHTML = '';
-      var html = '';
-      (data.cards || []).forEach(function(c) {
-        html += '<div class="card-cell" data-dbf="' + c.dbf_id + '"' +
-          ' data-guid="' + (c.guid || '') + '"' +
-          ' data-name="' + esc(c.name || '') + '"' +
-          ' data-text="' + esc(c.text || '') + '"' +
-          ' data-value="' + c.tag_value + '"' +
-          ' data-value-display="' + esc(c.value_display || '') + '">';
-        if (c.has_image) {
-          html += '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">' +
-            '<div class="card-cell-value">' + esc(c.value_display || '') + '</div></div>';
-        } else {
-          var inner = '<div class="no-img-id">#' + esc(c.dbf_id) + (c.guid ? ' · ' + esc(c.guid) : '') + '</div>';
-          if (c.name) inner += '<div class="no-img-name">' + esc(c.name) + '</div>';
-          inner += '<div class="no-img-spacer"></div>';
-          if (c.text) inner += '<div class="no-img-text">' + esc(c.text) + '</div>';
-          inner += '<div class="no-img-spacer"></div>';
-          html += '<span class="no-img"><div class="no-img-inner">' + inner + '</div>' +
-            (c.value_display ? '<div class="no-img-value">' + esc(c.value_display) + '</div>' : '') + '</span>';
-        }
-        html += '</div>';
-      });
-      document.getElementById('card-waterfall').innerHTML += html;
-      document.getElementById('cards-info').textContent =
-        '共 ' + data.total.toLocaleString() + ' 张 · dbf_id 升序 · ' + (cardsState.offset + (data.cards || []).length) + ' / ' + data.total.toLocaleString();
-      cardsState.offset += (data.cards || []).length;
-      cardsState.hasMore = cardsState.offset < data.total;
-      cardsState.loading = false;
-      document.getElementById('cards-marker').textContent = cardsState.hasMore ? '↓ 滚动加载更多 ...' : '已全部加载';
-
-      // Store value distribution for filter dropdown
-      if (cardsState.offset <= 50) {
-        window._valDist = data.value_distribution || {};
-        window._valLabels = data.value_labels || {};
-        if (cardsState.offset === 0) {
-          valueLabels = data.value_labels || {};
-          cardTagType = tagData ? tagData.type : '';
-        }
+function initCardGrid() {
+  if (_cardGrid) return;
+  _cardGrid = CardGrid.render(document.getElementById('card-waterfall'), {
+    fetch: function(offset) {
+      var params = new URLSearchParams();
+      var vf = document.getElementById('val-filter').value;
+      if (vf) params.set('value_filter', vf);
+      params.set('offset', offset);
+      params.set('limit', '50');
+      return fetch('/api/tags/' + tagId + '/cards?' + params)
+        .then(function(r) { return r.json(); });
+    },
+    renderCell: function(c) {
+      var h = '';
+      if (c.has_image) {
+        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
+        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
+        h += '</div>';
+      } else {
+        var inner = '<div class="no-img-id">#' + esc(c.dbf_id) + (c.guid ? ' · ' + esc(c.guid) : '') + '</div>';
+        if (c.name) inner += '<div class="no-img-name">' + esc(c.name) + '</div>';
+        inner += '<div class="no-img-spacer"></div>';
+        if (c.text) inner += '<div class="no-img-text">' + esc(c.text) + '</div>';
+        inner += '<div class="no-img-spacer"></div>';
+        h = '<span class="no-img"><div class="no-img-inner">' + inner + '</div>';
+        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
+        h += '</span>';
       }
-    })
-    .catch(function(e) { console.error(e); cardsState.loading = false; });
+      return h;
+    },
+    onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
+    onContextMenu: function(c) { window.open('/web/card_detail.html?dbf=' + c.dbf_id, '_blank'); },
+    onFirstLoad: function(data) {
+      window._valDist = data.value_distribution || {};
+      window._valLabels = data.value_labels || {};
+      valueLabels = data.value_labels || {};
+      cardTagType = tagData ? tagData.type : '';
+    },
+    onPage: function(s) {
+      document.getElementById('cards-info').textContent =
+        '共 ' + s.total.toLocaleString() + ' 张 · dbf_id 升序 · ' + s.loaded.toLocaleString() + ' / ' + s.total.toLocaleString();
+    },
+    scrollContainer: document.getElementById('tab-content'),
+  });
 }
 
 // Value filter dropdown
@@ -694,18 +663,14 @@ document.getElementById('val-dropdown').addEventListener('click', function(e) {
   tokens[lastIdx] = val;
   input.value = tokens.join('');
   this.classList.remove('show');
-  cardsState = { offset: 0, loading: false, hasMore: true };
-  document.getElementById('card-waterfall').innerHTML = '';
-  loadCards();
+  if (_cardGrid) _cardGrid.reload();
 });
 
 document.getElementById('val-filter').addEventListener('keydown', function(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     document.getElementById('val-dropdown').classList.remove('show');
-    cardsState = { offset: 0, loading: false, hasMore: true };
-    document.getElementById('card-waterfall').innerHTML = '';
-    loadCards();
+    if (_cardGrid) _cardGrid.reload();
   }
 });
 
@@ -713,34 +678,6 @@ document.addEventListener('click', function(e) {
   var dd = document.getElementById('val-dropdown');
   var inp = document.getElementById('val-filter');
   if (!dd.contains(e.target) && !inp.contains(e.target)) dd.classList.remove('show');
-});
-
-// Card waterfall — left-click → drawer, right-click → new page
-document.getElementById('card-waterfall').addEventListener('click', function(e) {
-  var cell = e.target.closest('.card-cell');
-  if (!cell) return;
-  e.preventDefault();
-  openCardDrawer(cell.dataset.dbf, cell.dataset.name || ('#' + cell.dataset.dbf));
-});
-document.getElementById('card-waterfall').addEventListener('contextmenu', function(e) {
-  var cell = e.target.closest('.card-cell');
-  if (!cell) return;
-  e.preventDefault();
-  window.open('/web/card_detail.html?dbf=' + cell.dataset.dbf, '_blank');
-});
-
-// Infinite scroll for cards tab
-var cardsScrollTimer;
-document.getElementById('tab-content').addEventListener('scroll', function(e) {
-  var pane = document.getElementById('pane-cards');
-  if (!pane.classList.contains('active')) return;
-  clearTimeout(cardsScrollTimer);
-  cardsScrollTimer = setTimeout(function() {
-    var marker = document.getElementById('cards-marker');
-    if (!marker) return;
-    var rect = marker.getBoundingClientRect();
-    if (rect.top < window.innerHeight + 200) loadCards();
-  }, 100);
 });
 
 // ── Card detail drawer ──
@@ -786,6 +723,7 @@ function esc(s) { var d = document.createElement('div'); d.textContent = String(
 init();
 </script>
 
+<script src="/web/card_grid.js"></script>
 <script src="/web/card_detail_component.js"></script>
 </body>
 </html>
