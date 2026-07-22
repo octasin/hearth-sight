@@ -202,7 +202,7 @@ def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, t
     staging_dir.mkdir(parents=True, exist_ok=True)
 
     # Patch folder path in entries to point to this batch's export dir
-    folder_rel = str(export_dir.relative_to(game_root)).replace("\\", "/")
+    folder_rel = export_dir.relative_to(game_root).as_posix()
     for e in entries:
         e["folder"] = folder_rel
     entries[-1]["waitTime"] = 5

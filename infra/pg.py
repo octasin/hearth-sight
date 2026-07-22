@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg2
+from psycopg2 import sql
 
 _CFG_PATH = Path(__file__).parent.parent.parent / "config" / "pg_config.toml"
 _SERVICE_NAME = "postgresql-x64-18"
@@ -317,7 +318,7 @@ def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
         tables = _discover_user_tables(cur)
         for table in tables:
             try:
-                cur.execute(f"SELECT count(*) FROM \"{table}\"")
+                cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table)))
                 cur.fetchone()
                 results[table] = "ok"
                 logger.info(f"[pg verify] {table}: ok")
@@ -374,7 +375,7 @@ def _verify_indexes_amcheck(cur, indexes, results, logger):
     """Verify indexes via bt_index_check (requires superuser)."""
     for idx_name, table_name, _cols in indexes:
         try:
-            cur.execute(f"SELECT bt_index_check('{idx_name}'::regclass)")
+            cur.execute(sql.SQL("SELECT bt_index_check({}::regclass)").format(sql.Literal(idx_name)))
             logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
         except Exception as e:
             msg = str(e).rstrip("\n")
@@ -394,7 +395,7 @@ def _verify_indexes_seqscan(cur, indexes, results, logger):
     for idx_name, table_name, cols in indexes:
         conditions = " AND ".join(f"\"{c}\" IS NOT NULL" for c in cols)
         try:
-            cur.execute(f"SELECT 1 FROM \"{table_name}\" WHERE {conditions} LIMIT 1")
+            cur.execute(sql.SQL("SELECT 1 FROM {} WHERE {} LIMIT 1").format(sql.Identifier(table_name), sql.SQL(conditions)))
             cur.fetchone()
             logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
         except Exception as e:

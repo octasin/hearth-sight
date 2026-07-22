@@ -3,12 +3,11 @@
 5-step pipeline. See specs/pipeline/tag_registry/spec.md for the full design.
 """
 
-import os
+from pathlib import Path
+import tomli_w
 import tomllib
 
 import psycopg2
-
-from src.infra.toml_format import format_toml_value as _format_toml_value
 
 from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
@@ -100,16 +99,22 @@ def step2_load_existing(tracker):
     tags = {}
     metadata = {}
 
-    if not os.path.exists(STORE_PATH):
+    if not Path(STORE_PATH).exists():
         tracker.info("No existing tag_registry.toml — first run")
         return tags, metadata
 
     try:
         with open(STORE_PATH, "rb") as f:
             data = tomllib.load(f)
-    except (tomllib.TOMLDecodeError, OSError) as e:
-        tracker.info(f"Cannot parse existing tag_registry.toml: {e} — treating as first run")
+    except OSError as e:
+        tracker.info(f"Cannot read existing tag_registry.toml: {e} — treating as first run")
         return tags, metadata
+    except tomllib.TOMLDecodeError as e:
+        tracker.fatal(
+            f"tag_registry.toml 解析失败: {e}",
+            "tag_registry 失败",
+            f"现有 tag_registry.toml 包含语法错误，无法解析。请手动修复文件后重试。错误: {e}",
+        )
 
     # Parse tags
     raw_tags = data.get("tags", {})
@@ -491,66 +496,53 @@ def step7_write(tracker, tags, metadata, version_name, core_hash_value):
     metadata["version"] = version_name
     metadata["core_hash"] = core_hash_value
 
-    content = format_toml(metadata, tags)
-
-    tmp_path = STORE_PATH + ".tmp"
-    os.makedirs(os.path.dirname(STORE_PATH) or ".", exist_ok=True)
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp_path, STORE_PATH)
-
-    tracker.info(f"Written {len(tags)} tags to {STORE_PATH}")
-
-
-# ── TOML formatting ─────────────────────────────────────────────────────────────
-
-def format_toml(metadata, tags):
-    lines = []
-
-    # [metadata]
-    lines.append("[metadata]")
-    lines.append(f'version = {_format_toml_value(metadata["version"])}')
-    lines.append(f'core_hash = {_format_toml_value(metadata["core_hash"])}')
-    # s_*Names = "ENUM_CLASS" registry
-    for key, value in sorted(metadata.items()):
-        if key in ("version", "core_hash"):
-            continue
-        lines.append(f'{key} = {_format_toml_value(value)}')
-    lines.append("")
-
-    # [tags.<id>] — sorted by tag ID numerically
+    # Build ordered output dict for tomli_w
+    tags_out: dict[str, dict[str, object]] = {}
     for tag_id in sorted(tags, key=int):
         tag = tags[tag_id]
-        lines.append(f"[tags.{tag_id}]")
+        entry: dict[str, object] = {}
 
         # Manual fields
-        if tag.get("name"):
-            lines.append(f'name = {_format_toml_value(tag["name"])}')
-        lines.append(f'type = {_format_toml_value(tag.get("type", "unknown"))}')
-        if "enum_ref" in tag:
-            lines.append(f'enum_ref = {_format_toml_value(tag["enum_ref"])}')
-        if "bit_enum" in tag:
-            lines.append(f'bit_enum = {_format_toml_value(tag["bit_enum"])}')
-        if "description" in tag:
-            lines.append(f'description = {_format_toml_value(tag["description"])}')
-        if "bool_kind" in tag:
-            lines.append(f'bool_kind = {_format_toml_value(tag["bool_kind"])}')
-        if "acknowledged" in tag:
-            lines.append(f'acknowledged = {_format_toml_value(tag["acknowledged"])}')
+        name = tag.get("name")
+        if name:
+            entry["name"] = name
+        entry["type"] = tag.get("type", "unknown")
+        for f in ("enum_ref", "bit_enum", "description", "bool_kind",
+                  "acknowledged", "game_tag_name", "aliases", "review_reason"):
+            val = tag.get(f)
+            if val is not None:
+                entry[f] = val
 
-        # Auto fields
-        if "game_tag_name" in tag:
-            lines.append(f'game_tag_name = {_format_toml_value(tag["game_tag_name"])}')
-        if "aliases" in tag:
-            lines.append(f'aliases = {_format_toml_value(tag["aliases"])}')
-        lines.append(f'status = {_format_toml_value(tag.get("status", "new"))}')
-        lines.append(f'first_seen_version = {_format_toml_value(tag["first_seen_version"])}')
-        lines.append(f'card_count = {tag.get("card_count", 0)}')
-        if "review_reason" in tag:
-            lines.append(f'review_reason = {_format_toml_value(tag["review_reason"])}')
-        lines.append("")
+        # Required auto fields
+        entry["status"] = tag.get("status", "new")
+        entry["first_seen_version"] = tag["first_seen_version"]
+        entry["card_count"] = tag.get("card_count", 0)
 
-    return "\n".join(lines)
+        tags_out[str(tag_id)] = entry
+
+    # metadata section with sorted enum keys
+    meta_out: dict[str, object] = {"version": metadata["version"], "core_hash": metadata["core_hash"]}
+    for key, value in sorted(metadata.items()):
+        if key not in ("version", "core_hash"):
+            meta_out[key] = value
+
+    data: dict[str, object] = {"metadata": meta_out, "tags": tags_out}
+
+    store = Path(STORE_PATH)
+    old_path = store.with_suffix(".old.toml")
+    if store.exists():
+        try:
+            store.replace(old_path)
+        except OSError as e:
+            tracker.warn(f"Failed to backup old tag_registry.toml: {e}")
+
+    tmp_path = store.with_suffix(".tmp")
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with open(tmp_path, "wb") as f:
+        tomli_w.dump(data, f)
+    tmp_path.replace(store)
+
+    tracker.info(f"Written {len(tags)} tags to {STORE_PATH}")
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────

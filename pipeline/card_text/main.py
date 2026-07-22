@@ -9,7 +9,7 @@ from psycopg2.extras import execute_values, register_composite
 
 from src.pipeline.card_text.renderer import build_text
 from src.pipeline.card_text.renderer.common import _normalize_newlines
-from src.infra.locale_text import LOCALES, build_locale_text
+from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry
@@ -388,13 +388,13 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
 
 
 def _locale_text_expr(by_locale):
-    """Build ROW(...)::locale_text SQL expression from a {locale: text} dict."""
-    return build_locale_text(lambda loc: by_locale.get(loc, ""))
+    """Build a 14-element tuple for locale_text composite adaptation."""
+    return tuple(by_locale.get(loc, "") for loc in LOCALES)
 
 
 def _empty_locale_text():
-    """Return SQL expression for an all-empty locale_text."""
-    return "ROW('','','','','','','','','','','','','','')::locale_text"
+    """Return a 14-element empty tuple for locale_text."""
+    return tuple("" for _ in LOCALES)
 
 
 def _write_rows(conn, version_id, rows, tracker):
@@ -404,17 +404,11 @@ def _write_rows(conn, version_id, rows, tracker):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM card_text WHERE version_id = %s", (version_id,))
             if rows:
-                value_lines = []
-                for r in rows:
-                    value_lines.append(
-                        f"({r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]},{r[6]})"
-                    )
-                sql = (
+                insert_rows = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in rows]
+                execute_values(cur,
                     "INSERT INTO card_text (version_id, dbf_id, text_builder_type, "
-                    "raw_text, html_text, plain_text, export_text) VALUES "
-                    + ",".join(value_lines)
-                )
-                cur.execute(sql)
+                    "raw_text, html_text, plain_text, export_text) VALUES %s",
+                    insert_rows)
         conn.commit()
         tracker.info(f"Wrote {len(rows)} rows")
     except Exception:

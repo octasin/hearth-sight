@@ -320,8 +320,10 @@ def get_card_detail(dbf_id: int):
             if set_entry is not None:
                 set_info = dict(set_entry)
 
-        # ── has_image ──
+        # ── has_image (+ variants) ──
         has_image = (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists()
+        has_hero_image = (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists()
+        has_bgs_image = (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists()
 
         return {
             "dbf_id": card_dbf_id,
@@ -336,6 +338,8 @@ def get_card_detail(dbf_id: int):
             "status": status,
             "diff_tags": diff_tags,
             "has_image": has_image,
+            "has_hero_image": has_hero_image,
+            "has_bgs_image": has_bgs_image,
             "asset_data": asset_data,
             "set_info": set_info,
             "card_text": card_text,

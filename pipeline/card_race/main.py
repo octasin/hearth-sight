@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import psycopg2
+from psycopg2.extras import execute_values
 
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
@@ -164,20 +165,16 @@ def step_extract_sort_order(tracker):
 def step_write(conn, records, sort_order_map, tracker):
     tracker.info("Writing card_race table...")
 
-    value_lines = []
-    for rec in records:
-        race_id = rec["m_ID"]
-        tag_id = rec["m_isRaceTagId"]
-        sort_order = sort_order_map.get(race_id, -1)
-        value_lines.append(f"({race_id},{tag_id},{sort_order})")
+    rows = [(rec["m_ID"], rec["m_isRaceTagId"], sort_order_map.get(rec["m_ID"], -1))
+            for rec in records]
 
     try:
         with conn.cursor() as cur:
             cur.execute(DDL_CARD_RACE)
-            if value_lines:
-                sql = ("INSERT INTO card_race (race_id, tag_id, sort_order) VALUES "
-                       + ",".join(value_lines))
-                cur.execute(sql)
+            if rows:
+                execute_values(cur,
+                    "INSERT INTO card_race (race_id, tag_id, sort_order) VALUES %s",
+                    rows)
         conn.commit()
     except Exception:
         conn.rollback()

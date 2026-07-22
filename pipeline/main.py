@@ -1,7 +1,6 @@
 import importlib
-import sys
-from collections import deque
 from datetime import datetime
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from src.infra.logging import setup_logger, ErrorTracker, set_pipeline_run_dir, rotate_pipeline_logs
@@ -82,30 +81,13 @@ def run():
 
 
 def _topological_order(step_map):
-    """Kahn's algorithm — returns step names in dependency order."""
-    in_degree = {name: len(deps) for name, (_, deps, _) in step_map.items()}
-    # Also include any dep names that aren't in step_map (shouldn't happen, but safe)
-    for _, deps, _ in step_map.values():
-        for d in deps:
-            if d not in in_degree:
-                in_degree[d] = 0
-
-    queue = deque(name for name, deg in in_degree.items() if deg == 0)
-    order = []
-    while queue:
-        name = queue.popleft()
-        order.append(name)
-        for other, (_, deps, _) in step_map.items():
-            if name in deps:
-                in_degree[other] -= 1
-                if in_degree[other] == 0:
-                    queue.append(other)
-
-    if len(order) != len(step_map):
-        missing = set(step_map) - set(order)
-        raise RuntimeError(f"Circular dependency detected — unresolved: {missing}")
-
-    return order
+    """Return step names in dependency order using graphlib.TopologicalSorter."""
+    graph: dict[str, set[str]] = {name: set(deps) for name, (_, deps, _) in step_map.items()}
+    ts = TopologicalSorter(graph)
+    try:
+        return list(ts.static_order())
+    except CycleError as e:
+        raise RuntimeError(f"Circular dependency detected: {e}") from e
 
 
 def _run_step(name, module_path, tracker):

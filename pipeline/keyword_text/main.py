@@ -1,9 +1,10 @@
 """keyword_text pipeline — import KEYWORD_TEXT into PG keyword_text table."""
 
 import psycopg2
+from psycopg2.extras import execute_values, register_composite
 
 from src.infra.dbf import dbf
-from src.infra.locale_text import LOCALES, build_locale_text, _pg_escape
+from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import ensure_pipeline_meta, get_pg_connection_with_retry, pipeline_meta_is_fresh, upsert_pipeline_meta
 from src.infra.strings import strings
@@ -66,6 +67,7 @@ def step_connect(tracker):
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_KEYWORD_TEXT)
     conn.commit()
+    register_composite("locale_text", conn, globally=True)
     ensure_pipeline_meta(conn)
     return conn
 
@@ -132,26 +134,22 @@ def step_load_global_txts(tracker):
 def step_write(conn, records, global_txts, tracker):
     tracker.info("Writing keyword_text table...")
 
-    missed = {"name": {}, "text": {}, "ref_text": {}}
+    missed: dict[str, dict[str, set[str]]] = {"name": {}, "text": {}, "ref_text": {}}
+    rows: list[tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...], str, int]] = []
 
-    value_lines = []
     for rec in records:
-        tag_id = rec["m_tagId"]
-        m_name = rec.get("m_name", "")
-        m_text = rec.get("m_text", "")
-        m_ref_text = rec.get("m_refText", "")
+        tag_id: int = rec["m_tagId"]
+        m_name: str = rec.get("m_name", "")
+        m_text: str = rec.get("m_text", "")
+        m_ref_text: str = rec.get("m_refText", "")
+        note: str = rec.get("m_noteDesc", "")
+        sort_order: int = rec.get("m_tooltipInitOrder", 0)
 
-        name_lt = _build_lt_silent(global_txts, m_name, missed["name"])
-        text_lt = _build_lt_silent(global_txts, m_text, missed["text"])
-        ref_text_lt = _build_lt_silent(global_txts, m_ref_text, missed["ref_text"])
+        name_lt = _build_lt_tuple(global_txts, m_name, missed["name"])
+        text_lt = _build_lt_tuple(global_txts, m_text, missed["text"])
+        ref_text_lt = _build_lt_tuple(global_txts, m_ref_text, missed["ref_text"])
 
-        note = rec.get("m_noteDesc", "")
-        sort_order = rec.get("m_tooltipInitOrder", 0)
-
-        value_lines.append(
-            f"({tag_id},{name_lt},{text_lt},{ref_text_lt},"
-            f"{_pg_escape(note)},{sort_order})"
-        )
+        rows.append((tag_id, name_lt, text_lt, ref_text_lt, note, sort_order))
 
     for field in ["name", "text", "ref_text"]:
         entries = missed[field]
@@ -167,16 +165,15 @@ def step_write(conn, records, global_txts, tracker):
     try:
         with conn.cursor() as cur:
             cur.execute("TRUNCATE keyword_text")
-            if value_lines:
-                sql = ("INSERT INTO keyword_text (tag_id, name, text, ref_text, note, sort_order) VALUES "
-                       + ",".join(value_lines))
-                cur.execute(sql)
+            if rows:
+                execute_values(cur,
+                    "INSERT INTO keyword_text (tag_id, name, text, ref_text, note, sort_order) VALUES %s",
+                    rows)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    # Verify
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM keyword_text")
         count = cur.fetchone()[0]
@@ -188,13 +185,9 @@ def step_write(conn, records, global_txts, tracker):
     tracker.info(f"Written {count} rows to keyword_text")
 
 
-def _build_lt_silent(global_txts, global_key, missed):
-    """Build a locale_text SQL expression with GLOBAL_KEY fallback.
-
-    missed: {global_key: set(missing_locales)} dict, mutated in place.
-    If global_key is empty, returns empty string (source data has no value).
-    """
-    def getter(loc):
+def _build_lt_tuple(global_txts, global_key, missed):
+    """Build a 14-element locale_text tuple with GLOBAL_KEY fallback."""
+    def _get(loc):
         if not global_key:
             return ""
         val = global_txts[loc].get(global_key)
@@ -202,8 +195,7 @@ def _build_lt_silent(global_txts, global_key, missed):
             return val
         missed.setdefault(global_key, set()).add(loc)
         return global_key
-
-    return build_locale_text(getter)
+    return tuple(_get(loc) for loc in LOCALES)
 
 
 # ── Step 6: write pipeline_meta ──────────────────────────────────────────────

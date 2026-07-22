@@ -42,8 +42,6 @@ def rotate_pipeline_logs(max_keep: int = 5):
 
 def _is_timestamp_dir(name: str) -> bool:
     """Check if a directory name matches the YYYY-MM-DD_HH-MM pattern."""
-    if len(name) != 16 or name[10] != "_":
-        return False
     try:
         datetime.strptime(name, "%Y-%m-%d_%H-%M")
         return True

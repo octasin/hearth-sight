@@ -1,4 +1,5 @@
 import psycopg2
+from psycopg2.extras import execute_values
 
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
@@ -147,21 +148,19 @@ def step_parse_related_cards(card_ids, tracker):
 def step_write(conn, rows, tracker):
     tracker.info(f"Writing {len(rows)} rows...")
 
-    value_lines = [f"({src},{tgt})" for src, tgt in rows]
-
     try:
         with conn.cursor() as cur:
             cur.execute("TRUNCATE card_related")
-            if value_lines:
-                sql = ("INSERT INTO card_related (src_dbf_id, tgt_dbf_id) VALUES "
-                       + ",".join(value_lines))
-                cur.execute(sql)
+            if rows:
+                execute_values(cur,
+                    "INSERT INTO card_related (src_dbf_id, tgt_dbf_id) VALUES %s",
+                    rows)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    tracker.info(f"Wrote {len(value_lines)} rows to card_related")
+    tracker.info(f"Wrote {len(rows)} rows to card_related")
 
 
 # ── Step 6: write pipeline_meta ─────────────────────────────────────────────

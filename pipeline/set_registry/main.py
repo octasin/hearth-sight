@@ -3,8 +3,9 @@
 11-step pipeline. See specs/pipeline/set_registry/spec.md for the full design.
 """
 
-import os
+from pathlib import Path
 import re
+import tomli_w
 import tomllib
 
 from src.infra.dbf import dbf
@@ -95,16 +96,22 @@ def step2_load_existing(tracker):
     old_is_wild = {}
     old_names = {}
 
-    if not os.path.exists(STORE_PATH):
+    if not Path(STORE_PATH).exists():
         tracker.info("No existing set_registry.toml — first run")
         return old_is_wild, old_names
 
     try:
         with open(STORE_PATH, "rb") as f:
             data = tomllib.load(f)
-    except (tomllib.TOMLDecodeError, OSError) as e:
-        tracker.info(f"Cannot parse existing set_registry.toml: {e} — treating as first run")
+    except OSError as e:
+        tracker.info(f"Cannot read existing set_registry.toml: {e} — treating as first run")
         return old_is_wild, old_names
+    except tomllib.TOMLDecodeError as e:
+        tracker.fatal(
+            f"set_registry.toml 解析失败: {e}",
+            "set_registry 失败",
+            f"现有 set_registry.toml 包含语法错误，无法解析。请手动修复文件后重试。错误: {e}",
+        )
 
     raw_sets = data.get("set", {})
     for key, entry in raw_sets.items():
@@ -343,60 +350,47 @@ def derive_is_standard(standard_event):
 
 # ── Step 11: write TOML ─────────────────────────────────────────────────────────
 
+_SET_FIELD_ORDER = [
+    "name", "is_wild", "is_standard",           # human
+    "enum_name", "release_order", "is_collectible", "is_expansion",
+    "craftable_when_wild", "set_filter_event", "standard_event",  # auto
+]
+
+
 def step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name):
     """Write set_registry.toml atomically (tmp + os.replace)."""
     tracker.info("Step 11: writing set_registry.toml")
 
-    content = format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets)
-
-    tmp_path = STORE_PATH + ".tmp"
-    os.makedirs(os.path.dirname(STORE_PATH) or ".", exist_ok=True)
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp_path, STORE_PATH)
-
-    tracker.info(f"Written {len(sets)} sets to {STORE_PATH}")
-
-
-# ── TOML formatting ─────────────────────────────────────────────────────────────
-# Functions imported from shared module (deduped from tag_registry)
-
-from src.infra.toml_format import escape_str as _escape_str, format_toml_value as _format_toml_value  # noqa: E402
-
-
-# Field order per format.md: name, is_wild, is_standard (human)
-# then enum_name, release_order, is_collectible, is_expansion,
-# craftable_when_wild, set_filter_event, standard_event (auto)
-_HUMAN_FIELDS = ["name", "is_wild", "is_standard"]
-_AUTO_FIELDS = ["enum_name", "release_order", "is_collectible", "is_expansion",
-                "craftable_when_wild", "set_filter_event", "standard_event"]
-
-
-def format_toml(version_name, core_hash_value, even_year_name, odd_year_name, sets):
-    lines = []
-
-    # [metadata]
-    lines.append("[metadata]")
-    lines.append(f'version = {_format_toml_value(version_name)}')
-    lines.append(f'core_hash = {_format_toml_value(core_hash_value)}')
-    lines.append(f'rotate_year = {ROTATE_YEAR}')
-    lines.append(f'even_year_name = {_format_toml_value(even_year_name)}')
-    lines.append(f'odd_year_name = {_format_toml_value(odd_year_name)}')
-    lines.append("")
-
-    # [set.<id>] — sorted by ID ascending
+    sets_out: dict[str, dict[str, object]] = {}
     for sid in sorted(sets, key=int):
         entry = sets[sid]
-        lines.append(f"[set.{sid}]")
-
-        for field in _HUMAN_FIELDS:
+        ordered: dict[str, object] = {}
+        for field in _SET_FIELD_ORDER:
             if field in entry:
-                lines.append(f"{field} = {_format_toml_value(entry[field])}")
+                ordered[field] = entry[field]
+        sets_out[str(sid)] = ordered
 
-        for field in _AUTO_FIELDS:
-            if field in entry:
-                lines.append(f"{field} = {_format_toml_value(entry[field])}")
+    metadata: dict[str, object] = {
+        "version": version_name,
+        "core_hash": core_hash_value,
+        "rotate_year": ROTATE_YEAR,
+        "even_year_name": even_year_name,
+        "odd_year_name": odd_year_name,
+    }
+    data: dict[str, object] = {"metadata": metadata, "set": sets_out}
 
-        lines.append("")
+    store = Path(STORE_PATH)
+    old_path = store.with_suffix(".old.toml")
+    if store.exists():
+        try:
+            store.replace(old_path)
+        except OSError as e:
+            tracker.warn(f"Failed to backup old set_registry.toml: {e}")
 
-    return "\n".join(lines)
+    tmp_path = store.with_suffix(".tmp")
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with open(tmp_path, "wb") as f:
+        tomli_w.dump(data, f)
+    tmp_path.replace(store)
+
+    tracker.info(f"Written {len(sets)} sets to {STORE_PATH}")

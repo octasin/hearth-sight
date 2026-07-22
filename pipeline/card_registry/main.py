@@ -3,10 +3,10 @@
 See specs/pipeline/card_registry/spec.md for the full design.
 """
 
-import os
+from pathlib import Path
+import tomli_w
 import tomllib
 
-from src.infra.toml_format import format_toml_value as _format_toml_value
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.version_check import get_current_version, toml_is_fresh
@@ -64,16 +64,22 @@ def step2_load_existing(tracker):
     """Parse existing card_registry.toml, extract human-edited fields. Return {field_name: {name, aliases, description}}."""
     tracker.info("Step 2: loading existing annotations")
 
-    if not os.path.exists(OUTPUT_PATH):
+    if not Path(OUTPUT_PATH).exists():
         tracker.info("No existing card_registry.toml — first run")
         return {}
 
     try:
         with open(OUTPUT_PATH, "rb") as f:
             data = tomllib.load(f)
-    except (tomllib.TOMLDecodeError, OSError) as e:
-        tracker.info(f"Cannot parse existing card_registry.toml: {e} — treating as first run")
+    except OSError as e:
+        tracker.info(f"Cannot read existing card_registry.toml: {e} — treating as first run")
         return {}
+    except tomllib.TOMLDecodeError as e:
+        tracker.fatal(
+            f"card_registry.toml 解析失败: {e}",
+            "card_registry 失败",
+            f"现有 card_registry.toml 包含语法错误，无法解析。请手动修复文件后重试。错误: {e}",
+        )
 
     old_fields = {}
     raw_fields = data.get("fields", {})
@@ -195,44 +201,36 @@ def step6_write(tracker, fields, version_name, core_hash_value):
     """Write card_registry.toml atomically (tmp + os.replace)."""
     tracker.info("Step 6: writing card_registry.toml")
 
-    content = format_toml(fields, version_name, core_hash_value)
+    fields_out: dict[str, dict[str, object]] = {}
+    for order, (field_name, entry) in enumerate(fields.items()):
+        f: dict[str, object] = {}
+        f["order"] = order
+        f["type"] = entry["type"]
+        f["storage"] = entry["storage"]
+        f["name"] = entry.get("name", "")
+        if "aliases" in entry:
+            f["aliases"] = entry["aliases"]
+        if "description" in entry:
+            f["description"] = entry["description"]
+        fields_out[field_name] = f
 
-    tmp_path = OUTPUT_PATH + ".tmp"
-    os.makedirs(os.path.dirname(OUTPUT_PATH) or ".", exist_ok=True)
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp_path, OUTPUT_PATH)
+    data: dict[str, object] = {
+        "metadata": {"version": version_name, "core_hash": core_hash_value},
+        "fields": fields_out,
+    }
+
+    store = Path(OUTPUT_PATH)
+    old_path = store.with_suffix(".old.toml")
+    if store.exists():
+        try:
+            store.replace(old_path)
+        except OSError as e:
+            tracker.warn(f"Failed to backup old card_registry.toml: {e}")
+
+    tmp_path = store.with_suffix(".tmp")
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with open(tmp_path, "wb") as f:
+        tomli_w.dump(data, f)
+    tmp_path.replace(store)
 
     tracker.info(f"Written {len(fields)} fields to {OUTPUT_PATH}")
-
-
-# ── TOML formatting ─────────────────────────────────────────────────────────
-
-def format_toml(fields, version_name, core_hash_value):
-    lines = []
-
-    # [metadata]
-    lines.append("[metadata]")
-    lines.append(f'version = {_format_toml_value(version_name)}')
-    lines.append(f'core_hash = {_format_toml_value(core_hash_value)}')
-    lines.append("")
-
-    # [fields.<name>] — native CARD asset order
-    for order, (field_name, entry) in enumerate(fields.items()):
-        lines.append(f"[fields.{field_name}]")
-
-        # Pipeline fields
-        lines.append(f'order = {order}')
-        lines.append(f'type = {_format_toml_value(entry["type"])}')
-        lines.append(f'storage = {_format_toml_value(entry["storage"])}')
-
-        # Human fields
-        lines.append(f'name = {_format_toml_value(entry.get("name", ""))}')
-        if "aliases" in entry:
-            lines.append(f'aliases = {_format_toml_value(entry["aliases"])}')
-        if "description" in entry:
-            lines.append(f'description = {_format_toml_value(entry["description"])}')
-
-        lines.append("")
-
-    return "\n".join(lines)

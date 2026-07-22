@@ -89,13 +89,24 @@
     var activeTab = opts.defaultTab || 'raw';
     var html = '';
 
-    // ── Left: card image ──
+    // ── Left: card image(s) — variant order: hero → bgs → normal ──
     html += '<div class="card-detail-row">';
     html += '<div class="card-detail-image">';
-    if (data.has_image) {
-      html += '<img src="/images/current/' + data.dbf_id + '.webp" alt="" loading="lazy">';
-    } else {
+
+    var variants = [];
+    if (data.has_hero_image) variants.push({suffix: '_hero', label: 'hero'});
+    if (data.has_bgs_image) variants.push({suffix: '_bgs', label: 'bgs'});
+    if (data.has_image) variants.push({suffix: '', label: null});
+
+    if (variants.length === 0) {
       html += '<div class="cd-no-img"><span>#' + esc(data.dbf_id) + '</span></div>';
+    } else {
+      variants.forEach(function (v) {
+        html += '<div class="cd-img-variant">';
+        if (v.label) html += '<span class="cd-variant-label">' + esc(v.label) + '</span>';
+        html += '<img src="/images/current/' + data.dbf_id + v.suffix + '.webp" alt="" loading="lazy">';
+        html += '</div>';
+      });
     }
 
     // Version info

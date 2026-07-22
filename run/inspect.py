@@ -1,14 +1,14 @@
 """Dump card data for AI inspection.
 
 Usage:
-    python -m src.run.inspect [start] [count]
+    python -m src.run.inspect [--builder TYPE] [start] [count]
 
 Outputs JSON with dbf_id, builder_type, raw text (all locales), tags, and cardID.
 Default: first 100 cards. Use --builder N to filter by builder type.
 """
 
+import argparse
 import json
-import sys
 
 from src.infra.locale_text import LOCALES
 from src.infra.pg import get_pg_connection_with_retry
@@ -19,19 +19,18 @@ def main():
     logger = setup_logger("inspect")
     conn = get_pg_connection_with_retry(logger)
 
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    start = int(args[0]) if len(args) >= 1 else 0
-    count = int(args[1]) if len(args) >= 2 else 100
-    builder_filter = None
-    argv_iter = iter(sys.argv[1:])
-    for a in argv_iter:
-        if a.startswith("--builder="):
-            builder_filter = int(a.split("=", 1)[1])
-        elif a == "--builder":
-            try:
-                builder_filter = int(next(argv_iter))
-            except (StopIteration, ValueError):
-                pass
+    parser = argparse.ArgumentParser(description="Dump card data for AI inspection")
+    parser.add_argument("start", type=int, nargs="?", default=0,
+                        help="Starting offset (default: 0)")
+    parser.add_argument("count", type=int, nargs="?", default=100,
+                        help="Number of cards (default: 100)")
+    parser.add_argument("--builder", type=int, default=None, dest="builder_filter",
+                        help="Filter by card text builder type")
+    parsed = parser.parse_args()
+
+    start = parsed.start
+    count = parsed.count
+    builder_filter = parsed.builder_filter
 
     cur = conn.cursor()
 

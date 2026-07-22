@@ -3,10 +3,11 @@
 TRUNCATE + INSERT each run. Version-tracked via pipeline_meta.
 """
 import psycopg2
+from psycopg2.extras import execute_values, register_composite
 
 from src.infra.enum_extractor import enum_extractor
 from src.infra.game_strings import game_strings
-from src.infra.locale_text import LOCALES, build_locale_text
+from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry, ensure_pipeline_meta, pipeline_meta_is_fresh, upsert_pipeline_meta
 
@@ -69,6 +70,7 @@ def step_connect(tracker):
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_TAG_ENUM)
     conn.commit()
+    register_composite("locale_text", conn, globally=True)
     ensure_pipeline_meta(conn)
     return conn
 
@@ -194,21 +196,19 @@ def step_load_global_txts(tracker):
 # ── Step 7: TRUNCATE + INSERT ────────────────────────────────────────────────
 
 def step_write(conn, maps, enums, gs_maps, global_txts, tracker):
-    """Assemble locale_text for each (enum_class, variant, value) and write to PG."""
+    """Assemble locale_text tuples for each (enum_class, variant, value) and write to PG."""
     tracker.info("Writing tag_enum table...")
 
-    missed = {}        # GLOBAL_KEY → set of missing locales
-    value_lines = []
+    missed: dict[str, set[str]] = {}  # GLOBAL_KEY → set of missing locales
+    rows: list[tuple[str, str, int, tuple[str, ...]]] = []
 
     for variant in sorted(maps):
         enum_class = maps[variant]
 
-        # Skip if enum_class extraction failed
         if enum_class not in enums:
             tracker.info(f"  Skipping {variant}: enum_class {enum_class} not extracted")
             continue
 
-        # Skip if variant's game strings map failed
         if variant not in gs_maps:
             tracker.info(f"  Skipping {variant}: game strings map not loaded")
             continue
@@ -218,13 +218,11 @@ def step_write(conn, maps, enums, gs_maps, global_txts, tracker):
 
         for value in sorted(enum_dict):
             enum_name = enum_dict[value]
-            global_key = gs_map.get(enum_name)  # None if not in map
+            global_key = gs_map.get(enum_name)
 
-            label_lt = _build_lt(global_txts, global_key, enum_name, missed)
-            value_lines.append(f"('{_pg_escape(enum_class)}','{_pg_escape(variant)}',"
-                               f"{value},{label_lt})")
+            label_tuple = _build_label_tuple(global_txts, global_key, enum_name, missed)
+            rows.append((enum_class, variant, value, label_tuple))
 
-    # Report missed GLOBAL_KEYs
     if missed:
         tracker.warn(f"{len(missed)} GLOBAL_KEYs not found in one or more locales")
         for global_key, locales in sorted(missed.items()):
@@ -233,22 +231,21 @@ def step_write(conn, maps, enums, gs_maps, global_txts, tracker):
             else:
                 tracker.warn(f"  {global_key}: missing in {', '.join(sorted(locales))}")
 
-    if not value_lines:
+    if not rows:
         tracker.fatal("No rows to write — all enums and variants failed",
                       "tag_enum 失败", "无数据可写入，所有枚举和 variant 均提取失败")
 
     try:
         with conn.cursor() as cur:
             cur.execute("TRUNCATE tag_enum")
-            sql = ("INSERT INTO tag_enum (enum_class, variant, value, label) VALUES "
-                   + ",".join(value_lines))
-            cur.execute(sql)
+            execute_values(cur,
+                "INSERT INTO tag_enum (enum_class, variant, value, label) VALUES %s",
+                rows)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    # Verify
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM tag_enum")
         count = cur.fetchone()[0]
@@ -260,18 +257,9 @@ def step_write(conn, maps, enums, gs_maps, global_txts, tracker):
     tracker.info(f"Written {count} rows to tag_enum")
 
 
-def _build_lt(global_txts, global_key, enum_name, missed):
-    """Build a locale_text SQL expression.
-
-    Fallback chain for each locale:
-      1. If global_key is None/empty → use enum_name
-      2. Look up global_key in global_txts[locale]
-      3. If found and non-empty → use the translation
-      4. Otherwise → use enum_name (NEVER fall back to GLOBAL_KEY)
-
-    Missed keys are tracked in the ``missed`` dict for reporting.
-    """
-    def getter(loc):
+def _build_label_tuple(global_txts, global_key, enum_name, missed):
+    """Build a 14-element locale_text tuple for a label entry."""
+    def _get(loc):
         if not global_key:
             return enum_name
         val = global_txts[loc].get(global_key)
@@ -279,8 +267,7 @@ def _build_lt(global_txts, global_key, enum_name, missed):
             return val
         missed.setdefault(global_key, set()).add(loc)
         return enum_name
-
-    return build_locale_text(getter)
+    return tuple(_get(loc) for loc in LOCALES)
 
 
 # ── Step 8: write pipeline_meta ──────────────────────────────────────────────
@@ -289,9 +276,3 @@ def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")
     upsert_pipeline_meta(conn, "tag_enum", version_name, core_hash)
     tracker.info("pipeline_meta updated for tag_enum")
-
-
-# ── helpers ──────────────────────────────────────────────────────────────────
-
-def _pg_escape(s):
-    return s.replace("'", "''")
