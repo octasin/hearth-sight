@@ -45,8 +45,8 @@ class TestParseTags:
         with patch.object(dbf, "read_records", return_value=TAG_RECORDS):
             rows = step_parse_tags({1, 2}, tracker)
         assert len(rows) == 3
-        assert rows[0] == (1, 48, 3, False, False)
-        assert rows[2] == (2, 48, 5, True, False)
+        assert rows[0] == (1, 48, 3, False, False, 3, None)
+        assert rows[2] == (2, 48, 5, True, False, 5, None)
 
     def test_filters_orphans(self, tracker):
         with patch.object(dbf, "read_records", return_value=TAG_RECORDS):
@@ -59,7 +59,7 @@ class TestParseTags:
         records = [{"m_cardId": 1, "m_tagId": 1, "m_tagValue": 0}]
         with patch.object(dbf, "read_records", return_value=records):
             rows = step_parse_tags({1}, tracker)
-        assert rows[0] == (1, 1, 0, False, False)
+        assert rows[0] == (1, 1, 0, False, False, 0, None)
 
     def test_fatal_when_dbf_error(self, tracker):
         with patch.object(dbf, "read_records", return_value=dbf._err("fail")):

@@ -506,7 +506,7 @@ def test_synthetic_class_neutral_excludes_multiclass():
     assert "tag_id = 199" in sql
     assert "tag_id = 476" in sql
     # Must have the neutral exclusion: NOT EXISTS(tag476 > 0)
-    assert "tag_value > 0" in sql
+    assert "value > 0" in sql
 
 
 def test_synthetic_class_not_neutral():
@@ -568,7 +568,7 @@ def test_raw_tag_numeric():
     ast = parse("tag199:3", REG)
     sql, params = build_where(ast, REG)
     assert "tag_id = 199" in sql
-    assert "tag_value" in sql
+    assert ".value" in sql
     # No synthetic expansion (no tag 476)
     assert "tag_id = 476" not in sql
     # No enum label → value translation

@@ -56,9 +56,11 @@ def pg():
     """)
     cur.execute("""
         CREATE TABLE card_tag (
-            dbf_id INTEGER, tag_id INTEGER, tag_value INTEGER,
+            dbf_id INTEGER, tag_id INTEGER, origin_value INTEGER,
             is_reference BOOLEAN DEFAULT FALSE,
             is_power_keyword BOOLEAN DEFAULT FALSE,
+            value INTEGER NOT NULL,
+            ref_value INTEGER,
             PRIMARY KEY (dbf_id, tag_id)
         )
     """)
@@ -88,27 +90,27 @@ def pg():
 
     # ── card_tag ──
     # Card 1
-    cur.execute("INSERT INTO card_tag VALUES (1, 48, 4)")     # COST
-    cur.execute("INSERT INTO card_tag VALUES (1, 199, 4)")    # CLASS=MAGE
-    cur.execute("INSERT INTO card_tag VALUES (1, 203, 5)")    # RARITY=LEGENDARY
-    cur.execute("INSERT INTO card_tag VALUES (1, 321, 1)")    # COLLECTIBLE
-    cur.execute("INSERT INTO card_tag VALUES (1, 200, 14)")   # CARDRACE=MURLOC
-    cur.execute("INSERT INTO card_tag VALUES (1, 190, 1, false, true)")   # keyword TAUNT
-    cur.execute("INSERT INTO card_tag VALUES (1, 91, 1, true, false)")    # ref_keyword CHARGE
-    cur.execute("INSERT INTO card_tag VALUES (1, 202, 4)")    # CARDTYPE=MINION
-    cur.execute("INSERT INTO card_tag VALUES (1, 251, 1)")    # BATTLEGROUNDS
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 48, 4, 4)")     # COST
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 199, 4, 4)")    # CLASS=MAGE
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 203, 5, 5)")    # RARITY=LEGENDARY
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 321, 1, 1)")    # COLLECTIBLE
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 200, 14, 14)")   # CARDRACE=MURLOC
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, is_power_keyword, is_reference, value, ref_value) VALUES (1, 190, 1, TRUE, FALSE, 1, NULL)")   # pk=1,r=0 → value=origin, ref=NULL
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, is_power_keyword, is_reference, value, ref_value) VALUES (1, 91, 1, FALSE, TRUE, 0, 1)")    # pk=0,r=1 → value=0, ref=origin
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 202, 4, 4)")    # CARDTYPE=MINION
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (1, 251, 1, 1)")    # BATTLEGROUNDS
 
     # Card 2
-    cur.execute("INSERT INTO card_tag VALUES (2, 48, 5)")     # COST
-    cur.execute("INSERT INTO card_tag VALUES (2, 199, 12)")   # CLASS=NEUTRAL
-    cur.execute("INSERT INTO card_tag VALUES (2, 476, 12)")   # MULTI_CLASS: MAGE(8)+HUNTER(4)
-    cur.execute("INSERT INTO card_tag VALUES (2, 362, 3)")    # HERO_POWER→dbf_id=3
-    cur.execute("INSERT INTO card_tag VALUES (2, 200, 11)")   # CARDRACE=UNDEAD
-    cur.execute("INSERT INTO card_tag VALUES (2, 190, 1, false, true)")   # TAUNT
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (2, 48, 5, 5)")     # COST
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (2, 199, 12, 12)")   # CLASS=NEUTRAL
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (2, 476, 12, 12)")   # MULTI_CLASS: MAGE(8)+HUNTER(4)
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (2, 362, 3, 3)")    # HERO_POWER→dbf_id=3
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (2, 200, 11, 11)")   # CARDRACE=UNDEAD
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, is_power_keyword, is_reference, value, ref_value) VALUES (2, 190, 1, TRUE, FALSE, 1, NULL)")   # TAUNT
 
     # Card 3: hero power, tag_362=1 (reverse via target — belongs to card 1)
-    cur.execute("INSERT INTO card_tag VALUES (3, 362, 1)")    # HERO_POWER→dbf_id=1
-    cur.execute("INSERT INTO card_tag VALUES (3, 48, 2)")     # COST=2
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (3, 362, 1, 1)")    # HERO_POWER→dbf_id=1
+    cur.execute("INSERT INTO card_tag (dbf_id, tag_id, origin_value, value) VALUES (3, 48, 2, 2)")     # COST=2
 
     # ── card_race ──
     cur.execute("INSERT INTO card_race VALUES (14, 14, 5)")   # MURLOC
@@ -391,7 +393,7 @@ class TestFillEnumSet:
             _schema(dbf_id=_sid(), types={"label": "x", "type": "enum_set",
                     "sources": [[{"source": "tag", "id": 202}]]}),
             _lock({"202": "enum"}), _card_registry(), pg,
-            sql_check="tag_value > 0")
+            sql_check="value > 0")
         assert rows[0]["types"] == [4]    # MINION
         assert rows[1]["types"] == []
 
