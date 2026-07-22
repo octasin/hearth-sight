@@ -97,7 +97,7 @@ CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动（不删�
 
 ### 6. 写入
 
-原子写入：先写 `config/card_registry.toml.tmp`，再 `os.replace()` 到正式路径。用 `src/infra/toml_format.py` 统一 TOML 序列化。
+原子写入：先写 `config/card_registry.toml.tmp`，再 `os.replace()` 到正式路径。用 `tomli_w.dump` 标准库序列化 TOML。
 
 ---
 
