@@ -15,7 +15,6 @@ from src.pipeline.card_registry.main import (
     step3_read_card,
     step6_write,
     format_toml,
-    STORAGE,
     OUTPUT_PATH,
 )
 
@@ -33,8 +32,8 @@ def tracker():
 class TestStep4Classify:
     """Field type inference + storage mapping."""
 
-    def test_special_storage_mappings(self, tracker):
-        """card_text fields use explicit storage; all others default to card_asset_data."""
+    def test_storage_always_card_asset_data(self, tracker):
+        """All fields map to card_asset_data.<lowercase_key>."""
         raw = {
             "m_ID": 67633,
             "m_noteMiniGuid": "GUID_01",
@@ -53,7 +52,7 @@ class TestStep4Classify:
         assert result["m_shortName"]["storage"] == "card_asset_data.m_shortname"
         assert result["m_flavorText"]["storage"] == "card_asset_data.m_flavortext"
         assert result["m_howToGetCard"]["storage"] == "card_asset_data.m_howtogetcard"
-        assert result["m_textInHand"]["storage"] == "card_text.raw_text"
+        assert result["m_textInHand"]["storage"] == "card_asset_data.m_textinhand"
 
     def test_fallback_storage(self, tracker):
         """Fields not in STORAGE default to card_asset_data.<lowercase_name>."""
@@ -181,11 +180,11 @@ class TestFormatToml:
         assert 'version = "36.0.0"' in result
         assert 'core_hash = "abc123"' in result
 
-    def test_fields_sorted_alphabetically(self):
-        """[fields.*] sections sorted by field name."""
+    def test_fields_preserve_insertion_order(self):
+        """[fields.*] sections appear in dict insertion order (native CARD asset order)."""
         fields = {
-            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
             "m_ID": {"type": "number", "storage": "card_asset_data.m_id", "name": ""},
+            "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name", "name": ""},
         }
         result = format_toml(fields, "1.0", "abc")
         idx_id = result.index("[fields.m_ID]")

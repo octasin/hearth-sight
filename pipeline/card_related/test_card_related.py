@@ -150,5 +150,5 @@ class TestWriteMeta:
         sql = cursor.execute.call_args[0][0]
         assert "INSERT INTO pipeline_meta" in sql
         assert "ON CONFLICT (table_name) DO UPDATE" in sql
-        assert cursor.execute.call_args[0][1] == ("v1", "abc")
+        assert cursor.execute.call_args[0][1] == ("card_related", "v1", "abc")
         conn.commit.assert_called_once()
