@@ -61,7 +61,7 @@ generate_view_sql(
 **tag → number**：
 ```sql
 COALESCE(
-  (SELECT ct.tag_value FROM card_tag ct
+  (SELECT ct.value FROM card_tag ct
    WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}),
   {default}  -- 仅当 source entry 声明了 default 时
 )
@@ -86,7 +86,7 @@ cr.data ->> '{key}'
 **tag → boolean**：
 ```sql
 COALESCE(
-  (SELECT ct.tag_value FROM card_tag ct
+  (SELECT ct.value FROM card_tag ct
    WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
   ) {bool_op},
   FALSE
@@ -96,10 +96,10 @@ COALESCE(
 
 **tag → enum**：
 ```sql
-(SELECT ct.tag_value FROM card_tag ct
+(SELECT ct.value FROM card_tag ct
  WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id})
 ```
-列中存 `int`（原始 tag_value），标签由消费端按需查 `tag_enum` 翻译。
+列中存 `int`（origin_value），标签由消费端按需查 `tag_enum` 翻译。
 
 ### check — boolean sources（OR of AND groups）
 
@@ -109,33 +109,33 @@ COALESCE(
 ```sql
 EXISTS(SELECT 1 FROM card_tag ct
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-    AND ct.tag_value {bool_op})  -- bool_op 来自 lock 的 bool_kind（= 1 或 >= 1）
+    AND ct.value {bool_op})  -- bool_op 来自 lock 的 bool_kind（= 1 或 >= 1）
 ```
 
 **number tag + ge/le/in**：
 ```sql
 EXISTS(SELECT 1 FROM card_tag ct
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-    AND ct.tag_value >= {ge} AND ct.tag_value <= {le})  -- ge/le 组合为区间
+    AND ct.value >= {ge} AND ct.value <= {le})  -- ge/le 组合为区间
 ```
 ```sql
 EXISTS(SELECT 1 FROM card_tag ct
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-    AND ct.tag_value IN ({v1}, {v2}, ...))  -- in = 离散值
+    AND ct.value IN ({v1}, {v2}, ...))  -- in = 离散值
 ```
 
 **enum tag + in**（含 not）：
 ```sql
 EXISTS(SELECT 1 FROM card_tag ct
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-    AND ct.tag_value IN ({v1}, {v2}, ...))  -- in 的值写为对应的整数（从 lock 的 enum 值反查）
+    AND ct.value IN ({v1}, {v2}, ...))  -- in 的值写为对应的整数（从 lock 的 enum 值反查）
 ```
 
 **bitfield tag + in**：
 ```sql
 EXISTS(SELECT 1 FROM card_tag ct
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-    AND (ct.tag_value & {mask}) > 0)  -- mask = 所有 in 值的 bit 掩码之和（1 << bit_pos）
+    AND (ct.value & {mask}) > 0)  -- mask = 所有 in 值的 bit 掩码之和（1 << bit_pos）
 ```
 
 **card_data number + ge/le/in**：
@@ -171,17 +171,17 @@ field type 决定值的类型和来源：
 ```sql
 SELECT '{label}' FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-  AND ct.tag_value {bool_op}
+  AND ct.value {bool_op}
 ```
 `{label}` 优先用 source entry 显式声明的 `name`，否则 fallback 到 `tags.<id>.name`。
 
-**enum tag fill**（tag_value → 枚举值）：
+**enum tag fill**（origin_value → 枚举值）：
 
 `enum_set` 字段使用：
 ```sql
-SELECT ct.tag_value FROM card_tag ct
+SELECT ct.value FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-  AND ct.tag_value > 0
+  AND ct.value > 0
 ```
 
 **bitfield tag fill**（按位拆开灌枚举值）：
@@ -190,7 +190,7 @@ WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
 ```sql
 SELECT {enum_value} FROM card_tag ct
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = {tag_id}
-  AND (ct.tag_value & {bit_mask}) > 0
+  AND (ct.value & {bit_mask}) > 0
 ```
 `{bit_mask}` = `1 << (bit_position - 1)`，`{enum_value}` = 该 bit 对应的枚举整数值（从 tag_enum 获取，非 label）。
 
@@ -207,7 +207,7 @@ ARRAY(SELECT ct.tag_id FROM card_tag ct
   JOIN keyword_text kt ON ct.tag_id = kt.tag_id
   WHERE ct.dbf_id = cr.dbf_id
     AND (ct.is_reference = FALSE OR ct.is_power_keyword = TRUE)
-    AND ct.tag_value >= 1
+    AND ct.value >= 1
   ORDER BY kt.sort_order)
 ```
 
@@ -222,7 +222,7 @@ ARRAY(SELECT ct.tag_id FROM card_tag ct
   JOIN keyword_text kt ON ct.tag_id = kt.tag_id
   WHERE ct.dbf_id = cr.dbf_id
     AND ct.is_reference = TRUE
-    AND ct.tag_value >= 1
+    AND ct.value >= 1
   ORDER BY kt.sort_order)
 ```
 
@@ -237,14 +237,14 @@ ARRAY(SELECT ct.tag_id FROM card_tag ct
 
 ```sql
 ARRAY(
-  SELECT ct.tag_value FROM card_tag ct
-  JOIN card_race crace ON ct.tag_value = crace.race_id
+  SELECT ct.value FROM card_tag ct
+  JOIN card_race crace ON ct.value = crace.race_id
   WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 200
-    AND ct.tag_value > 0
+    AND ct.value > 0
   UNION
   SELECT crace.race_id FROM card_race crace
   JOIN card_tag ct ON ct.tag_id = crace.tag_id
-  WHERE ct.dbf_id = cr.dbf_id AND ct.tag_value >= 1
+  WHERE ct.dbf_id = cr.dbf_id AND ct.value >= 1
   ORDER BY sort_order, race_id
 )
 ```
@@ -254,17 +254,17 @@ ARRAY(
 **class**：
 ```sql
 CASE
-  WHEN (SELECT ct.tag_value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) > 0
+  WHEN (SELECT ct.value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) > 0
   THEN ARRAY(
     SELECT e.value FROM tag_enum e
     WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'
       AND e.value > 0
-      AND (SELECT ct.tag_value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) & (1 << (e.value - 1)) > 0
+      AND (SELECT ct.value FROM card_tag ct WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476) & (1 << (e.value - 1)) > 0
     ORDER BY e.value
   )
   ELSE ARRAY(
-    SELECT ct.tag_value FROM card_tag ct
-    WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199 AND ct.tag_value > 0
+    SELECT ct.value FROM card_tag ct
+    WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199 AND ct.value > 0
   )
 END
 ```
@@ -308,9 +308,9 @@ via 改变 source entry 的求值目标。SQL 中通过额外 JOIN 或子查询�
 -- 本卡 tag_362 → 目标卡 → 目标卡上 tag_48 >= 7
 EXISTS(
   SELECT 1 FROM card_tag ct_hop
-  JOIN card_tag ct_target ON ct_target.dbf_id = ct_hop.tag_value
+  JOIN card_tag ct_target ON ct_target.dbf_id = ct_hop.value
   WHERE ct_hop.dbf_id = cr.dbf_id AND ct_hop.tag_id = 362
-    AND ct_target.tag_id = 48 AND ct_target.tag_value >= 7
+    AND ct_target.tag_id = 48 AND ct_target.value >= 7
 )
 ```
 
@@ -323,9 +323,9 @@ EXISTS(
 EXISTS(
   SELECT 1 FROM card_tag ct_ref
   JOIN card_tag ct_target ON ct_target.dbf_id = ct_ref.dbf_id
-  WHERE ct_ref.tag_id = 362 AND ct_ref.tag_value = cr.dbf_id
-    AND ct_target.tag_id = 251 AND ct_target.tag_value >= 1
-    AND (SELECT COUNT(*) FROM card_tag WHERE tag_id = 362 AND tag_value = cr.dbf_id) = 1
+  WHERE ct_ref.tag_id = 362 AND ct_ref.value = cr.dbf_id
+    AND ct_target.tag_id = 251 AND ct_target.value >= 1
+    AND (SELECT COUNT(*) FROM card_tag WHERE tag_id = 362 AND value = cr.dbf_id) = 1
 )
 ```
 

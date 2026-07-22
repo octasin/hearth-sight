@@ -22,9 +22,9 @@ special = "ref_keyword"
 
 | special | field type | PG 列类型 | 行为 |
 |---------|-----------|----------|------|
-| `keyword` | `enum_set` | `int[]` | 扫 card_tag 中满足 `NOT is_reference OR is_power_keyword` 且 `tag_value >= 1` 的 tag_id 入 set |
-| `ref_keyword` | `id_set` | `int[]` | 扫 card_tag 中 `is_reference = TRUE` 且 `tag_value >= 1` 的 tag_id 入 set |
-| `race` | `enum_set` | `int[]` | tag 200 → race_id + 所有 card_race 的 tag_value = 1 → race_id，按 `card_race.sort_order` 排序 |
+| `keyword` | `enum_set` | `int[]` | 扫 card_tag 中满足 `NOT is_reference OR is_power_keyword` 且 `value >= 1` 的 tag_id 入 set |
+| `ref_keyword` | `id_set` | `int[]` | 扫 card_tag 中 `is_reference = TRUE` 且 `value >= 1` 的 tag_id 入 set |
+| `race` | `enum_set` | `int[]` | tag 200 → race_id + 所有 card_race 的 value = 1 → race_id，按 `card_race.sort_order` 排序 |
 | `class` | `enum_set` | `int[]` | CASE 分支：IF tag_476 > 0 THEN bitmask(476) ELSE tag_199。存 class 的 TAG_CLASS enum value，翻译由消费端按需查 `tag_enum` |
 | `set` | `id` | `int` | `card_raw.set_id`。翻译由消费端按需查 `tag_enum`（`TAG_CARD_SET` / `s_cardSetNames`） |
 | `standard` | `boolean` | `boolean` | `card_raw.set_id` IN `set_registry` 中 `is_standard = true` 的集合 |
@@ -54,7 +54,7 @@ FROM card_tag ct
 JOIN keyword_text kt ON ct.tag_id = kt.tag_id
 WHERE ct.dbf_id = <当前卡>
   AND (ct.is_reference = FALSE OR ct.is_power_keyword = TRUE)
-  AND ct.tag_value >= 1
+  AND ct.value >= 1
 ORDER BY kt.sort_order
 ```
 
@@ -62,7 +62,7 @@ ORDER BY kt.sort_order
 
 ### 数据依赖
 
-- PG `card_tag` 表 — `dbf_id`, `tag_id`, `tag_value`, `is_reference` 列
+- PG `card_tag` 表 — `dbf_id`, `tag_id`, `origin_value`, `value`, `ref_value`, `is_reference` 列
 - PG `keyword_text` 表 — `tag_id`, `sort_order` 列（仅排序用，不取 name）
 
 ### 消费端翻译
@@ -77,7 +77,7 @@ WHERE tag_id = ANY($1)   -- $1 = keywords 列值 {190, 208}
 
 ### 边界
 
-- `tag_value = 0` 或卡上无该 `tag_id` 的记录 → 不贡献
+- `value = 0` 或卡上无该 `tag_id` 的记录 → 不贡献
 - 新关键字加入 `keyword_text` 表 → 对 card_field VIEW 无影响（VIEW 只读 card_tag），搜索层重载反向映射即可
 
 ---
@@ -100,7 +100,7 @@ FROM card_tag ct
 JOIN keyword_text kt ON ct.tag_id = kt.tag_id
 WHERE ct.dbf_id = <当前卡>
   AND ct.is_reference = TRUE
-  AND ct.tag_value >= 1
+  AND ct.value >= 1
 ORDER BY kt.sort_order
 ```
 
@@ -108,7 +108,7 @@ ORDER BY kt.sort_order
 
 ### 数据依赖
 
-- PG `card_tag` 表 — `dbf_id`, `tag_id`, `tag_value`, `is_reference` 列
+- PG `card_tag` 表 — `dbf_id`, `tag_id`, `origin_value`, `value`, `ref_value`, `is_reference` 列
 - PG `keyword_text` 表 — `tag_id`, `sort_order` 列（仅排序用）
 
 ### 边界
@@ -134,11 +134,11 @@ ORDER BY kt.sort_order
 
 ```sql
 -- 主种族
-SELECT ct.tag_value AS race_id, crace.sort_order
+SELECT ct.value AS race_id, crace.sort_order
 FROM card_tag ct
-JOIN card_race crace ON ct.tag_value = crace.race_id
+JOIN card_race crace ON ct.value = crace.race_id
 WHERE ct.dbf_id = <当前卡> AND ct.tag_id = 200
-  AND ct.tag_value > 0
+  AND ct.value > 0
 
 UNION
 
@@ -146,7 +146,7 @@ UNION
 SELECT crace.race_id, crace.sort_order
 FROM card_race crace
 JOIN card_tag ct ON ct.tag_id = crace.tag_id
-WHERE ct.dbf_id = <当前卡> AND ct.tag_value >= 1
+WHERE ct.dbf_id = <当前卡> AND ct.value >= 1
 
 ORDER BY sort_order, race_id
 ```
@@ -187,7 +187,7 @@ ORDER BY value
 ```
 IF tag_476 > 0 THEN
     对 tag_476 在 tag_enum 中做 bitmask 展开（`TAG_CLASS` / `s_classNames`），
-    `(tag_value & (1 << (value - 1))) > 0` → value 入 set
+    `(value & (1 << (value - 1))) > 0` → value 入 set
 ELSE
     取 tag_199 的值，value 入 set
 ```

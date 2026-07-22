@@ -54,6 +54,20 @@ SELECT m_id FROM card_asset_data WHERE version_id = %s;
 
 清洗：每条 record 提取 `m_cardId`、`m_tagId`、`m_tagValue`、`m_isReferenceTag`、`m_isPowerKeywordTag`。保持原始类型——全部为整数或布尔值，无需转换。
 
+**计算 value 和 ref_value**：直接翻译 C# `EntityDef.LoadTagFromDBF_SetTags` 逻辑。
+
+| is_reference | is_power_keyword | value | ref_value |
+|---|---|---|---|
+| FALSE | — | `m_tagValue` | NULL |
+| TRUE | TRUE | `m_tagValue` | `m_tagValue` |
+| TRUE | FALSE | 0 | `m_tagValue` |
+
+value = `GetTag()` 等效值（纯引用时主 map 无此 key，返回 0）。
+ref_value = `GetReferencedTag()` 等效值（只有引用 tag 才写入 referenced map）。
+value = 0 无法区分"没有这个 tag"和"有这个 tag 值就是 0"——与游戏行为一致。
+
+每行产出八元组：`(version_id, dbf_id, tag_id, origin_value, is_power_keyword, is_reference, value, ref_value)`。
+
 孤儿检测：`m_cardId` 不在有效 dbf_id 集合中 → 忽略该条，log error。
 
 ### 5. 写入 PG
@@ -62,8 +76,8 @@ SELECT m_id FROM card_asset_data WHERE version_id = %s;
 conn = get_pg_connection()
 try:
     execute_values(cur,
-        "INSERT INTO card_tag (version_id, dbf_id, tag_id, tag_value, "
-        "is_power_keyword, is_reference) VALUES %s",
+        "INSERT INTO card_tag (version_id, dbf_id, tag_id, origin_value, "
+        "is_power_keyword, is_reference, value, ref_value) VALUES %s",
         card_tag_rows)
     conn.commit()
 except Exception:

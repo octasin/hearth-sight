@@ -138,9 +138,9 @@ source 入口指向 tag 或 card_data。引擎查 `[tag_types]` 或 `card_regist
 
 | 来源 | 条目的 type | 求值行为的 source 类型 | 说明 |
 |------|-----------|---------------------|------|
-| **tag** | `number` | `number` | tag_value 即数值 |
+| **tag** | `number` | `number` | value 即数值 |
 | | `boolean` | `boolean` | true/false 判读方式由 tag_registry 的 `bool_kind` 决定（eq1 或 ge1），card_schema 不存 |
-| | `enum` | `enum` | tag_value 查 `metadata.<enum_ref>.values` → 名字 |
+| | `enum` | `enum` | value 查 `metadata.<enum_ref>.values` → 名字 |
 | | `bitfield` | `enum_set` | 拆 bit，每位查 `metadata.<bit_enum>.values` → 名字入 set |
 | | `card_id` / `deck_id` / `subset_id` / `tag_id` | `number` | 引用 ID，比较走数值 |
 | **card_data** | `string` | `string` | 列值即文本 |

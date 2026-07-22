@@ -127,7 +127,7 @@ s_rarityNames = "TAG_RARITY"
 
 | type | 语义 |
 |------|------|
-| `number` | 数值，tag_value 即值 |
+| `number` | 数值，value 即值 |
 | `boolean` | 布尔，判读方式由 `bool_kind` 决定 |
 | `enum` | 枚举（单选），值翻译引用 `enum_ref` |
 | `bitfield` | 位域（按位展开），值翻译引用 `enum_ref` |

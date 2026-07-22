@@ -55,11 +55,11 @@ CREATE TABLE IF NOT EXISTS tag_enum (
 ### enum tag fill（如稀有度 tag 203、类型 tag 202）
 
 ```sql
-SELECT COALESCE(e.label, '!UNKNOWN:' || ct.tag_value::text)
+SELECT COALESCE(e.label, '!UNKNOWN:' || ct.value::text)
 FROM card_tag ct
-LEFT JOIN tag_enum e ON e.enum_class = 'TAG_RARITY' AND e.variant = 's_rarityNames' AND e.value = ct.tag_value
+LEFT JOIN tag_enum e ON e.enum_class = 'TAG_RARITY' AND e.variant = 's_rarityNames' AND e.value = ct.value
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 203
-  AND ct.tag_value > 0
+  AND ct.value > 0
 ```
 
 ### bitfield fill（如职业 tag 476）
@@ -68,7 +68,7 @@ WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 203
 SELECT e.label FROM tag_enum e
 WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'
   AND e.value > 0
-  AND (SELECT ct.tag_value FROM card_tag ct
+  AND (SELECT ct.value FROM card_tag ct
        WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 476)
       & (1 << (e.value - 1)) > 0
 ```
@@ -76,9 +76,9 @@ WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'
 ### single enum（如职业 tag 199）
 
 ```sql
-SELECT COALESCE(e.label, '!UNKNOWN:' || ct.tag_value::text)
+SELECT COALESCE(e.label, '!UNKNOWN:' || ct.value::text)
 FROM card_tag ct
-LEFT JOIN tag_enum e ON e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames' AND e.value = ct.tag_value
+LEFT JOIN tag_enum e ON e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames' AND e.value = ct.value
 WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 199
-  AND ct.tag_value > 0
+  AND ct.value > 0
 ```

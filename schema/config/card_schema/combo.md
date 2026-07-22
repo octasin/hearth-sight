@@ -246,7 +246,7 @@ special = "standard"
 
 4. ~~动态 dispatch~~ → **已解决**。`special = "keyword"` / `special = "race"`，字段级属性，与 `sources` 互斥。
 
-5. ~~命名一致性~~ → **已解决**。fill 入口可显式写 `name` 覆盖。未写时 fallback：bool → `tags.<id>.name`，enum → `metadata.<enum_ref>.values[tag_value]`，bitfield → `metadata.<bit_enum>.values[bit]`。tag_registry 的 name 退回装饰/参考值。
+5. ~~命名一致性~~ → **已解决**。fill 入口可显式写 `name` 覆盖。未写时 fallback：bool → `tags.<id>.name`，enum → `metadata.<enum_ref>.values[origin_value]`，bitfield → `metadata.<bit_enum>.values[bit]`。tag_registry 的 name 退回装饰/参考值。
 
 ### 待决
 

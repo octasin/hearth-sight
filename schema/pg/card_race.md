@@ -24,6 +24,6 @@ CREATE TABLE card_race (
 
 | 模块 | 用途 |
 |------|------|
-| `card_field` VIEW | `race` 列（`id_set` = `int[]`）：tag 200 → race_id + 所有 card_race 的 `tag_value = 1` → race_id，按 `sort_order, race_id` 排序 |
+| `card_field` VIEW | `race` 列（`id_set` = `int[]`）：tag 200 → race_id + 所有 card_race 的 `value = 1` → race_id，按 `sort_order, race_id` 排序 |
 | web 搜索 | 启动时从 `tag_enum` 加载 `{label_zhCN: value}` 反向映射（`WHERE enum_class='TAG_RACE' AND variant='s_raceNames'`），`种族:海盗` → `race_id = ANY(race)` |
 | web 详情面板 | 用 card_field 返回的 `int[]` 批量查 `tag_enum.label`（`WHERE enum_class='TAG_RACE' AND variant='s_raceNames'`），列表天然已排序 |

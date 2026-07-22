@@ -43,7 +43,7 @@ text_unit   = value
 | `null` | `费用:null` | tag 不存在 |
 | `n?` | `费用:0?` | = n OR tag 不存在 |
 
-`n?` 是一个原子表达式——`0?` 意为"tag_value = 0 或该 tag 在卡牌上不存在"（炉石 tag 缺失即等价于默认值，通常为 0）。`100?` 同理——"tag_value = 100 或 tag 不存在"。`?` 只贴数字，不能贴操作符——`>5?` 非法。想表达">5 或不存在"时写 `>5|null`。
+`n?` 是一个原子表达式——`0?` 意为"value = 0 或该 tag 在卡牌上不存在"（炉石 tag 缺失即等价于默认值，通常为 0）。`100?` 同理——"value = 100 或 tag 不存在"。`?` 只贴数字，不能贴操作符——`>5?` 非法。想表达">5 或不存在"时写 `>5|null`。
 
 **枚举**（type=enum）：值与枚举标签精确匹配（不区分大小写）。输入值不匹配任何已知标签 → 报 warning。
 
@@ -219,8 +219,8 @@ FieldNode(field="职业", tag_id=199, value=3)
 FieldNode(field="费用", tag_id=48, op=">", value=5)
     │
     ▼ sql_builder（纯函数）
-WHERE (t199.tag_value = 3 OR ((t476 >> 2) & 1 = 1))  ← 合成字段自动展开
-  AND t48.tag_value > 5
+WHERE (t199.value = 3 OR ((t476 >> 2) & 1 = 1))  ← 合成字段自动展开
+  AND t48.value > 5
 ```
 
 ---
@@ -251,18 +251,18 @@ WHERE cr.version_id = %(version_id)s
 
 ### 字段类型 → SQL 规则
 
-所有 tag 字段统一用 `EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N AND t.tag_value <op> <param>)` 模式，合成字段附加额外子句（如职业同时检查 tag 199 + tag 476 bitmask）。
+所有 tag 字段统一用 `EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N AND t.value <op> <param>)` 模式，合成字段附加额外子句（如职业同时检查 tag 199 + tag 476 bitmask）。
 
 | 值格式 | SQL 模式 |
 |--------|---------|
-| number / enum | `EXISTS ... t.tag_value = %(p)s` |
-| number + op (`>`, `<`, `>=`, `<=`) | `EXISTS ... t.tag_value <op> %(p)s` |
-| `n-m` | `EXISTS ... t.tag_value BETWEEN %(p1)s AND %(p2)s` |
-| `n|m|...` | `EXISTS ... t.tag_value IN (%(p1)s, %(p2)s, ...)` |
-| boolean `true` | `EXISTS ... t.tag_value = 1` |
-| boolean `false` | `EXISTS ... t.tag_value = 0` 或 `NOT EXISTS`（视语义） |
+| number / enum | `EXISTS ... t.value = %(p)s` |
+| number + op (`>`, `<`, `>=`, `<=`) | `EXISTS ... t.value <op> %(p)s` |
+| `n-m` | `EXISTS ... t.value BETWEEN %(p1)s AND %(p2)s` |
+| `n|m|...` | `EXISTS ... t.value IN (%(p1)s, %(p2)s, ...)` |
+| boolean `true` | `EXISTS ... t.value = 1` |
+| boolean `false` | `EXISTS ... t.value = 0` 或 `NOT EXISTS`（视语义） |
 | `null` | `NOT EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N)` |
-| `n?` | `(EXISTS ... t.tag_value = n) OR NOT EXISTS (... t.tag_id = N)` |
+| `n?` | `(EXISTS ... t.value = n) OR NOT EXISTS (... t.tag_id = N)` |
 
 card_raw locale_text 字段（如 `name`）和 card_text 字段跨中英文双 locale 匹配（子串 ILIKE、精确 =、前缀 ILIKE）。set / special 字段直接取 `card_raw` 列（`cr.set_id`、`cr.dbf_id`、`cr.guid`）。
 

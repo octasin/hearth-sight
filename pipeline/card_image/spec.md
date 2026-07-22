@@ -69,7 +69,7 @@ Python 层产出：
 
 变化判断（四个维度，全走独立表，不碰 card_raw JSONB）：
 - 新卡：`dbf_id` 在上一版本 card_raw 中不存在
-- `card_tag` 变化：同 `(dbf_id, tag_id)` 的 `tag_value IS DISTINCT FROM`，或 tag 数量变化
+- `card_tag` 变化：同 `(dbf_id, tag_id)` 的 `value IS DISTINCT FROM`，或 tag 数量变化
 - `card_text.export_text` 变化（任意 locale 的 IS DISTINCT FROM）
 - `card_raw.name` 变化（任意 locale 的 IS DISTINCT FROM）
 

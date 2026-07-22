@@ -285,7 +285,7 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
       "name": "露娜的口袋银河",
       "guid": "ULD_156",
       "text": "在本回合中，你的所有随从的法力值消耗为（1）点。",
-      "tag_value": 7,
+      "value": 7,
       "value_display": "MAGE [7]",
       "has_image": true
     }
