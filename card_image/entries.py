@@ -9,8 +9,9 @@ class Card:
     dbf_id: int
     guid: str
     set_id: int | None
-    tags: dict[str, int]  # {tagId: tagValue, ...}
-    card_type: int        # tag 202 value
+    tags: dict[str, int]   # {tagId: tagValue, ...}
+    card_type: int         # tag 202 value
+    export_text_zhcn: str | None = None
 
 
 @dataclass
@@ -52,6 +53,7 @@ def load_cards(conn, version_id, dbf_ids):
         raw = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
 
     all_tags = _load_all_tags(conn, version_id, list(sorted(dbf_ids)))
+    export_texts = _load_export_texts(conn, version_id, list(sorted(dbf_ids)))
 
     cards = []
     for dbf_id in sorted(dbf_ids):
@@ -62,12 +64,14 @@ def load_cards(conn, version_id, dbf_ids):
             continue
         tags = all_tags.get(dbf_id, {})
         card_type = tags.get("202", 0)
+        export_text = export_texts.get(dbf_id)
         cards.append(Card(
             dbf_id=dbf_id,
             guid=guid,
             set_id=set_id,
             tags=tags,
             card_type=card_type,
+            export_text_zhcn=export_text,
         ))
     return cards
 
@@ -89,6 +93,22 @@ def _load_all_tags(conn, version_id, dbf_ids):
         for dbf_id, tag_id, tag_value in cur.fetchall():
             tags.setdefault(dbf_id, {})[str(tag_id)] = tag_value
         return tags
+
+
+def _load_export_texts(conn, version_id, dbf_ids):
+    """Load zhCN export_text for given card IDs from card_text table.
+
+    Returns {dbf_id: str}.
+    """
+    if not dbf_ids:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT dbf_id, (export_text)."zhCN"
+            FROM card_text
+            WHERE version_id = %s AND dbf_id = ANY(%s)
+        """, (version_id, dbf_ids))
+        return {dbf_id: text for dbf_id, text in cur.fetchall() if text}
 
 
 # ── Variant rules ─────────────────────────────────────────────────────────────
@@ -175,6 +195,8 @@ def generate_entries(cards, blacklist_dbf_ids=None):
             "tags": card.tags,
             "dbf_id": card.dbf_id,
         }
+        if card.export_text_zhcn:
+            base["cardText"] = card.export_text_zhcn
 
         for suffix, use_hero, use_bg in _get_variants(card):
             entries.append({

@@ -2,10 +2,10 @@
    card_detail_component.js — reusable card detail renderer
 
    Exposes window.CardDetail with:
-     CardDetail.render(container, dbfId)  — fetch + render into container
-     CardDetail.clear(container)          — remove rendered content
+     CardDetail.render(container, dbfId, opts?) — fetch + render; opts.defaultTab = 'raw'|'text'
+     CardDetail.clear(container)               — remove rendered content
 
-   Accordion layout: Tag (open) → Set (closed) → Card (closed).
+   Tabs: raw (accordion: Card → Set → Tag, Tag open) | text (text_builder_type + text variants).
    Tag rows are clickable — opens tag_editor in new window.
    Requires card_detail.css to be loaded on the page.
    ============================================================ */
@@ -70,21 +70,23 @@
 
 
   // ── Render ──
-  function render(container, dbfId) {
-    container.innerHTML = '<div class="card-detail" style="height:100%;"><div class="card-subheader">加载中...</div><div class="card-detail-row"><div class="card-detail-image"><div class="cd-no-img"><span>加载中...</span></div></div><div class="card-detail-body"><div class="detail-tabs"><span class="detail-tab active">raw</span></div><div class="detail-tab-content" style="display:flex;align-items:center;justify-content:center;color:var(--color-text-muted);height:100%;">加载中...</div></div></div></div>';
+  function render(container, dbfId, opts) {
+    opts = opts || {};
 
     fetch('/api/cards/' + encodeURIComponent(dbfId))
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
-      .then(function (data) { buildDOM(container, data); })
+      .then(function (data) { buildDOM(container, data, opts); })
       .catch(function (e) {
         container.innerHTML = '<div class="card-detail" style="height:100%;"><div class="card-detail-body" style="border-left:none;display:flex;align-items:center;justify-content:center;padding:40px;color:var(--color-status-error);">加载失败: ' + esc(e.message) + '</div></div>';
       });
   }
 
-  function buildDOM(container, data) {
+  function buildDOM(container, data, opts) {
+    opts = opts || {};
+    var activeTab = opts.defaultTab || 'raw';
     var html = '';
 
     // ── Left: card image ──
@@ -127,32 +129,28 @@
 
     html += '</div>'; // end left panel
 
-    // ── Right: tab bar + accordion ──
+    // ── Right: tab bar + panes ──
     html += '<div class="card-detail-body">';
-    html += '<div class="detail-tabs"><span class="detail-tab active">raw</span></div>';
+    html += '<div class="detail-tabs"><span class="detail-tab' + (activeTab === 'raw' ? ' active' : '') + '" data-tab="raw">raw</span><span class="detail-tab' + (activeTab === 'text' ? ' active' : '') + '" data-tab="text">text</span></div>';
     html += '<div class="detail-tab-content">';
+
+    // ── Raw pane (accordion) ──
+    html += '<div class="cd-pane' + (activeTab === 'raw' ? ' active' : '') + '" id="cd-pane-raw">';
     html += '<div class="accordion-sections">';
 
-    // ── Tag section (default open) ──
-    var tagCount = data.tags ? data.tags.length : 0;
-    html += '<div class="accordion-section open">';
-    html += '<div class="accordion-header">Tag<span class="accordion-count">(' + tagCount + ')</span></div>';
+    // ── Card section (default collapsed) ──
+    html += '<div class="accordion-section">';
+    html += '<div class="accordion-header">Card</div>';
     html += '<div class="accordion-body"><div class="accordion-body-inner">';
-    if (tagCount > 0) {
-      data.tags.forEach(function (t) {
-        var labelStr = formatTagLabel(t);
-        var tip = [t.name, t.display_name, labelStr].filter(Boolean).join(' · ');
-        html += '<div class="tag-row" data-tag-id="' + t.id + '" title="' + esc(tip) + '">';
-        html += '<span class="tid">' + esc(t.id) + '</span>';
-        html += '<span class="tval">' + esc(t.value) + '</span>';
-        html += '<span class="tlabel">' + (labelStr ? esc(labelStr) : '') + '</span>';
-        html += '<span class="tname">' + esc(t.name || '') + '</span>';
-        html += '<span class="tdname">' + (t.display_name ? esc(t.display_name) : '') + '</span>';
-        html += '<span class="ttype">' + esc(t.type) + '</span>';
-        html += '</div>';
+    if (data.asset_data) {
+      html += '<table class="card-info-table">';
+      Object.keys(data.asset_data).forEach(function (k) {
+        if (data.asset_data[k] == null || k === 'set_id') return;
+        html += '<tr><td class="ci-key">' + esc(k) + '</td><td class="ci-val">' + esc(data.asset_data[k]) + '</td></tr>';
       });
+      html += '</table>';
     } else {
-      html += '<p style="color:var(--color-text-muted);">无 tag 数据</p>';
+      html += '<p style="color:var(--color-text-muted);">无数据</p>';
     }
     html += '</div></div></div>';
 
@@ -181,23 +179,67 @@
     }
     html += '</div></div></div>';
 
-    // ── Card section (default collapsed) ──
-    html += '<div class="accordion-section">';
-    html += '<div class="accordion-header">Card</div>';
+    // ── Tag section (default open) ──
+    var tagCount = data.tags ? data.tags.length : 0;
+    html += '<div class="accordion-section open">';
+    html += '<div class="accordion-header">Tag<span class="accordion-count">(' + tagCount + ')</span></div>';
     html += '<div class="accordion-body"><div class="accordion-body-inner">';
-    if (data.asset_data) {
-      html += '<table class="card-info-table">';
-      Object.keys(data.asset_data).forEach(function (k) {
-        if (data.asset_data[k] == null || k === 'set_id') return;
-        html += '<tr><td class="ci-key">' + esc(k) + '</td><td class="ci-val">' + esc(data.asset_data[k]) + '</td></tr>';
+    if (tagCount > 0) {
+      data.tags.forEach(function (t) {
+        var labelStr = formatTagLabel(t);
+        var tip = [t.name, t.display_name, labelStr].filter(Boolean).join(' · ');
+        html += '<div class="tag-row" data-tag-id="' + t.id + '" title="' + esc(tip) + '">';
+        html += '<span class="tid">' + esc(t.id) + '</span>';
+        html += '<span class="tval">' + esc(t.value) + '</span>';
+        html += '<span class="tlabel">' + (labelStr ? esc(labelStr) : '') + '</span>';
+        html += '<span class="tname">' + esc(t.name || '') + '</span>';
+        html += '<span class="tdname">' + (t.display_name ? esc(t.display_name) : '') + '</span>';
+        html += '<span class="ttype">' + esc(t.type) + '</span>';
+        html += '</div>';
       });
-      html += '</table>';
     } else {
-      html += '<p style="color:var(--color-text-muted);">无数据</p>';
+      html += '<p style="color:var(--color-text-muted);">无 tag 数据</p>';
     }
     html += '</div></div></div>';
 
     html += '</div>'; // end accordion-sections
+    html += '</div>'; // end raw pane
+
+    // ── Text pane ──
+    html += '<div class="cd-pane' + (activeTab === 'text' ? ' active' : '') + '" id="cd-pane-text">';
+    html += '<div class="text-fields">';
+    if (data.card_text) {
+      var ct = data.card_text;
+      html += '<div class="text-field">';
+      html += '<div class="text-field-label">text_builder_type</div>';
+      html += '<div class="text-field-value">' + esc(ct.text_builder_type) + '</div>';
+      html += '</div>';
+
+      html += '<div class="text-field">';
+      html += '<div class="text-field-label">raw_text</div>';
+      html += '<pre class="text-field-pre">' + esc(ct.raw_text || '') + '</pre>';
+      html += '</div>';
+
+      html += '<div class="text-field">';
+      html += '<div class="text-field-label">html_text</div>';
+      html += '<div class="text-field-html">' + (ct.html_text || '') + '</div>';
+      html += '</div>';
+
+      html += '<div class="text-field">';
+      html += '<div class="text-field-label">export_text</div>';
+      html += '<pre class="text-field-pre">' + esc(ct.export_text || '') + '</pre>';
+      html += '</div>';
+
+      html += '<div class="text-field">';
+      html += '<div class="text-field-label">plain_text</div>';
+      html += '<pre class="text-field-pre">' + esc(ct.plain_text || '') + '</pre>';
+      html += '</div>';
+    } else {
+      html += '<p style="color:var(--color-text-muted);padding:12px 0;">无文本数据</p>';
+    }
+    html += '</div>'; // end text-fields
+    html += '</div>'; // end text pane
+
     html += '</div>'; // end detail-tab-content
     html += '</div>'; // end card-detail-body
     html += '</div>'; // end card-detail-row
@@ -212,6 +254,18 @@
 
     // Wire up accordion toggles
     setupAccordion(container);
+
+    // Wire up tab switching
+    container.querySelectorAll('.detail-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var tabName = this.dataset.tab;
+        container.querySelectorAll('.detail-tab').forEach(function (t) { t.classList.remove('active'); });
+        this.classList.add('active');
+        container.querySelectorAll('.cd-pane').forEach(function (p) { p.classList.remove('active'); });
+        var pane = container.querySelector('#cd-pane-' + tabName);
+        if (pane) pane.classList.add('active');
+      });
+    });
 
     // Wire up tag row clicks → open tag editor in new window
     container.querySelectorAll('.tag-row').forEach(function (row) {

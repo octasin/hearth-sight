@@ -319,9 +319,9 @@ def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, t
 
 
 def _preserve_player_log(batch_index, issue_count, crashed, tracker):
-    """Copy Player.log and Player-prev.log to logs/pipeline/ for diagnosis."""
+    """Copy Player.log and Player-prev.log to logs/card_image/ for diagnosis."""
     from src.infra.paths import paths
-    log_dir = paths.root() / "logs" / "pipeline"
+    log_dir = paths.root() / "logs" / "card_image"
     log_dir.mkdir(parents=True, exist_ok=True)
 
     tag = "crash" if crashed else f"missing{issue_count}"

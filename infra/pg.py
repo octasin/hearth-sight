@@ -473,3 +473,51 @@ def diagnose(logger: logging.Logger | None = None, full: bool = False) -> None:
             logger.info("[pg diagnose] last startup was crash recovery — consider diagnose(full=True)")
         elif was_recovery is None:
             logger.info("[pg diagnose] cannot determine whether last startup was crash recovery")
+
+
+# ── pipeline_meta helpers ──────────────────────────────────────────────────
+
+DDL_PIPELINE_META = """
+    CREATE TABLE IF NOT EXISTS pipeline_meta (
+        table_name   TEXT PRIMARY KEY,
+        version_name TEXT NOT NULL,
+        core_hash    TEXT NOT NULL,
+        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+"""
+
+
+def ensure_pipeline_meta(conn):
+    """Create pipeline_meta table if it doesn't exist."""
+    with conn.cursor() as cur:
+        cur.execute(DDL_PIPELINE_META)
+    conn.commit()
+
+
+def pipeline_meta_is_fresh(conn, table_name, version_name, core_hash) -> bool:
+    """Check if pipeline_meta is up to date for the given table. Returns True to skip."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = %s",
+            (table_name,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return False
+    meta_version, meta_hash = row
+    return meta_version == version_name and meta_hash == core_hash
+
+
+def upsert_pipeline_meta(conn, table_name, version_name, core_hash):
+    """Insert or update pipeline_meta for the given table."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
+            "VALUES (%s, %s, %s, now()) "
+            "ON CONFLICT (table_name) DO UPDATE SET "
+            "    version_name = EXCLUDED.version_name, "
+            "    core_hash = EXCLUDED.core_hash, "
+            "    refreshed_at = now()",
+            (table_name, version_name, core_hash),
+        )
+    conn.commit()

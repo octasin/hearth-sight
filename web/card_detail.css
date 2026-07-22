@@ -101,7 +101,7 @@
   color: var(--color-text-muted);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  cursor: default; user-select: none;
+  cursor: pointer; user-select: none;
   white-space: nowrap;
 }
 .detail-tab.active {
@@ -114,6 +114,43 @@
   flex: 1; min-height: 0;
   display: flex; flex-direction: column;
   overflow: hidden;
+}
+
+/* Tab panes inside detail-tab-content */
+.cd-pane { display: none; }
+.cd-pane.active { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+
+/* ── Text fields (text tab) ── */
+.text-fields {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  padding: 12px 16px;
+}
+.text-field { margin-bottom: 16px; }
+.text-field-label {
+  font-size: 10px; font-weight: 700; color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+.text-field-value {
+  font-size: var(--text-sm); font-family: var(--font-mono);
+  color: var(--color-text);
+}
+.text-field-pre {
+  font-family: var(--font-mono); font-size: var(--text-sm);
+  background: var(--color-surface-hover); color: var(--color-text);
+  padding: 10px 12px; border-radius: var(--radius-xs);
+  white-space: pre-wrap; overflow-x: auto;
+  line-height: 1.5; margin: 0;
+}
+.text-field-html {
+  font-size: var(--text-base);
+  color: var(--color-text);
+  line-height: 1.6;
+  padding: 10px 12px;
+  background: var(--color-surface-hover);
+  border-radius: var(--radius-xs);
 }
 
 /* ── Right: accordion ── */

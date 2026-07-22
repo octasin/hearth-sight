@@ -5,7 +5,7 @@ import psycopg2
 from src.infra.dbf import dbf
 from src.infra.locale_text import LOCALES, build_locale_text, _pg_escape
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import ensure_pipeline_meta, get_pg_connection_with_retry, pipeline_meta_is_fresh, upsert_pipeline_meta
 from src.infra.strings import strings
 
 DDL_LOCALE_TEXT_TYPE = """
@@ -28,15 +28,6 @@ DDL_KEYWORD_TEXT = """
         ref_text   locale_text NOT NULL,
         note       TEXT NOT NULL DEFAULT '',
         sort_order INTEGER NOT NULL DEFAULT 0
-    )
-"""
-
-DDL_PIPELINE_META = """
-    CREATE TABLE IF NOT EXISTS pipeline_meta (
-        table_name   TEXT PRIMARY KEY,
-        version_name TEXT NOT NULL,
-        core_hash    TEXT NOT NULL,
-        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
 """
 
@@ -74,8 +65,8 @@ def step_connect(tracker):
     with conn.cursor() as cur:
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_KEYWORD_TEXT)
-        cur.execute(DDL_PIPELINE_META)
     conn.commit()
+    ensure_pipeline_meta(conn)
     return conn
 
 
@@ -100,23 +91,11 @@ def step_get_version(conn, tracker):
 
 def step_check_version(conn, version_name, core_hash, tracker):
     """Check if keyword_text is already up to date. Returns True to skip."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'keyword_text'"
-        )
-        row = cur.fetchone()
-
-    if row is None:
-        tracker.info("keyword_text: first run, no pipeline_meta record")
-        return False
-
-    meta_version, meta_hash = row
-    if meta_version == version_name and meta_hash == core_hash:
+    fresh = pipeline_meta_is_fresh(conn, "keyword_text", version_name, core_hash)
+    if fresh:
         tracker.info(f"keyword_text already up to date ({version_name} / {core_hash})")
         return True
-
-    tracker.info(f"keyword_text outdated — meta: {meta_version} / {meta_hash}, "
-                 f"current: {version_name} / {core_hash}")
+    tracker.info("keyword_text outdated, will refresh")
     return False
 
 
@@ -231,15 +210,5 @@ def _build_lt_silent(global_txts, global_key, missed):
 
 def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
-            "VALUES ('keyword_text', %s, %s, now()) "
-            "ON CONFLICT (table_name) DO UPDATE SET "
-            "    version_name = EXCLUDED.version_name, "
-            "    core_hash = EXCLUDED.core_hash, "
-            "    refreshed_at = now()",
-            (version_name, core_hash),
-        )
-    conn.commit()
+    upsert_pipeline_meta(conn, "keyword_text", version_name, core_hash)
     tracker.info("pipeline_meta updated for keyword_text")

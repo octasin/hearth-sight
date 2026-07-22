@@ -38,7 +38,11 @@ REGEN_QUEUE_PATH = CARD_IMAGES_DIR / "regeneration_queue.toml"
 MIN_FREE_DISK_GB = 10
 
 
+CARD_IMAGE_LOG_DIR = PROJECT_ROOT / "logs" / "card_image"
+
+
 def run():
+    _clean_batch_logs()
     logger = setup_logger("card_image")
     tracker = ErrorTracker(logger)
 
@@ -355,6 +359,17 @@ def step_process_regeneration_queue(scope, dbf_ids, tracker):
     from src.card_image.regen import clear_queue
     clear_queue()
     tracker.info("Regeneration queue cleared")
+
+
+def _clean_batch_logs():
+    """Remove stale player_batch_* logs from logs/card_image/."""
+    if not CARD_IMAGE_LOG_DIR.is_dir():
+        return
+    for f in CARD_IMAGE_LOG_DIR.glob("player_batch_*"):
+        try:
+            f.unlink()
+        except OSError:
+            pass
 
 
 def _check_disk_space(tracker):

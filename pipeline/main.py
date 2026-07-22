@@ -1,8 +1,10 @@
 import importlib
 import sys
 from collections import deque
+from datetime import datetime
+from pathlib import Path
 
-from src.infra.logging import setup_logger, ErrorTracker
+from src.infra.logging import setup_logger, ErrorTracker, set_pipeline_run_dir, rotate_pipeline_logs
 
 # (name, display_name, dependencies, module_path)
 #
@@ -51,6 +53,8 @@ STEPS = [
 
 
 def run():
+    run_dir = Path("logs/pipeline") / datetime.now().strftime("%Y-%m-%d_%H-%M")
+    set_pipeline_run_dir(run_dir)
     logger = setup_logger("pipeline")
     tracker = ErrorTracker(logger)
     tracker.info("Pipeline started")
@@ -59,20 +63,22 @@ def run():
     order = _topological_order(step_map)
 
     results = []
-    for name in order:
-        display, _, module_path = step_map[name]
+    try:
+        for name in order:
+            display, _, module_path = step_map[name]
 
-        if module_path is None:
-            tracker.info(f"[{display}] skipped — not implemented")
-            results.append((name, "not_implemented"))
-            continue
+            if module_path is None:
+                tracker.info(f"[{display}] skipped — not implemented")
+                results.append((name, "not_implemented"))
+                continue
 
-        tracker.info(f"[{display}] running...")
-        status = _run_step(name, module_path, tracker)
-        results.append((name, status))
-
-    _report(results, tracker)
-    tracker.summary_and_exit()
+            tracker.info(f"[{display}] running...")
+            status = _run_step(name, module_path, tracker)
+            results.append((name, status))
+    finally:
+        _report(results, tracker)
+        rotate_pipeline_logs(max_keep=5)
+        tracker.summary_and_exit()
 
 
 def _topological_order(step_map):

@@ -4,6 +4,11 @@ ErrorTracker does NOT inherit InfraModule. It serves a different role:
 accumulating errors and emitting summary/fatal logic — not returning
 error-or-data to callers. It is consumed by every pipeline step regardless
 of whether the step uses InfraModule sentinels, exceptions, or None returns.
+
+Pipeline step logs are written into a per-run directory under logs/pipeline/.
+The orchestrator calls set_pipeline_run_dir() before running steps, so each
+step's setup_logger(name) automatically lands in the right directory. When no
+run dir is set (standalone scripts), the log_dir parameter is used directly.
 """
 
 import logging
@@ -13,13 +18,57 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+_active_pipeline_run_dir: Path | None = None
+
+
+def set_pipeline_run_dir(run_dir: str | Path):
+    """Set the active pipeline run directory for all subsequent setup_logger calls."""
+    global _active_pipeline_run_dir
+    _active_pipeline_run_dir = Path(run_dir)
+
+
+def rotate_pipeline_logs(max_keep: int = 5):
+    """Remove old pipeline run directories, keeping the ``max_keep`` most recent."""
+    base = Path("logs/pipeline")
+    if not base.is_dir():
+        return
+    dirs = sorted(
+        [d for d in base.iterdir() if d.is_dir() and _is_timestamp_dir(d.name)],
+        reverse=True,
+    )
+    for stale in dirs[max_keep:]:
+        _rmtree(stale)
+
+
+def _is_timestamp_dir(name: str) -> bool:
+    """Check if a directory name matches the YYYY-MM-DD_HH-MM pattern."""
+    if len(name) != 16 or name[10] != "_":
+        return False
+    try:
+        datetime.strptime(name, "%Y-%m-%d_%H-%M")
+        return True
+    except ValueError:
+        return False
+
+
+def _rmtree(dirpath: Path):
+    """Remove a directory tree, ignoring errors."""
+    import shutil
+    try:
+        shutil.rmtree(dirpath)
+    except OSError:
+        pass
+
 
 def setup_logger(name: str, log_dir: str = "logs/pipeline") -> logging.Logger:
     logger = logging.getLogger(name)
+    # Clear handlers on re-entry (pipeline may import + run a step multiple times)
+    logger.handlers.clear()
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
 
-    log_path = Path(log_dir) / f"{name}.log"
+    effective_dir = _active_pipeline_run_dir or Path(log_dir)
+    log_path = Path(effective_dir) / f"{name}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     # File handler: DEBUG

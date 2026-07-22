@@ -11,7 +11,7 @@ import psycopg2
 
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import ensure_pipeline_meta, pipeline_meta_is_fresh, upsert_pipeline_meta, get_pg_connection_with_retry
 
 DDL_CARD_RACE = """
     DROP TABLE IF EXISTS card_race;
@@ -21,16 +21,6 @@ DDL_CARD_RACE = """
         sort_order INTEGER NOT NULL DEFAULT -1
     )
 """
-
-DDL_PIPELINE_META = """
-    CREATE TABLE IF NOT EXISTS pipeline_meta (
-        table_name   TEXT PRIMARY KEY,
-        version_name TEXT NOT NULL,
-        core_hash    TEXT NOT NULL,
-        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-"""
-
 
 FULL_CS = Path("artifacts/full_cs")
 
@@ -64,9 +54,7 @@ def step_connect(tracker):
     except (psycopg2.Error, RuntimeError) as e:
         tracker.fatal(f"PG connection failed: {e}", "card_race 失败", f"PG 连接失败: {e}")
 
-    with conn.cursor() as cur:
-        cur.execute(DDL_PIPELINE_META)
-    conn.commit()
+    ensure_pipeline_meta(conn)
     return conn
 
 
@@ -91,23 +79,10 @@ def step_get_version(conn, tracker):
 
 def step_check_version(conn, version_name, core_hash, tracker):
     """Check if card_race is already up to date. Returns True to skip."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'card_race'"
-        )
-        row = cur.fetchone()
-
-    if row is None:
-        tracker.info("card_race: first run, no pipeline_meta record")
-        return False
-
-    meta_version, meta_hash = row
-    if meta_version == version_name and meta_hash == core_hash:
+    if pipeline_meta_is_fresh(conn, "card_race", version_name, core_hash):
         tracker.info(f"card_race already up to date ({version_name} / {core_hash})")
         return True
-
-    tracker.info(f"card_race outdated — meta: {meta_version} / {meta_hash}, "
-                 f"current: {version_name} / {core_hash}")
+    tracker.info(f"card_race: will refresh ({version_name} / {core_hash})")
     return False
 
 
@@ -224,15 +199,5 @@ def step_write(conn, records, sort_order_map, tracker):
 
 def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
-            "VALUES ('card_race', %s, %s, now()) "
-            "ON CONFLICT (table_name) DO UPDATE SET "
-            "    version_name = EXCLUDED.version_name, "
-            "    core_hash = EXCLUDED.core_hash, "
-            "    refreshed_at = now()",
-            (version_name, core_hash),
-        )
-    conn.commit()
+    upsert_pipeline_meta(conn, "card_race", version_name, core_hash)
     tracker.info("pipeline_meta updated for card_race")

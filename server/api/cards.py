@@ -289,6 +289,28 @@ def get_card_detail(dbf_id: int):
                 else:
                     status = "unchanged"
 
+        # ── Card text ──
+        cur.execute(
+            """SELECT text_builder_type,
+                      (raw_text)."zhCN",
+                      (html_text)."zhCN",
+                      (export_text)."zhCN",
+                      (plain_text)."zhCN"
+               FROM card_text
+               WHERE dbf_id = %s AND version_id = %s""",
+            (dbf_id, version_id),
+        )
+        text_row = cur.fetchone()
+        card_text = None
+        if text_row:
+            card_text = {
+                "text_builder_type": text_row[0],
+                "raw_text": text_row[1],
+                "html_text": text_row[2],
+                "export_text": text_row[3],
+                "plain_text": text_row[4],
+            }
+
         # ── Set info ──
         set_info = None
         if set_id is not None:
@@ -316,6 +338,7 @@ def get_card_detail(dbf_id: int):
             "has_image": has_image,
             "asset_data": asset_data,
             "set_info": set_info,
+            "card_text": card_text,
         }
 
     finally:

@@ -8,7 +8,7 @@ from src.infra.enum_extractor import enum_extractor
 from src.infra.game_strings import game_strings
 from src.infra.locale_text import LOCALES, build_locale_text
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import get_pg_connection_with_retry, ensure_pipeline_meta, pipeline_meta_is_fresh, upsert_pipeline_meta
 
 DDL_LOCALE_TEXT_TYPE = """
     DO $$ BEGIN
@@ -31,16 +31,6 @@ DDL_TAG_ENUM = """
         PRIMARY KEY (enum_class, variant, value)
     )
 """
-
-DDL_PIPELINE_META = """
-    CREATE TABLE IF NOT EXISTS pipeline_meta (
-        table_name   TEXT PRIMARY KEY,
-        version_name TEXT NOT NULL,
-        core_hash    TEXT NOT NULL,
-        refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-"""
-
 
 def run():
     logger = setup_logger("tag_enum")
@@ -78,8 +68,8 @@ def step_connect(tracker):
     with conn.cursor() as cur:
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_TAG_ENUM)
-        cur.execute(DDL_PIPELINE_META)
     conn.commit()
+    ensure_pipeline_meta(conn)
     return conn
 
 
@@ -104,23 +94,11 @@ def step_get_version(conn, tracker):
 
 def step_check_version(conn, version_name, core_hash, tracker):
     """Check if tag_enum is already up to date. Returns True to skip."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT version_name, core_hash FROM pipeline_meta WHERE table_name = 'tag_enum'"
-        )
-        row = cur.fetchone()
-
-    if row is None:
-        tracker.info("tag_enum: first run, no pipeline_meta record")
-        return False
-
-    meta_version, meta_hash = row
-    if meta_version == version_name and meta_hash == core_hash:
+    fresh = pipeline_meta_is_fresh(conn, "tag_enum", version_name, core_hash)
+    if fresh:
         tracker.info(f"tag_enum already up to date ({version_name} / {core_hash})")
         return True
-
-    tracker.info(f"tag_enum outdated — meta: {meta_version} / {meta_hash}, "
-                 f"current: {version_name} / {core_hash}")
+    tracker.info("tag_enum outdated, will refresh")
     return False
 
 
@@ -309,17 +287,7 @@ def _build_lt(global_txts, global_key, enum_name, missed):
 
 def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at) "
-            "VALUES ('tag_enum', %s, %s, now()) "
-            "ON CONFLICT (table_name) DO UPDATE SET "
-            "    version_name = EXCLUDED.version_name, "
-            "    core_hash = EXCLUDED.core_hash, "
-            "    refreshed_at = now()",
-            (version_name, core_hash),
-        )
-    conn.commit()
+    upsert_pipeline_meta(conn, "tag_enum", version_name, core_hash)
     tracker.info("pipeline_meta updated for tag_enum")
 
 
