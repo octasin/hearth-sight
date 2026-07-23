@@ -150,7 +150,7 @@ input { font: inherit; outline: none; }
 
 <script>
 var STATUSES = ['new', 'pending', 'done', 'review', 'retired'];
-var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'ignored'];
 
 var state = {
   search: '', sort: 'id', order: 'asc',
@@ -161,6 +161,7 @@ var state = {
 };
 var restoreTarget = null; // tag ID to auto-load towards, cleared once found
 var highlightedId = null; // tag ID to re-highlight after each render, persists across renders
+var _scrollToHl = false; // set on filter change → scroll to highlightedId in next render
 
 // ── List state save/restore ──
 function saveListState(clickedId) {
@@ -200,7 +201,7 @@ function buildChips(parentId, options, selected) {
       }
 
       buildChips(parentId, options, selected);
-      state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
+      state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; _scrollToHl = true; loadPage('down', highlightedId || undefined);
     });
     el.appendChild(chip);
   });
@@ -212,14 +213,14 @@ document.getElementById('search').addEventListener('input', function() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(function() {
     state.search = document.getElementById('search').value;
-    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
+    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; _scrollToHl = true; loadPage('down', highlightedId || undefined);
   }, 300);
 });
 
 // ── Hide zero toggle ──
 document.getElementById('toggle-zero-check').addEventListener('change', function() {
   state.hideZero = this.checked;
-  state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
+  state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; _scrollToHl = true; loadPage('down', highlightedId || undefined);
 });
 
 // ── Sort ──
@@ -228,7 +229,7 @@ document.querySelectorAll('th[data-sort]').forEach(function(th) {
     var s = this.dataset.sort;
     if (state.sort === s) state.order = state.order === 'asc' ? 'desc' : 'asc';
     else { state.sort = s; state.order = 'asc'; }
-    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; loadPage();
+    state.firstPage = null; state.rows = []; state.hasMore = true; state.hasLess = false; _scrollToHl = true; loadPage('down', highlightedId || undefined);
     document.querySelectorAll('th').forEach(function(h) { h.classList.remove('sorted'); });
     this.classList.add('sorted');
   });
@@ -352,10 +353,12 @@ function render(dir) {
   });
 
   // Re-apply highlight after every render (DOM was rebuilt)
-  if (highlightedId) {
-    var hlRow = document.getElementById('tbody').querySelector('tr[data-id="' + highlightedId + '"]');
-    if (hlRow) hlRow.classList.add('hl');
+  var hlRow = highlightedId ? document.getElementById('tbody').querySelector('tr[data-id="' + highlightedId + '"]') : null;
+  if (hlRow) {
+    hlRow.classList.add('hl');
+    if (_scrollToHl) { hlRow.scrollIntoView({block: 'center'}); }
   }
+  _scrollToHl = false;
 
   // Restore: scroll to and highlight target tag (already loaded via near_id)
   if (restoreTarget) {

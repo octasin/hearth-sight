@@ -89,7 +89,7 @@
     var activeTab = opts.defaultTab || 'raw';
     var html = '';
 
-    // ── Left: card image(s) — variant order: hero → bgs → normal ──
+    // ── Left: card image carousel — variant order: hero → bgs → normal ──
     html += '<div class="card-detail-row">';
     html += '<div class="card-detail-image">';
 
@@ -100,13 +100,27 @@
 
     if (variants.length === 0) {
       html += '<div class="cd-no-img"><span>#' + esc(data.dbf_id) + '</span></div>';
+    } else if (variants.length === 1) {
+      html += '<div class="cd-img-stage">';
+      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp" alt="' + esc(data.dbf_id) + (variants[0].label ? ' ' + variants[0].label : '') + '" loading="lazy">';
+      if (variants[0].label) {
+        html += '<span class="cd-variant-badge">' + esc(variants[0].label) + '</span>';
+      }
+      html += '</div>';
     } else {
-      variants.forEach(function (v) {
-        html += '<div class="cd-img-variant">';
-        if (v.label) html += '<span class="cd-variant-label">' + esc(v.label) + '</span>';
-        html += '<img src="/images/current/' + data.dbf_id + v.suffix + '.webp" alt="" loading="lazy">';
-        html += '</div>';
+      html += '<div class="cd-img-carousel">';
+      html += '<button class="cd-img-nav cd-img-prev" disabled>‹</button>';
+      html += '<div class="cd-img-stage">';
+      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp" alt="' + esc(data.dbf_id) + ' ' + esc(variants[0].label || 'normal') + '" loading="lazy">';
+      html += '<span class="cd-variant-badge">' + esc(variants[0].label || 'normal') + '</span>';
+      html += '</div>';
+      html += '<button class="cd-img-nav cd-img-next">›</button>';
+      html += '</div>';
+      html += '<div class="cd-img-dots">';
+      variants.forEach(function(v, i) {
+        html += '<span class="cd-dot' + (i === 0 ? ' active' : '') + '" data-variant-idx="' + i + '"></span>';
       });
+      html += '</div>';
     }
 
     // Version info
@@ -227,10 +241,10 @@
     html += '<div class="text-fields">';
     if (data.card_text) {
       var ct = data.card_text;
-      html += '<div class="text-field">';
+      html += '<a class="text-field text-field-link" href="/web/card_text_debug.html?btype=' + ct.text_builder_type + '" target="_blank">';
       html += '<div class="text-field-label">text_builder_type</div>';
-      html += '<div class="text-field-value">' + esc(ct.text_builder_type) + '</div>';
-      html += '</div>';
+      html += '<div class="text-field-value">' + ct.text_builder_type + '</div>';
+      html += '</a>';
 
       html += '<div class="text-field">';
       html += '<div class="text-field-label">raw_text</div>';
@@ -272,6 +286,27 @@
     // Wire up accordion toggles
     setupAccordion(container);
 
+    // Wire up image carousel (2+ variants)
+    if (variants.length > 1) {
+      container._cdVariants = variants;
+      container._cdDbfId = data.dbf_id;
+      container._cdVariantIdx = 0;
+
+      container.querySelector('.cd-img-prev').addEventListener('click', function () {
+        var idx = container._cdVariantIdx;
+        if (idx > 0) switchVariant(container, idx - 1);
+      });
+      container.querySelector('.cd-img-next').addEventListener('click', function () {
+        var idx = container._cdVariantIdx;
+        if (idx < variants.length - 1) switchVariant(container, idx + 1);
+      });
+      container.querySelectorAll('.cd-dot').forEach(function (dot) {
+        dot.addEventListener('click', function () {
+          switchVariant(container, parseInt(this.dataset.variantIdx, 10));
+        });
+      });
+    }
+
     // Wire up tab switching
     container.querySelectorAll('.detail-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
@@ -303,6 +338,32 @@
     container.innerHTML = '';
   }
 
+  // ── Carousel switching ──
+  function switchVariant(container, newIdx) {
+    var variants = container._cdVariants;
+    if (!variants || newIdx < 0 || newIdx >= variants.length) return;
+    container._cdVariantIdx = newIdx;
+
+    var v = variants[newIdx];
+    var img = container.querySelector('.cd-img-stage img');
+    if (img) {
+      img.src = '/images/current/' + container._cdDbfId + v.suffix + '.webp';
+      img.alt = container._cdDbfId + ' ' + (v.label || 'normal');
+    }
+
+    var badge = container.querySelector('.cd-variant-badge');
+    if (badge) badge.textContent = v.label || 'normal';
+
+    container.querySelectorAll('.cd-dot').forEach(function (d, i) {
+      d.classList.toggle('active', i === newIdx);
+    });
+
+    var prev = container.querySelector('.cd-img-prev');
+    var next = container.querySelector('.cd-img-next');
+    if (prev) prev.disabled = (newIdx === 0);
+    if (next) next.disabled = (newIdx === variants.length - 1);
+  }
+
   // ── Regen queue ──
   function queueRegen(dbfId, btn) {
     btn.disabled = true;
@@ -331,5 +392,6 @@
     render: render,
     clear: clear,
     _queueRegen: queueRegen,
+    _switchVariant: switchVariant,
   };
 })();

@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api")
 
 _FULL_CS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "full_cs"
 _BUILDERS_PATH = Path(__file__).resolve().parent.parent.parent / "pipeline" / "card_text" / "renderer" / "builders.py"
+_CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
 
 # ── Builder type metadata ──────────────────────────────────────────────────────
 
@@ -110,21 +111,33 @@ def list_cards(
 
         offset = (page - 1) * per_page
         cur.execute("""
-            SELECT ct.dbf_id, (cad.m_name)."zhCN" AS name
+            SELECT ct.dbf_id, (cad.m_name)."zhCN" AS name, cad.set_id, hp.value AS hero_power_dbf_id
             FROM card_text ct
             JOIN card_asset_data cad ON cad.m_id = ct.dbf_id AND cad.version_id = ct.version_id
             LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id
               AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
+            LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
+              AND hp.version_id = ct.version_id AND hp.tag_id = 380
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND ct.text_builder_type = %s
               AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))
             ORDER BY ct.dbf_id
             LIMIT %s OFFSET %s
         """, (builder_type, per_page, offset))
-        cards = [
-            {"dbf_id": row[0], "name": row[1] or ""}
-            for row in cur.fetchall()
-        ]
+        cards = []
+        for row in cur.fetchall():
+            dbf_id = row[0]
+            hp_id = row[3]
+            cards.append({
+                "dbf_id": dbf_id,
+                "name": row[1] or "",
+                "set_id": row[2],
+                "hero_power_dbf_id": hp_id,
+                "has_image": (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists(),
+                "has_hero_image": (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists(),
+                "has_bgs_image": (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists(),
+                "hero_power_has_image": bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists()),
+            })
         return {"cards": cards, "total": total, "page": page, "per_page": per_page}
     finally:
         con.close()

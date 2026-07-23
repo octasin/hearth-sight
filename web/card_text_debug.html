@@ -243,6 +243,9 @@ var S = {
 };
 
 // ── Init ──
+var initBtype = null;
+var m = location.search.match(/[?&]btype=(\d+)/);
+if (m) initBtype = parseInt(m[1]);
 loadBtypes();
 
 // ── Builder types ──
@@ -252,6 +255,10 @@ function loadBtypes() {
     .then(function(data) {
       S.btypes = data.types;
       renderSidebar();
+      if (initBtype != null) {
+        var found = data.types.some(function(bt) { return bt.type === initBtype; });
+        if (found) selectBtype(initBtype);
+      }
     });
 }
 
@@ -305,14 +312,25 @@ function initCardGrid() {
         .then(function(r) { return r.json(); });
     },
     renderCell: function(c) {
-      return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy"'
-        + ' onerror="this.parentElement.innerHTML=\''
-        + '<span class=no-img>'
+      if (c.set_id === 1453 && c.has_hero_image) {
+        var h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_hero.webp" alt="" loading="lazy">';
+        if (c.hero_power_has_image) {
+          h += '<img class="card-cell-hero-power" src="/images/current/' + c.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
+        }
+        return h + '</div>';
+      }
+      if (c.set_id === 1453 && c.has_bgs_image) {
+        return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_bgs.webp" alt="" loading="lazy"></div>';
+      }
+      if (c.has_image) {
+        return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy"></div>';
+      }
+      return '<span class=no-img>'
         + '<div class=no-img-inner>'
         + '<div class=no-img-id>#' + esc(String(c.dbf_id)) + '</div>'
         + (c.name ? '<div class=no-img-name>' + esc(c.name) + '</div>' : '')
         + '<div class=no-img-spacer></div>'
-        + '</div></span>\'"></div>';
+        + '</div></span>';
     },
     onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
     onContextMenu: function(c) { window.open('/web/card_detail.html?dbf=' + c.dbf_id, '_blank'); },

@@ -267,6 +267,8 @@ def step5c_validation_targets(tags):
 
         if status == "retired":
             continue
+        if tag_type == "ignored":
+            continue
         if status in ("new", "pending") and tag_type != "unknown":
             tags_to_validate.add(tid)
         elif status in ("done", "review"):
@@ -483,6 +485,8 @@ def step6_finalize(tags, version_name, status_changed):
                 tag["status"] = "new"
             else:
                 tag["status"] = "pending"
+        elif tag_type == "ignored":
+            continue
         else:
             tag["status"] = "done"
 

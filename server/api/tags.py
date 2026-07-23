@@ -24,7 +24,7 @@ _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artif
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 VALID_STATUSES = {"new", "pending", "done", "review", "retired"}
-VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id"}
+VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id", "ignored"}
 TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
 
 
@@ -388,10 +388,15 @@ def get_tag_cards(
         cur.execute(f"""
             SELECT ct.dbf_id, ct.origin_value, ct.ref_value,
                    ct.is_power_keyword, ct.is_reference,
-                   (cr.m_name)."zhCN", cr.m_noteminiguid, (ctx.plain_text)."zhCN"
+                   (cr.m_name)."zhCN", cr.m_noteminiguid, cr.set_id,
+                   (ctx.plain_text)."zhCN",
+                   (ctx.html_text)."zhCN" AS html_text,
+                   hp.value AS hero_power_dbf_id
             FROM card_tag ct
             JOIN card_asset_data cr ON cr.m_id = ct.dbf_id AND cr.version_id = ct.version_id
             LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
+            LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
+              AND hp.version_id = ct.version_id AND hp.tag_id = 380
             WHERE ct.version_id = (SELECT MAX(id) FROM version)
               AND {where_clause}
             ORDER BY ct.dbf_id ASC
@@ -408,7 +413,10 @@ def get_tag_cards(
                 "is_reference": row[4],
                 "name": row[5],
                 "guid": row[6],
-                "text": row[7],
+                "set_id": row[7],
+                "text": row[8],
+                "html_text": row[9],
+                "hero_power_dbf_id": row[10],
             })
 
         # Value distribution for filter dropdown
@@ -469,6 +477,10 @@ def get_tag_cards(
                 label = value_labels.get(str(tv))
                 c["value_display"] = f"{label} [{tv}]" if label else f"[ {tv} ]"
             c["has_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}.webp").exists()
+            c["has_hero_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}_hero.webp").exists()
+            c["has_bgs_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}_bgs.webp").exists()
+            hp_id = c.get("hero_power_dbf_id")
+            c["hero_power_has_image"] = bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists())
 
         return {
             "cards": cards,

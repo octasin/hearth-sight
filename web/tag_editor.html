@@ -300,7 +300,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 
 <script>
 // ── Constants ──
-var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'ignored'];
 var TYPE_EXTRA = { enum: 'enum_ref', bitfield: 'bit_enum', bool: 'bool_kind' };
 var BOOL_KINDS = ['undecided', 'eq1', 'ge1'];
 
@@ -726,14 +726,26 @@ function initCardGrid() {
     },
     renderCell: function(c) {
       var h = '';
-      if (c.has_image) {
+      if (c.set_id === 1453 && c.has_hero_image) {
+        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_hero.webp" alt="" loading="lazy">';
+        if (c.hero_power_has_image) {
+          h += '<img class="card-cell-hero-power" src="/images/current/' + c.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
+        }
+        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
+        h += '</div>';
+      } else if (c.set_id === 1453 && c.has_bgs_image) {
+        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_bgs.webp" alt="" loading="lazy">';
+        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
+        h += '</div>';
+      } else if (c.has_image) {
         h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</div>';
       } else {
         h = '<span class="no-img"><div class="no-img-inner">'
-          + '<div class="no-img-name">' + (c.name ? esc(c.name) : '#' + esc(c.dbf_id)) + '</div>'
-          + '<div class="no-img-id">#' + esc(c.dbf_id) + '</div>'
+          + '<div class="no-img-id">#' + esc(c.dbf_id) + ' · ' + esc(c.guid || '') + '</div>'
+          + (c.name ? '<div class="no-img-name">' + esc(c.name) + '</div>' : '')
+          + (c.html_text ? '<div class="no-img-text">' + c.html_text + '</div>' : '')
           + '</div>';
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</span>';
