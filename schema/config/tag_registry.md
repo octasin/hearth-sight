@@ -95,6 +95,7 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 | `subset_id` | 子集 ID 引用 |
 | `tag_id` | tag ID 引用 |
 | `entity_id` | 实体 ID 引用 |
+| `ignored` | 已审阅但决定忽略，不追踪值语义，当数值处理 |
 
 ### bool_kind 枚举
 

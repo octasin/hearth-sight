@@ -77,6 +77,8 @@ ccb -p "<prompt>" \
 
 **prompt 内容**：告知 ccb C# 代码已更新（`artifacts/card_text_cs/` 中有 uncommitted diff）、要求更新 `renderer/` 中的 Python 实现、指定 EntityDef（静态）路径为唯一正确路径、给出 C# → Python 的映射规则、明确各个 Python 文件的职责边界。
 
+prompt 中注入 `_build_type_table()` 生成的 builder type 映射表（type_id | enum_name | C# class），来源于 `enum_extractor.extract("Assets.Card.CardTextBuilderType")` + `CardTextBuilderFactory.cs` 解析。提取失败则 fatal（ccb 不应在缺少映射表的情况下工作）。
+
 **超时**：600 秒。ccb 不可用（不在 PATH）时 error，管道退出。
 
 **上下文**：ccb 可读取 `PROMPT.md`（renderer 目录下的经验积累文件）作为过往教训。

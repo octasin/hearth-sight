@@ -122,7 +122,8 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 #### 7c. 检测人工变更
 
 仅对已有 tags 中的 4 种活跃 status（retired 不检查）：
-- `new`/`pending` + `type != "unknown"` → 人工标注了类型，纳入值校验
+- `type == "ignored"` → 人决定忽略，跳过所有后续处理，保持原 status
+- `new`/`pending` + `type != "unknown"` + `type != "ignored"` → 人工标注了类型，纳入值校验
 - `done`/`review` + `type == "unknown"` → 人工放弃标注 → `status = "pending"`，删除 `review_reason`，跳过值校验
 
 #### 7d. 值校验
@@ -139,6 +140,7 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 | `bitfield` | 出现上轮 metadata `values` 不存在的 bit 位 | `"新 bit 位: <bits>"` |
 | `scalar`/`unknown` | 不触发 | — |
 | `card_id`/`deck_id`/`subset_id`/`tag_id` | 不触发（引用类型无法校验） | — |
+| `ignored` | 不触发 | — |
 
 `type = "bool"` + `bool_kind = "undecided"` + 出现 ≥2 的值 → `status = "review"`、`review_reason = "bool_kind 未决定，存在 >=2 的值: <vals>"`。`eq1` / `ge1` 不触发。
 
@@ -159,9 +161,10 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 
 未被以上步骤触达的 tag（保留上轮 status），按类型补判：
 
+- `type == "ignored"` → 保持原 status 不变
 - `type = "unknown"` + `first_seen_version = 当前版本` → `"new"`
 - `type = "unknown"` + `first_seen_version ≠ 当前版本` → `"pending"`
-- `type != "unknown"` → `"done"`
+- `type != "unknown"` + `type != "ignored"` → `"done"`
 
 ### 9. 合并写入
 
@@ -186,12 +189,16 @@ review  → retired   （消失）
 retired → review    （复用警报）
 review  → done      （重跑校验通过）
 review  → pending   （人工放弃标注：type 改为 unknown）
+ignored → retired   （从所有来源消失）
+retired → review    （ignored tag 复用，同上）
 ```
 
 ### 人工驱动（编辑器修改后下次管道运行）
 
 - 旧 `new`/`pending`/`done`/`review` + type 从 unknown → 非 unknown → 值校验 → `done` 或 `review`
 - 旧 `new`/`pending`/`done`/`review` + type 从非 unknown → unknown → `pending`
+- 旧任意 status + type → `ignored` → 保持原 status 不变（管道不触碰）
+- 旧 `ignored` + type → 非 unknown 非 ignored → 值校验 → `done` 或 `review`
 - `retired` 的 type 变更在 tag 重新出现前不会被检测到
 
 ## 首次运行
