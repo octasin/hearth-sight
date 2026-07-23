@@ -9,7 +9,9 @@ enum_extractor <dll_path> <enum_type_name>
 ```
 
 - `<dll_path>` — `Assembly-CSharp.dll` 的完整路径
-- `<enum_type_name>` — 枚举类型名，不含命名空间。支持嵌套类型，用 `.` 分隔（如 `TAG_RACE`、`RewardItem.UnlockableGameMode`）
+- `<enum_type_name>` — 枚举类型名，用 `.` 分隔。两级解析：
+  1. **简单名搜索**：首段作顶层类型名，后续段作嵌套链（如 `TAG_RACE`、`RewardItem.UnlockableGameMode`）
+  2. **命名空间限定搜索**（fallback）：简单名搜不到时，尝试将前 k 段视为命名空间（如 `Assets.Card.CardTextBuilderType` → namespace `Assets`、类型 `Card`、嵌套 `CardTextBuilderType`）
 
 ## 构建
 
