@@ -59,6 +59,22 @@ class TestFinalize:
         assert tags["2"]["status"] == "done"
         assert tags["3"]["status"] == "retired"
 
+    def test_ignored_status_unchanged(self):
+        tags = {
+            "48": {"type": "ignored", "status": "review",
+                    "first_seen_version": "0.9"},
+        }
+        step6_finalize(tags, "1.0", set())
+        assert tags["48"]["status"] == "review"  # unchanged
+
+    def test_ignored_preserves_new(self):
+        tags = {
+            "48": {"type": "ignored", "status": "new",
+                    "first_seen_version": "1.0"},
+        }
+        step6_finalize(tags, "1.0", set())
+        assert tags["48"]["status"] == "new"  # not pushed to done
+
 
 # ── step5b_tag_inclusion ────────────────────────────────────────────
 
@@ -132,6 +148,25 @@ class TestValidationTargets:
         tags = {"1": {"status": "retired", "type": "unknown"}}
         targets, changed = step5c_validation_targets(tags)
         assert targets == set()
+
+    def test_ignored_skipped_new(self):
+        tags = {"1": {"status": "new", "type": "ignored"}}
+        targets, changed = step5c_validation_targets(tags)
+        assert targets == set()
+
+    def test_ignored_skipped_done(self):
+        tags = {"1": {"status": "done", "type": "ignored"}}
+        targets, changed = step5c_validation_targets(tags)
+        assert targets == set()
+        assert tags["1"]["status"] == "done"  # unchanged
+
+    def test_ignored_skipped_review(self):
+        tags = {"1": {"status": "review", "type": "ignored",
+                       "review_reason": "旧问题"}}
+        targets, changed = step5c_validation_targets(tags)
+        assert targets == set()
+        assert tags["1"]["status"] == "review"  # unchanged, not demoted
+        assert "review_reason" in tags["1"]
 
 
 # ── step5e_retirement ───────────────────────────────────────────────
