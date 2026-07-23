@@ -67,12 +67,37 @@ class Program
     static TypeDefinition ResolveType(AssemblyDefinition assembly, string typeName)
     {
         var parts = typeName.Split('.');
+
+        // 1. Simple name search (backward compatible) — first segment is top-level
+        // type, subsequent are nested
         var type = assembly.MainModule.Types
             .FirstOrDefault(t => t.Name == parts[0]);
-
         for (int i = 1; i < parts.Length && type != null; i++)
             type = type.NestedTypes.FirstOrDefault(t => t.Name == parts[i]);
+        if (type != null)
+            return type;
 
-        return type;
+        // 2. Namespace-qualified fallback — first k segments are namespace,
+        // segment k is top-level type, remainder are nested.
+        // e.g. Assets.Card.CardTextBuilderType → ns="Assets", type=Card, nested=CardTextBuilderType
+        for (int k = 1; k < parts.Length; k++)
+        {
+            var ns = string.Join(".", parts[..k]);
+            type = assembly.MainModule.Types
+                .FirstOrDefault(t => t.Namespace == ns && t.Name == parts[k]);
+            if (type == null)
+                continue;
+
+            var found = true;
+            for (int j = k + 1; j < parts.Length && type != null; j++)
+            {
+                type = type.NestedTypes.FirstOrDefault(t => t.Name == parts[j]);
+                if (type == null) { found = false; break; }
+            }
+            if (found)
+                return type;
+        }
+
+        return null;
     }
 }
