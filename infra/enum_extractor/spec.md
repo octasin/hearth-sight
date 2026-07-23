@@ -5,7 +5,7 @@
 ## 前置依赖
 
 - `infra/paths/` — 定位 `Assembly-CSharp.dll`
-- `tools/bin/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/enum_extractor/spec.md`
+- `tools/bin/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/src/enum_extractor/CLAUDE.md`
 
 ## API
 
@@ -21,7 +21,7 @@ enum_extractor.error_message(value) -> str
 
 | 参数 | 说明 |
 |------|------|
-| `enum_type` | 枚举类型名，不含命名空间，如 `"GAME_TAG"`、`"TAG_CLASS"` |
+| `enum_type` | 枚举类型名，用 `.` 分隔。支持嵌套类型（如 `"RewardItem.UnlockableGameMode"`）和命名空间限定（如 `"Assets.Card.CardTextBuilderType"`）。两级解析：先简单名搜索，失败则尝试命名空间切分 |
 
 内部：
 1. 调用 `paths.game()` → `is_error` → 转成自己的哨兵 bubble up
