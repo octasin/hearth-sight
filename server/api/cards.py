@@ -6,6 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from ...infra.builder_type_registry import get_builder_type_names
+from ...infra.enum_extractor import enum_extractor
 from ...infra.pg import connect
 
 router = APIRouter(prefix="/api")
@@ -305,10 +307,16 @@ def get_card_detail(dbf_id: int):
             (dbf_id, version_id),
         )
         text_row = cur.fetchone()
+        _btype_names = get_builder_type_names()
+        builder_name = ""
+        if not enum_extractor.is_error(_btype_names):
+            builder_name = _btype_names.get(text_row[0], "") if text_row else ""
+
         card_text = None
         if text_row:
             card_text = {
                 "text_builder_type": text_row[0],
+                "text_builder_name": builder_name,
                 "raw_text": text_row[1],
                 "html_text": text_row[2],
                 "export_text": text_row[3],

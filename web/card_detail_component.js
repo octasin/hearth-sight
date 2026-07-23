@@ -243,7 +243,7 @@
       var ct = data.card_text;
       html += '<a class="text-field text-field-link" href="/web/card_text_debug.html?btype=' + ct.text_builder_type + '" target="_blank">';
       html += '<div class="text-field-label">text_builder_type</div>';
-      html += '<div class="text-field-value">' + ct.text_builder_type + '</div>';
+      html += '<div class="text-field-value">' + ct.text_builder_type + (ct.text_builder_name ? ' <span class="builder-type-name">' + esc(ct.text_builder_name) + '</span>' : '') + '</div>';
       html += '</a>';
 
       html += '<div class="text-field">';

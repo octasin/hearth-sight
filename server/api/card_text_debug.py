@@ -12,24 +12,21 @@ from ...pipeline.card_text.renderer.common import common_pipeline as _original_c
 router = APIRouter(prefix="/api")
 
 _FULL_CS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "full_cs"
-_BUILDERS_PATH = Path(__file__).resolve().parent.parent.parent / "pipeline" / "card_text" / "renderer" / "builders.py"
 _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
 
 # ── Builder type metadata ──────────────────────────────────────────────────────
 
-def _build_type_names() -> dict[int, str]:
-    """Parse builders.py source to extract enum names from BUILDERS dict comments."""
-    try:
-        src = _BUILDERS_PATH.read_text(encoding="utf-8")
-    except OSError:
+def _load_type_names() -> dict[int, str]:
+    """Load CardTextBuilderType enum via enum_extractor. Returns {} on failure."""
+    from ...infra.builder_type_registry import get_builder_type_names
+    from ...infra.enum_extractor import enum_extractor
+    result = get_builder_type_names()
+    if enum_extractor.is_error(result):
         return {}
-    names = {}
-    for m in re.finditer(r"(\d+):\s+build_\w+,\s*#\s*(\w+)", src):
-        names[int(m.group(1))] = m.group(2)
-    return names
+    return result
 
 
-_BUILDER_TYPE_NAMES = _build_type_names()
+_BUILDER_TYPE_NAMES = _load_type_names()
 
 
 def _load_cs_class_map() -> dict[int, str]:
@@ -43,7 +40,8 @@ def _load_cs_class_map() -> dict[int, str]:
 
     mapping: dict[int, str] = {}
     pattern = re.compile(
-        r"case\s+Assets\.Card\.CardTextBuilderType\.(\w+)\s*:\s*\n\s*return\s+new\s+(\w+)\(\)"
+        r"case\s+Assets\.Card\.CardTextBuilderType\.(\w+)\s*:.*?new\s+(\w+)\(\)",
+        re.DOTALL,
     )
     for m in pattern.finditer(text):
         enum_name = m.group(1)

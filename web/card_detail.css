@@ -200,6 +200,7 @@
   transition: background .12s;
 }
 .text-field-link:hover { background: var(--color-surface-hover); }
+.builder-type-name { color: var(--color-text-muted); font-size: var(--text-xs); }
 .text-field-label {
   font-size: 10px; font-weight: 700; color: var(--color-text-muted);
   text-transform: uppercase; letter-spacing: 0.5px;

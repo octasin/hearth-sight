@@ -1,10 +1,44 @@
+import re
 import shutil
 import subprocess
 from datetime import datetime
 
+from src.infra.builder_type_registry import get_builder_type_names
+from src.infra.enum_extractor import enum_extractor
 from src.infra.paths import paths
 
 _GIT_TIMEOUT = 30
+
+
+def _build_type_table(root):
+    """Build builder type reference table for codegen prompt.
+
+    Returns formatted string or error tuple.
+    """
+    names = get_builder_type_names()
+    if enum_extractor.is_error(names):
+        return names
+
+    # Parse factory for class names: {enum_name: class_name}
+    factory_path = root / "artifacts" / "full_cs" / "CardTextBuilderFactory.cs"
+    try:
+        factory_src = factory_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        factory_src = ""
+    class_map = {}
+    for m in re.finditer(
+        r"case\s+Assets\.Card\.CardTextBuilderType\.(\w+)\s*:.*?new\s+(\w+)\(\)",
+        factory_src, re.DOTALL,
+    ):
+        class_map[m.group(1)] = m.group(2)
+
+    lines = ["type_id | C# enum_name | C# class"]
+    lines.append("-------|-------------|---------")
+    for type_id in sorted(names):
+        enum_name = names[type_id]
+        cls = class_map.get(enum_name, "(unknown)")
+        lines.append(f"{type_id} | {enum_name} | {cls}")
+    return "\n".join(lines)
 
 
 def step_codegen(tracker):
@@ -21,6 +55,15 @@ def step_codegen(tracker):
     full_cs = root / "artifacts" / "full_cs"
     renderer = root / "src" / "pipeline" / "card_text" / "renderer"
     infra = root / "src" / "infra"
+
+    # Build builder type reference table
+    type_table = _build_type_table(root)
+    if enum_extractor.is_error(type_table):
+        tracker.fatal(
+            f"Failed to extract CardTextBuilderType enum: {enum_extractor.error_message(type_table)}",
+            "codegen 失败",
+            f"CardTextBuilderType 枚举提取失败: {enum_extractor.error_message(type_table)}",
+        )
 
     lessons_ref = ""
     prompt_md = renderer / "PROMPT.md"
@@ -85,10 +128,9 @@ What to look for in `git diff HEAD`:
   For #2 and #3: the diff shows WHAT changed but not WHY. Read the full .cs file
   for the affected builder to understand the new behavior before porting it.
 
-Builder type discovery:
-  - CardTextBuilderFactory.cs → `new Xxx()` → builder class names
-  - Assets/Card.cs → CardTextBuilderType enum → auto-increment from 0, count
-    positions to find the integer value for new types
+Builder type mapping (extracted from Assembly-CSharp.dll):
+{type_table}
+
   - Name new builders `build_snake_case` from C# PascalCase class name
   - Add docstring: builder type name and enum value
 
