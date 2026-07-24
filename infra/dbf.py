@@ -1,5 +1,6 @@
 from functools import lru_cache
 import UnityPy
+from UnityPy import config as unitypy_config
 from src.infra.base import InfraModule
 from src.infra.paths import paths
 
@@ -11,6 +12,7 @@ class DbfModule(InfraModule):
         if self.is_error(path_result):
             return path_result
         dbf_path = path_result / "Data" / "Win" / "dbf.unity3d"
+        unitypy_config.FALLBACK_UNITY_VERSION = "6000.3.1111"
         try:
             return UnityPy.load(str(dbf_path))
         except Exception:
