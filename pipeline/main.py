@@ -28,16 +28,19 @@ STEPS = [
     ("keyword_text",     "keyword_text",     ["version"],                                                 "src.pipeline.keyword_text"),
     ("card_race",        "card_race",        ["version"],                                                 "src.pipeline.card_race"),
     ("tag_enum",         "tag_enum",         ["version", "full_cs"],                                      "src.pipeline.tag_enum"),
-    ("card_raw",         "card_raw",         ["version"],                                                 "src.pipeline.card_raw"),
-    # 数据依赖 version + card_raw（读 card_raw.data 展开为列）
-    ("card_asset_data",  "card_asset_data",  ["version", "card_raw"],                                     "src.pipeline.card_asset_data"),
+    # 数据依赖 version（读 dbf CARD asset 展开为列）
+    ("card_asset_data",  "card_asset_data",  ["version"],                                                 "src.pipeline.card_asset_data"),
     # 数据依赖 version + card_asset_data（FK + 读列）
     ("card_tag",         "card_tag",         ["version", "card_asset_data"],                               "src.pipeline.card_tag"),
+    ("tag_version_count","tag_version_count",["card_tag"],                                                 "src.pipeline.tag_version_count"),
     ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                               "src.pipeline.card_counterpart"),
     ("card_related",     "card_related",     ["version", "card_asset_data"],                               "src.pipeline.card_related"),
     # card_text: card_asset_data/card_tag 数据依赖 + card_counterpart/card_related 顺序锁（PG 写屏障）
     ("card_text",        "card_text",        ["version", "card_asset_data", "card_tag",
                                               "card_counterpart", "card_related"],                         "src.pipeline.card_text"),
+    # card_snapshot: 数据依赖 card_asset_data/card_tag/card_text（三表全量快照，排在 card_text 之后）
+    ("card_snapshot",    "card_snapshot",    ["version", "card_asset_data", "card_tag",
+                                              "card_text"],                                               "src.pipeline.card_snapshot"),
     # card_registry: version 数据依赖（读 CARD asset 做字段映射，不依赖其他管道输出）
     ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
     # tag_registry: card_asset_data/card_tag 数据依赖 + full_cs/card_text/tag_enum 顺序锁
@@ -45,9 +48,10 @@ STEPS = [
                                               "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),
     # set_registry: version 数据依赖 + full_cs/card_text 顺序锁
     ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.pipeline.set_registry"),
-    # card_image: backup/version/card_asset_data/card_tag/card_text 数据依赖 + tag_registry/set_registry 顺序锁（末端锚点）
+    # card_image: backup/version/card_asset_data/card_tag/card_text/card_snapshot 数据依赖 + tag_registry/set_registry 顺序锁（末端锚点）
     ("card_image",       "card_image",       ["backup", "version", "card_asset_data", "card_tag",
-                                              "card_text", "tag_registry", "set_registry"],               "src.pipeline.card_image"),
+                                              "card_text", "card_snapshot", "tag_registry",
+                                              "set_registry"],                                             "src.pipeline.card_image"),
 ]
 
 

@@ -1,4 +1,4 @@
-"""card_asset_data pipeline — expand card_raw.data JSONB into typed columns.
+"""card_asset_data pipeline — read CARD records from dbf.unity3d, clean, expand into typed columns.
 
 DDL is managed dynamically: CREATE TABLE on first run, ALTER TABLE ADD COLUMN
 when new fields appear in a version update.  Fields removed from the CARD asset
@@ -23,7 +23,7 @@ def run():
     step_check_complete(conn, version_id, tracker)
 
     event_map = step_load_event_map(tracker)
-    cards = step_load_cards(conn, version_id, tracker)
+    cards = step_load_cards(event_map, tracker)
 
     LocaleText = step_ensure_ddl(conn, cards, tracker)
 
@@ -111,24 +111,54 @@ def step_load_event_map(tracker):
     return event_map
 
 
-# ── Step 5: load card_raw data ─────────────────────────────────────────────────
+# ── Step 5: load & clean CARD records ───────────────────────────────────────────
 
-def step_load_cards(conn, version_id, tracker):
-    tracker.info("Reading card_raw data...")
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT m_id, data FROM card_raw WHERE version_id = %s ORDER BY m_id",
-            (version_id,),
-        )
-        cards = cur.fetchall()
-    if not cards:
+def step_load_cards(event_map, tracker):
+    tracker.info("Reading CARD records from dbf.unity3d...")
+    records = dbf.read_records("CARD")
+    if dbf.is_error(records):
         tracker.fatal(
-            "No card_raw data — run card_raw pipeline first",
+            f"CARD: {dbf.error_message(records)}",
             "card_asset_data 失败",
-            "card_raw 无同版本数据，请先运行 card_raw 管道",
+            f"CARD asset 读取失败: {dbf.error_message(records)}",
         )
-    tracker.info(f"Loaded {len(cards)} card_raw rows")
+
+    tracker.info(f"Cleaning {len(records)} CARD records...")
+    cards = []
+    for rec in records:
+        cleaned = _clean_card(rec, event_map, tracker)
+        m_id = cleaned["m_ID"]
+        cards.append((m_id, cleaned))
+
+    tracker.info(f"Cleaned {len(cards)} cards")
     return cards
+
+
+def _clean_card(rec, event_map, tracker):
+    """Clean a raw CARD record from dbf: expand locale fields, convert Event fields."""
+    cleaned = {}
+    for key, val in rec.items():
+        if isinstance(val, dict) and "m_locValues" in val:
+            loc_values = val["m_locValues"]
+            if len(loc_values) != 14:
+                tracker.fatal(
+                    f"locale field '{key}' has {len(loc_values)} values (expected 14)",
+                    "card_asset_data 失败",
+                    f"字段 '{key}' 多语言数组长度异常: {len(loc_values)} ≠ 14",
+                )
+            cleaned[key] = dict(zip(LOCALES, loc_values))
+        elif key.lower().endswith("event") and isinstance(val, int):
+            name = event_map.get(val)
+            if name is None:
+                tracker.error(f"Event ID {val} not in EventMap (field '{key}') — stored as string")
+                cleaned[key] = f"!UNKNOWN:{val}"
+            else:
+                cleaned[key] = name
+        elif isinstance(val, bool):
+            cleaned[key] = val
+        else:
+            cleaned[key] = val
+    return cleaned
 
 
 # ── Step 6: DDL management ─────────────────────────────────────────────────────
@@ -137,14 +167,14 @@ def step_ensure_ddl(conn, cards, tracker):
     """Infer column types, create or alter table, ensure indexes.
     Returns the LocaleText namedtuple class for use in INSERT.
     """
-    tracker.info("Inferring column types from card_raw.data...")
+    tracker.info("Inferring column types from cleaned CARD records...")
 
     # 6.1 Infer types — sample up to 100 cards
     inferred = {}       # {pg_col_name: pg_type}
     null_fields = set()  # fields still null after sampling
 
     sample = cards[:100]
-    # Use first card's field order (native CARD asset order from card_raw.data)
+    # Use first card's field order (native CARD asset order from dbf)
     first_data = sample[0][1]
     ordered_keys = list(first_data.keys())
 
@@ -232,7 +262,7 @@ def infer_field_type(key, sample, tracker):
 
 def _create_table(conn, inferred, tracker):
     tracker.info("Creating card_asset_data table...")
-    cols = ["version_id INTEGER NOT NULL REFERENCES version(id)",
+    cols = ["version_id INTEGER NOT NULL",
             "set_id INTEGER"]
     for pg_col in inferred:
         cols.append(f"{pg_col} {inferred[pg_col]}")
@@ -240,9 +270,8 @@ def _create_table(conn, inferred, tracker):
     ddl = (
         "CREATE TABLE card_asset_data (\n    "
         + ",\n    ".join(cols)
-        + ",\n    PRIMARY KEY (version_id, m_id),\n"
-        + "    FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)\n"
-        + ")"
+        + ",\n    PRIMARY KEY (version_id, m_id)\n"
+        + ") PARTITION BY LIST (version_id)"
     )
     with conn.cursor() as cur:
         cur.execute(ddl)
@@ -304,8 +333,8 @@ def _ensure_indexes(conn, tracker):
 def step_parse_set_timing(event_map, tracker):
     """Parse CARD_SET_TIMING from dbf, return {m_cardId: set_id}.
 
-    Moved from card_raw/_clean.py.
     """
+
     tracker.info("Reading CARD_SET_TIMING...")
     records = dbf.read_records("CARD_SET_TIMING")
     if dbf.is_error(records):
@@ -381,7 +410,7 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
         """)
         col_rows = cur.fetchall()
 
-    columns = [row[0] for row in col_rows]
+    columns = list(dict.fromkeys(row[0] for row in col_rows))
     tracker.info(f"Table has {len(columns)} columns")
 
     # Build value tuples
@@ -409,6 +438,10 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
 
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                f"CREATE TABLE IF NOT EXISTS card_asset_data_v{version_id} "
+                f"PARTITION OF card_asset_data FOR VALUES IN ({version_id})"
+            )
             sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
             execute_values(cur, sql, value_tuples)
         conn.commit()

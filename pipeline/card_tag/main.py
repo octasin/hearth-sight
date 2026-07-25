@@ -60,7 +60,7 @@ def step_connect(tracker):
                 ref_value        INTEGER,
                 PRIMARY KEY (version_id, dbf_id, tag_id),
                 FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id)
-            )
+            ) PARTITION BY LIST (version_id)
         """)
         cur.execute("""
             CREATE INDEX IF NOT EXISTS idx_card_tag_v_t
@@ -166,6 +166,10 @@ def step_write(conn, version_id, rows, tracker):
 
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                f"CREATE TABLE IF NOT EXISTS card_tag_v{version_id} "
+                f"PARTITION OF card_tag FOR VALUES IN ({version_id})"
+            )
             execute_values(cur,
                 "INSERT INTO card_tag (version_id, dbf_id, tag_id, origin_value, "
                 "is_power_keyword, is_reference, value, ref_value) VALUES %s",

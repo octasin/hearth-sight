@@ -145,7 +145,7 @@ def _classify_type(key, val):
     if isinstance(val, dict) and "m_locValues" in val:
         return "locale_string"
     if key.endswith("Event") and isinstance(val, int):
-        return "string"  # Converted to event name in card_raw pipe
+        return "string"  # Event field — stored as int in dbf
     if isinstance(val, int):
         return "number"
     if isinstance(val, str):

@@ -118,7 +118,7 @@ def step_connect(tracker):
                 PRIMARY KEY (version_id, dbf_id),
                 FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
                 FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id) ON DELETE CASCADE
-            )
+            ) PARTITION BY LIST (version_id)
         """)
         cur.execute("""
             CREATE INDEX IF NOT EXISTS idx_card_text_plain_zhcn_trgm
@@ -402,6 +402,10 @@ def _write_rows(conn, version_id, rows, tracker):
 
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                f"CREATE TABLE IF NOT EXISTS card_text_v{version_id} "
+                f"PARTITION OF card_text FOR VALUES IN ({version_id})"
+            )
             cur.execute("DELETE FROM card_text WHERE version_id = %s", (version_id,))
             if rows:
                 insert_rows = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in rows]
