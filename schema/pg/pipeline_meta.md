@@ -17,10 +17,23 @@ CREATE TABLE pipeline_meta (
 
 | 列 | 类型 | 约束 | 来源 | 说明 |
 |----|------|------|------|------|
-| `table_name` | `TEXT` | PK | 硬编码 | 对应的数据表名（如 `'card_race'`、`'keyword_text'`） |
+| `table_name` | `TEXT` | PK | 硬编码 | 对应的数据表名（如 `'card_race'`、`'keyword_text'`、`'set_registry'`） |
 | `version_name` | `TEXT` | NOT NULL | PG `version` 表 | 数据对应的游戏版本名 |
 | `core_hash` | `TEXT` | NOT NULL | PG `version` 表 | 数据对应的 core_hash |
 | `refreshed_at` | `TIMESTAMPTZ` | NOT NULL | `now()` | 最后刷新时间戳 |
+
+## 当前 entry
+
+| `table_name` | pipeline step |
+|---------------|---------------|
+| `card_race` | `pipeline/card_race/` |
+| `keyword_text` | `pipeline/keyword_text/` |
+| `card_counterpart` | `pipeline/card_counterpart/` |
+| `card_related` | `pipeline/card_related/` |
+| `tag_enum` | `pipeline/tag_enum/` |
+| `tag_stats` | `pipeline/tag_stats/` |
+| `version_stats` | `pipeline/version_stats/` |
+| `set_registry` | `pipeline/set_registry/` |
 
 ## 消费者
 

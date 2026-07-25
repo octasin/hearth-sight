@@ -173,9 +173,9 @@ is_standard:false
 | 字段名 | 类型 | 数据源 |
 |--------|------|--------|
 | set_id | number | `card_asset_data.set_id` |
-| 系列 / set / cardset | enum | `set_registry.toml` → `card_asset_data.set_id` |
-| is_standard | boolean | `set_registry.toml` → `card_asset_data.set_id` IN set_ids |
-| is_wild | boolean | `set_registry.toml` → `card_asset_data.set_id` IN set_ids |
+| 系列 / set / cardset | enum | `set_registry 表` → `card_asset_data.set_id` |
+| is_standard | boolean | `set_registry 表` → `card_asset_data.set_id` IN set_ids |
+| is_wild | boolean | `set_registry 表` → `card_asset_data.set_id` IN set_ids |
 
 ### 特殊字段
 
@@ -186,16 +186,16 @@ is_standard:false
 
 ### 查找表
 
-`field_registry` 启动时从 `tag_registry.toml` + `set_registry.toml` 构建以下不可变查找结构。解析和 SQL 翻译全程只用这些表，不查文件、不查数据库。
+`field_registry` 启动时从 `tag_registry.toml` + `set_registry 表` 构建以下不可变查找结构。解析和 SQL 翻译全程只用这些表，不查文件、不查数据库。
 
 | 查找表 | 类型 | 来源 | 用途 |
 |--------|------|------|------|
 | `tag_lookup` | `dict[str, int]` | `tags.<id>.name` + `tags.<id>.aliases` | `"费用"` → 48, `"cost"` → 48 |
 | `enum_labels` | `dict[int, dict[str, int]]` | `metadata.<key>.values`（取并集 `{**fallback, **values}`，反转 key/value） | `{199: {"法师": 3, "牧师": 5, ...}, 200: {"野兽": 20, ...}, ...}` |
 | `race_tag_map` | `dict[int, int]` | `tags.<id>.race_id` | `{93: 1440}` — race_id → isRaceTag 的 tag_id，种族合成字段展开用 |
-| `set_lookup` | `dict[str, int]` | `set_registry.toml` `[set.<id>].name` → id | `"酒馆战棋"` → 1453 |
-| `set_standard_ids` | `list[int]` | `set_registry.toml` `[set.<id>].is_standard = true` | `is_standard:true` → `set_id IN (...)` |
-| `set_wild_ids` | `list[int]` | `set_registry.toml` `[set.<id>].is_wild = true` | `is_wild:true` → `set_id IN (...)` |
+| `set_lookup` | `dict[str, int]` | `set_registry 表` `[set.<id>].name` → id | `"酒馆战棋"` → 1453 |
+| `set_standard_ids` | `list[int]` | `set_registry 表` `[set.<id>].is_standard = true` | `is_standard:true` → `set_id IN (...)` |
+| `set_wild_ids` | `list[int]` | `set_registry 表` `[set.<id>].is_wild = true` | `is_wild:true` → `set_id IN (...)` |
 | `card_fields` | `dict[str, FieldDef]` | 硬编码 | `"名称"` → FieldDef(source=card, path=name), `"描述"` → FieldDef(source=card_text) |
 | `special_fields` | `dict[str, FieldDef]` | 硬编码 | `"dbfid"` → FieldDef(source=special), `"guid"` → FieldDef(source=special) |
 
@@ -286,7 +286,7 @@ card_raw locale_text 字段（如 `name`）和 card_text 字段跨中英文双 l
 
 ### `GET /api/search/fields`
 
-返回可搜索字段列表，供前端自动补全。响应来自 `tag_registry.toml` + card schema + set_registry.toml，运行时动态生成。
+返回可搜索字段列表，供前端自动补全。响应来自 `tag_registry.toml` + card schema + set_registry 表，运行时动态生成。
 
 ```json
 {
@@ -323,7 +323,7 @@ GET /api/cards?q=费用:>5&类型:法术&职业:法师
 
 | 模块 | 职责 |
 |------|------|
-| `registry.py` | `build_registry(tag_def_path, set_def_path)` — 启动时读取 `tag_registry.toml` + `set_registry.toml`，构建不可变 `Registry`（含 `tag_lookup`、`enum_labels`、`race_tag_map`、`set_lookup`、`set_*_ids`、`card_fields`、`special_fields`、`fields`）。请求处理中只读不写 |
+| `registry.py` | `build_registry(tag_def_path, set_def_path)` — 启动时读取 `tag_registry.toml` + `set_registry 表`，构建不可变 `Registry`（含 `tag_lookup`、`enum_labels`、`race_tag_map`、`set_lookup`、`set_*_ids`、`card_fields`、`special_fields`、`fields`）。请求处理中只读不写 |
 | `parser.py` | `parse(q, registry)` — 纯函数。tokenize → 字段解析（用 `registry.tag_lookup`）→ 枚举值翻译（用 `registry.enum_labels`）→ 系列名翻译（用 `registry.set_lookup`） |
 | `sql_builder.py` | `build_where(ast, registry)` — 纯函数。AST → 参数化 SQL WHERE。合成字段展开查 `registry.race_tag_map` / `registry.set_*_ids` |
 

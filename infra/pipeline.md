@@ -25,7 +25,7 @@
 | `tag_enum` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_registry` | `config/card_registry.toml` 存在且 metadata 匹配 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
-| `set_registry` | `config/set_registry.toml` 存在且 metadata 匹配 |
+| `set_registry` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_image` | `artifacts/card_images/state.toml` 中 `current_version` 匹配 |
 
 跳过条件分两种模式：

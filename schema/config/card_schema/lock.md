@@ -16,7 +16,7 @@ config/
 ├── card_schema.lock.toml    # 本文件
 ├── tag_registry.toml        # tag 全量元数据
 ├── card_registry.toml       # card_raw 列定义
-└── set_registry.toml        # 系列元数据
+└── set_registry (PG)        # 系列元数据
 ```
 
 ## 顶层结构

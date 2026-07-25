@@ -154,5 +154,5 @@ source 入口指向 tag 或 card_data。引擎查 `[tag_types]` 或 `card_regist
 |------|------|
 | `tag_registry.toml` | tag 的 enum_ref / bit_enum / bool_kind / keyword_name / race_id 等元数据，求值时查 |
 | `card_registry.toml` | card_data source 通过路径引用 card_raw / card_text 列 |
-| `set_registry.toml` | standard / wild special 字段求值时查 |
+| `set_registry` (PG) | standard / wild special 字段求值时查 |
 | PG | `card_raw` / `card_tag` / `card_text` → VIEW 基表；`card_field` VIEW → 搜索入口 |

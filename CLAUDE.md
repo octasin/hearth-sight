@@ -23,7 +23,7 @@ specs/
 │   ├── card_registry/         #   CARD asset 字段发现 → card_registry.toml
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
 │   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
-│   ├── set_registry/          #   系列提取 → set_registry.toml
+│   ├── set_registry/          #   系列提取 → set_registry 表（PG）
 │   ├── card_image/            #   卡图渲染管线
 │   └── card_field/            #   [计划] MATERIALIZED VIEW — 字段求值结果（搜索直接查此表）
 │

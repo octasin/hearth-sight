@@ -245,12 +245,12 @@ WHERE enum_class = 'TAG_CARD_SET' AND variant = 's_cardSetNames'
 
 ### 计算规则
 
-- `standard`：`card_raw.set_id` IN 启动时从 `set_registry.toml` 收集的 `is_standard = true` 的 set_id 集合
+- `standard`：`card_raw.set_id` IN 启动时从 PG `set_registry` 表查询 `is_standard = true` 的 set_id 集合
 - `wild`：`card_raw.set_id` IN `is_wild = true` 的 set_id 集合
 
 ### 数据依赖
 
-- `set_registry.toml` — `[set.<id>].is_standard` / `[set.<id>].is_wild` 布尔标记
+- PG `set_registry` 表 — `is_standard` / `is_wild` 布尔标记
 - `card_raw` 表 — `set_id` 列
 
 ### 边界
