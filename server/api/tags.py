@@ -531,11 +531,11 @@ def get_version_counts(tag_id: int):
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT v.version_name, tvc.card_count, tvc.non_zero_count,
-                   tvc.eq1_count, tvc.distinct_count
-            FROM tag_version_count tvc
-            JOIN version v ON v.id = tvc.version_id
-            WHERE tvc.tag_id = %s
+            SELECT v.version_name, ts.card_count, ts.non_zero_count,
+                   ts.eq1_count, ts.distinct_count
+            FROM tag_stats ts
+            JOIN version v ON v.id = ts.version_id
+            WHERE ts.tag_id = %s
             ORDER BY v.id
         """, (tag_id,))
 
@@ -550,6 +550,34 @@ def get_version_counts(tag_id: int):
             })
 
         return {"tag_id": tag_id, "points": points}
+
+    finally:
+        conn.close()
+
+
+# ── GET /api/version-stats ──────────────────────────────────────────────────
+
+@router.get("/version-stats")
+def get_version_stats():
+    """Return total card count per version for the trend chart reference line."""
+    conn = _get_pg()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT v.version_name, vs.card_count
+            FROM version_stats vs
+            JOIN version v ON v.id = vs.version_id
+            ORDER BY v.id
+        """)
+
+        points = []
+        for row in cur.fetchall():
+            points.append({
+                "version": row[0],
+                "card_count": row[1],
+            })
+
+        return {"points": points}
 
     finally:
         conn.close()

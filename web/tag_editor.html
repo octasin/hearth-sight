@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/tokens.css">
+<link rel="stylesheet" href="/web/layout.css">
 <link rel="stylesheet" href="/web/card_detail.css">
 <link rel="stylesheet" href="/web/card_grid.css">
 <style>
@@ -28,15 +29,6 @@ input, select, textarea { font: inherit; outline: none; }
   font-weight: normal; font-style: normal;
 }
 
-.topbar {
-  position: sticky; top: 0; z-index: 50;
-  display: flex; align-items: center; gap: 16px;
-  height: 40px; padding: 0 20px;
-  background: var(--color-surface-nav); color: var(--color-text-inverse);
-  font-size: var(--text-sm);
-}
-.topbar-brand { font-family: var(--font-display); font-size: 15px; color: var(--color-accent-highlight); letter-spacing: 0.5px; }
-.topbar-spacer { flex: 1; }
 .topbar-id { font-family: var(--font-mono); font-size: var(--text-xs); color: rgba(255,255,255,.45); }
 
 .back-bar {
@@ -214,7 +206,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 <body>
 
 <header class="topbar">
-  <span class="topbar-brand">炉石卡查</span>
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
   <span class="topbar-spacer"></span>
   <span class="topbar-id" id="topbar-tag-id"></span>
 </header>
@@ -936,20 +928,30 @@ function loadTrendChart() {
   var el = document.getElementById('trend-chart');
   _trendChart = echarts.init(el);
 
-  fetch('/api/tags/' + tagId + '/version-counts')
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      var pts = data.points || [];
+  Promise.all([
+    fetch('/api/tags/' + tagId + '/version-counts'),
+    fetch('/api/version-stats')
+  ])
+    .then(function(responses) { return Promise.all(responses.map(function(r) { return r.json(); })); })
+    .then(function(results) {
+      var tagData = results[0];
+      var statData = results[1];
+      var pts = tagData.points || [];
       if (!pts.length) {
         el.innerHTML = '<p style=\"padding:40px;color:var(--color-text-muted);text-align:center;\">暂无趋势数据</p>';
         return;
       }
+
+      // Build version → total card count map
+      var totalMap = {};
+      (statData.points || []).forEach(function(d) { totalMap[d.version] = d.card_count; });
 
       var versions = pts.map(function(d) { return d.version; });
       var allData  = pts.map(function(d) { return d.card_count; });
       var non0Data = pts.map(function(d) { return d.non_zero_count; });
       var eq1Data  = pts.map(function(d) { return d.eq1_count; });
       var distData = pts.map(function(d) { return d.distinct_count; });
+      var totalData = versions.map(function(v) { return totalMap[v] || null; });
 
       _trendChart.setOption({
         tooltip: {
@@ -971,7 +973,7 @@ function loadTrendChart() {
           }
         },
         legend: {
-          data: ['总数', '非零', '=1', 'distinct'],
+          data: ['总数', '非零', '=1', 'distinct', '总卡数'],
           top: 4,
           textStyle: { fontSize: 12, color: '#4a3b2a' },
           itemWidth: 20, itemHeight: 2,
@@ -1023,6 +1025,10 @@ function loadTrendChart() {
           { name: 'distinct', type: 'line', data: distData, yAxisIndex: 1,
             lineStyle: { color: '#dc143c', width: 2 }, itemStyle: { color: '#dc143c' },
             symbol: 'circle', symbolSize: 3,
+          },
+          { name: '总卡数', type: 'line', data: totalData, yAxisIndex: 0,
+            lineStyle: { color: '#999', width: 0.5, type: 'dotted' }, itemStyle: { color: '#999' },
+            symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 4 },
           },
         ]
       });

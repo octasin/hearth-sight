@@ -32,7 +32,8 @@ STEPS = [
     ("card_asset_data",  "card_asset_data",  ["version"],                                                 "src.pipeline.card_asset_data"),
     # 数据依赖 version + card_asset_data（FK + 读列）
     ("card_tag",         "card_tag",         ["version", "card_asset_data"],                               "src.pipeline.card_tag"),
-    ("tag_version_count","tag_version_count",["card_tag"],                                                 "src.pipeline.tag_version_count"),
+    ("tag_stats",        "tag_stats",        ["card_tag"],                                                 "src.pipeline.tag_stats"),
+    ("version_stats",    "version_stats",    ["version", "card_asset_data"],                               "src.pipeline.version_stats"),
     ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                               "src.pipeline.card_counterpart"),
     ("card_related",     "card_related",     ["version", "card_asset_data"],                               "src.pipeline.card_related"),
     # card_text: card_asset_data/card_tag 数据依赖 + card_counterpart/card_related 顺序锁（PG 写屏障）

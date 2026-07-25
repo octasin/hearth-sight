@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/tokens.css">
+<link rel="stylesheet" href="/web/layout.css">
 <link rel="stylesheet" href="/web/card_detail.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -26,19 +27,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   font-weight: normal; font-style: normal;
 }
 
-.topbar {
-  position: sticky; top: 0; z-index: 50;
-  display: flex; align-items: center; gap: 16px;
-  height: 40px; padding: 0 20px;
-  background: var(--color-surface-nav); color: var(--color-text-inverse);
-  font-size: var(--text-sm);
-}
-.topbar-brand {
-  font-family: var(--font-display);
-  font-size: 15px; color: var(--color-accent-highlight);
-  letter-spacing: 0.5px; cursor: pointer;
-}
-.topbar-spacer { flex: 1; }
 .topbar-title { font-size: var(--text-sm); color: rgba(255,255,255,.7); }
 
 /* Page layout: centered with max-width */
@@ -52,7 +40,7 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
 <body>
 
 <header class="topbar">
-  <span class="topbar-brand" onclick="window.close() || (location.href='/web/tag_list.html')">炉石卡查</span>
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
   <span class="topbar-spacer"></span>
   <span class="topbar-title" id="topbar-title">卡牌详情</span>
 </header>

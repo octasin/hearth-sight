@@ -1,0 +1,14 @@
+/* Shared layout: topbar, spacer, index page */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 16px;
+  height: 40px; padding: 0 20px;
+  background: var(--color-surface-nav); color: var(--color-text-inverse);
+  font-size: var(--text-sm);
+}
+.topbar-brand {
+  font-family: var(--font-display);
+  font-size: 15px; color: var(--color-accent-highlight);
+  letter-spacing: 0.5px; text-decoration: none;
+}
+.topbar-spacer { flex: 1; }
