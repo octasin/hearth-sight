@@ -17,6 +17,7 @@ from src.pipeline.card_asset_data.main import (
     _create_table,
     _migrate_table,
     _ensure_indexes,
+    _clean_card,
 )
 
 
@@ -221,10 +222,10 @@ class TestCreateTable:
 
         ddl = cur.execute.call_args[0][0]
         assert "CREATE TABLE card_asset_data" in ddl
-        assert "version_id INTEGER NOT NULL REFERENCES version(id)" in ddl
+        assert "version_id INTEGER NOT NULL" in ddl
         assert "set_id INTEGER" in ddl
         assert "PRIMARY KEY (version_id, m_id)" in ddl
-        assert "FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)" in ddl
+        assert "PARTITION BY LIST (version_id)" in ddl
         # Columns appear in dict insertion order: m_id, m_name, m_cost
         m_cost_idx = ddl.index("m_cost")
         m_id_idx = ddl.index("m_id")
@@ -332,3 +333,53 @@ class TestEnsureIndexes:
 
         with pytest.raises(_Fatal):
             _ensure_indexes(conn, tracker)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# _clean_card
+# ══════════════════════════════════════════════════════════════════════════
+
+class TestCleanCard:
+    def test_locale_field_expanded(self, tracker):
+        loc_values = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]
+        rec = {"m_name": {"m_locValues": loc_values, "m_locId": 1}}
+        result = _clean_card(rec, {}, tracker)
+        assert isinstance(result["m_name"], dict)
+        assert result["m_name"]["enUS"] == "a"
+        assert result["m_name"]["zhCN"] == "m"
+
+    def test_locale_field_wrong_length_fatal(self, tracker):
+        rec = {"m_name": {"m_locValues": ["a", "b"], "m_locId": 1}}
+        with pytest.raises(_Fatal):
+            _clean_card(rec, {}, tracker)
+
+    def test_event_field_converted(self, tracker):
+        rec = {"m_craftingEvent": 5}
+        event_map = {5: "always"}
+        result = _clean_card(rec, event_map, tracker)
+        assert result["m_craftingEvent"] == "always"
+
+    def test_event_field_not_in_map(self, tracker):
+        rec = {"m_craftingEvent": 999}
+        result = _clean_card(rec, {}, tracker)
+        assert result["m_craftingEvent"].startswith("!UNKNOWN:")
+
+    def test_bool_passed_through(self, tracker):
+        rec = {"m_quest": True, "m_name": {"m_locValues": [""] * 14, "m_locId": 0}}
+        result = _clean_card(rec, {}, tracker)
+        assert result["m_quest"] is True
+
+    def test_integer_passed_through(self, tracker):
+        rec = {"m_ID": 42}
+        result = _clean_card(rec, {}, tracker)
+        assert result["m_ID"] == 42
+
+    def test_string_passed_through(self, tracker):
+        rec = {"m_noteMiniGuid": "HERO_01"}
+        result = _clean_card(rec, {}, tracker)
+        assert result["m_noteMiniGuid"] == "HERO_01"
+
+    def test_event_field_not_int_passed_through(self, tracker):
+        rec = {"m_craftingEvent": "already_string"}
+        result = _clean_card(rec, {}, tracker)
+        assert result["m_craftingEvent"] == "already_string"
