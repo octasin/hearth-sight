@@ -5,6 +5,9 @@
 > **前置依赖**：
 > - `pipeline/version/` — version 行必须已存在
 > - `pipeline/card_asset_data/` — card_asset_data 必须有同版本数据
+> - `pipeline/card_tag/` — card_tag 必须有同版本数据（渲染时 tag 值替换）
+> - `pipeline/card_counterpart/` — 顺序锁（确保 card_counterpart 先写入）
+> - `pipeline/card_related/` — 顺序锁（确保 card_related 先写入）
 
 ## 输入
 
@@ -45,9 +48,16 @@ enUS, deDE, esES, esMX, frFR, itIT, jaJP, koKR, plPL, ptBR, ruRU, thTH, zhCN, zh
 
 以下描述常规路径各步骤。
 
-### 1. 连接 PG 并建表
+### 1. 连接 PG 并建表/分区
 
-创建 `locale_text` composite type（如不存在），创建 `card_text` 表及 trigram 索引。DDL 见 `schema/pg/card_text.md`。
+创建 `locale_text` composite type（如不存在），创建 `card_text` 分区父表及 trigram 索引。DDL 见 `schema/pg/card_text.md`。
+
+在写入前确保当前版本的分区存在：
+
+```sql
+CREATE TABLE IF NOT EXISTS card_text_v{version_id}
+    PARTITION OF card_text FOR VALUES IN ({version_id});
+```
 
 ### 2. 获取 version_id
 

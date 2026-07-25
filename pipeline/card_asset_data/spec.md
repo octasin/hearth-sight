@@ -1,19 +1,20 @@
 # card_asset_data — 结构化字段展开
 
-从 `card_raw.data` 读取清洗后的 CARD 数据，将全部字段展开为 `card_asset_data` 表的列。DDL 由管线动态管理——首次运行时全量建表，后续版本自动新增列。
+从 dbf.unity3d 直接读取 CARD asset，清洗（locale 展开 + Event 字段转换）后展开为 `card_asset_data` 表的列。DDL 由管线动态管理——首次运行时创建分区父表，后续版本自动新增分区 + 新列。
+
+`card_asset_data` 按 `version_id` LIST 分区，每个版本一个子表。表损坏只影响单个分区。
 
 > **前置依赖**：
-> - `pipeline/card_raw/` — `card_raw` 表必须有同版本数据
 > - `pipeline/version/` — version 行必须已存在
-> - `infra/dbf/` — `read_event_map()` + `read_records("CARD_SET_TIMING")`，用于解析 set_id
+> - `infra/dbf/` — `read_records("CARD")` + `read_event_map()` + `read_records("CARD_SET_TIMING")`
 
 ## 输入
 
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
 | `version_id` | PG `version` 表 | 取最新 |
-| `card_raw` | PG `card_raw` 表 | 读取同版本全部行，`m_id` + `data` |
-| EventMap | `infra/dbf/` | `read_event_map()`，CARD_SET_TIMING 的事件 ID → 名称 |
+| CARD asset | `infra/dbf/` | `read_records("CARD")`，全部卡牌原始记录 |
+| EventMap | `infra/dbf/` | `read_event_map()`，CARD 的 Event 字段 + CARD_SET_TIMING 事件 ID → 名称 |
 | CARD_SET_TIMING | `infra/dbf/` | `read_records("CARD_SET_TIMING")`，用于计算 set_id |
 
 ## 输出 — card_asset_data 表
@@ -54,19 +55,24 @@ if dbf.is_error(event_map):
 
 EventMap 供步骤 6（CARD_SET_TIMING 解析）使用。
 
-### 5. 读取 card_raw 数据
+### 5. 读取并清洗 CARD 数据
 
-```sql
-SELECT m_id, data FROM card_raw WHERE version_id = %s ORDER BY m_id;
-```
+调用 `dbf.read_records("CARD")` 读取全部卡牌原始记录。`dbf.is_error()` → fatal。
 
-零行 → fatal（card_raw 管道未运行或失败）。
+对每条记录执行清洗：
+
+- **locale 字段**（dict 含 `m_locValues`）：展开为 `{locale: text}` dict，长度 ≠ 14 → fatal
+- **Event 字段**（以 `Event` 结尾的 int 值）：查 EventMap 转为事件名字符串。查不到 → `"!UNKNOWN:{val}"`，log error
+- **bool 字段**：保持原值（需在 int 判断之前处理——bool 是 int 子类）
+- **其余字段**：保持原值
+
+清洗后的 `(m_id, data_dict)` 列表供后续步骤使用。零行 → fatal（CARD asset 缺失）。
 
 ### 6. DDL 管理
 
 #### 6.1 推断字段类型
 
-遍历 card_raw 行（最多 100 行），为每个字段确定 PG 类型。对每个字段，取第一个非 NULL 值判定：
+遍历清洗后的 CARD 记录（最多 100 条），为每个字段确定 PG 类型。对每个字段，取第一个非 NULL 值判定：
 
 | value Python 类型 | 判定逻辑 | PG 类型 |
 |-------------------|---------|---------|
@@ -83,7 +89,7 @@ SELECT m_id, data FROM card_raw WHERE version_id = %s ORDER BY m_id;
 
 > 推断出的 PG 类型名统一小写（`integer`、`text`、`locale_text`），与 PG `information_schema.columns.udt_name` 返回值一致，方便后续类型变更检测时直接比较。
 
-#### 6.2 表不存在 → CREATE TABLE
+#### 6.2 表不存在 → CREATE TABLE（分区父表）
 
 查询 `information_schema.tables`，若 `card_asset_data` 不存在：
 
@@ -94,12 +100,24 @@ CREATE TABLE card_asset_data (
     <c1>         <t1>,
     <c2>         <t2>,
     ...
-    PRIMARY KEY (version_id, m_id),
-    FOREIGN KEY (version_id, m_id) REFERENCES card_raw(version_id, m_id)
-);
+    PRIMARY KEY (version_id, m_id)
+) PARTITION BY LIST (version_id);
 ```
 
 固定列为 `version_id` 和 `set_id`。动态列按字段名字母序排列，列名使用 dbf 字段名（PG 自动折为小写）。`m_ID` 字段被推断为 `m_id INTEGER` 动态列——它就是 PK 中的 `m_id`，不需要单独声明。
+
+不建 FK 到其他表——数据来源于 dbf.unity3d 直接读取，不依赖其他 PG 表。
+
+#### 6.2b 创建版本分区
+
+每次写入前，确保当前版本的分区存在：
+
+```sql
+CREATE TABLE IF NOT EXISTS card_asset_data_v{version_id}
+    PARTITION OF card_asset_data FOR VALUES IN ({version_id});
+```
+
+分区已存在则跳过。`ALTER TABLE ADD COLUMN` 在父表执行 → PG 自动传播到所有已存在分区。
 
 #### 6.3 表已存在 → 漂移检测
 
@@ -135,7 +153,7 @@ ON card_asset_data USING gin (((m_name)."enUS") gin_trgm_ops);
 
 ### 7. 解析 CARD_SET_TIMING
 
-逻辑与原来 `card_raw` 管线的 set 归属解析一致（`_clean.py:step_parse_set_timing`），只是消费者变成本管线：
+逻辑与 set 归属解析一致：
 
 1. `dbf.read_records("CARD_SET_TIMING")` → `dbf.is_error()` → log error，所有卡 set_id 为 NULL
 2. 按 `m_cardId` 分组，每条记录取 `m_eventTimingEvent`（事件 ID）和 `m_cardSetId`（系列 ID）
@@ -149,7 +167,7 @@ CARD_SET_TIMING 缺失或全部出错不影响 `card_asset_data` 写入——set
 
 `columns` 列表从 `information_schema.columns` 按 `ordinal_position` 排序获取，**包含 `version_id` 和 `set_id`**（它们是表的前两列）。
 
-遍历全部 card_raw 行，每行组装一个与 `columns` 顺序一致的 tuple：
+遍历全部清洗后的 CARD 记录，每条组装一个与 `columns` 顺序一致的 tuple：
 
 - `version_id`：当前版本 ID
 - `set_id`：步骤 7 的映射结果，无则为 NULL
@@ -175,7 +193,7 @@ execute_values(cur, sql, value_tuples)
 
 | 级别 | 场景 |
 |------|------|
-| **fatal** | version 表无数据 / card_raw 无同版本数据 / EventMap 缺失 / 未知 dict 结构（非 locale dict） / 类型变更 / m_name 列不存在 |
+| **fatal** | version 表无数据 / CARD asset 缺失 / EventMap 缺失 / 未知 dict 结构（非 locale dict） / 类型变更 / m_name 列不存在 |
 | **error** | CARD_SET_TIMING 缺失 / Event ID 不在 EventMap / CARD_SET_TIMING 孤儿记录 / 所有 set 记录被丢弃 |
 | **warn** | 字段已从 dbf 移除（列保留） / 一卡多个 post_* set_id 不同 / 字段在所有采样行中均为 NULL，默认 text |
 
@@ -187,7 +205,7 @@ execute_values(cur, sql, value_tuples)
 - **版本更新、无新字段**：跳过 DDL，直接 INSERT
 - **版本更新、有新字段**：ALTER TABLE ADD COLUMN，然后 INSERT。旧版本行新列为 NULL
 - **dbf 字段减少**：列不动，新版本该列为 NULL，log warn
-- **card_asset_data 已存在但 card_raw 被重导**：card_asset_data 管线的完整性检查会跳过——需要手动 `DELETE FROM card_asset_data` 后重跑
+- **版本数据需重建**：需要手动 `DELETE FROM card_asset_data WHERE version_id = %s` 后重跑本管道
 - **CREATE TABLE 成功但 INSERT 失败后重跑**：表已存在且为空 → 走 6.3 漂移检测（无新增列则跳过 DDL），然后重新 INSERT
 
 ## 与其他资产的关系
@@ -195,7 +213,7 @@ execute_values(cur, sql, value_tuples)
 | 下游资产 | 使用方式 |
 |----------|---------|
 | `pipeline/card_tag/` | FK 引用 `card_asset_data(version_id, m_id)` |
-| `pipeline/card_text/` | FK 引用 + 完整性检查；渲染时仍从 `card_raw.data` JSONB 读取完整 dict（renderer 需要全部 CARD 字段做 tag 解析和 builder 调用） |
+| `pipeline/card_text/` | FK 引用 + 完整性检查；渲染时从 `card_asset_data` 读取完整 CARD 字段做 tag 解析和 builder 调用 |
 | `pipeline/card_counterpart/` | FK 引用 |
 | `pipeline/card_related/` | FK 引用 |
 | `pipeline/card_image/` | 读取 `m_id` + `m_noteMiniGuid` + `m_name` 列 |
@@ -203,4 +221,4 @@ execute_values(cur, sql, value_tuples)
 
 ## 管道恢复策略
 
-独立 idempotent。完整性检查基于 `card_asset_data` 的行数。card_raw 重新运行后，需要手动清理 card_asset_data 的同版本数据再重跑本管道。
+独立 idempotent。完整性检查基于 `card_asset_data` 的行数。需要重建时，手动 `DELETE` 同版本数据后重跑本管道。

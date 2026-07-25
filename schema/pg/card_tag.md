@@ -16,10 +16,17 @@ CREATE TABLE card_tag (
     ref_value        INTEGER,
     PRIMARY KEY (version_id, dbf_id, tag_id),
     FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id)
-);
+) PARTITION BY LIST (version_id);
 
 CREATE INDEX idx_card_tag_v_t ON card_tag (version_id, tag_id);
 CREATE INDEX idx_card_tag_v_t_v ON card_tag (version_id, tag_id, value);
+```
+
+分区由管线在写入前动态创建：
+
+```sql
+CREATE TABLE IF NOT EXISTS card_tag_v{version_id}
+    PARTITION OF card_tag FOR VALUES IN ({version_id});
 ```
 
 ## 列
@@ -78,5 +85,6 @@ CREATE INDEX idx_card_tag_v_t_v ON card_tag (version_id, tag_id, value);
 | 模块 | 查询列 | 用途 |
 |------|--------|------|
 | `tag_registry` 管道 | `value` | card_count 统计 + 值校验 |
+| `card_snapshot` 管道 | `dbf_id`, `tag_id`, `value` | 构建 JSONB 快照的 tags 段 |
 | web 搜索 | `value` | 所有 tag 字段的筛选（`费用:>5`、`职业:法师` 等） |
 | tag 编辑器卡牌分布 | `value`, `ref_value` | 瀑布流值筛选 |

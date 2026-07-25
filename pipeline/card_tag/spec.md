@@ -31,7 +31,16 @@ SELECT id FROM version ORDER BY id DESC LIMIT 1;
 
 无 version 行 → fatal。
 
-### 2. 完整性验证
+### 2. 确保分区存在
+
+```sql
+CREATE TABLE IF NOT EXISTS card_tag_v{version_id}
+    PARTITION OF card_tag FOR VALUES IN ({version_id});
+```
+
+`card_tag` 父表按 `version_id` LIST 分区（`PARTITION BY LIST (version_id)`），管线在写入前确保当前版本分区存在。
+
+### 3. 完整性验证
 
 ```sql
 SELECT COUNT(*) FROM card_tag WHERE version_id = %s;
@@ -40,7 +49,7 @@ SELECT COUNT(*) FROM card_tag WHERE version_id = %s;
 - 有数据 → 已完成，跳过
 - 无数据 → 正常导入
 
-### 3. 加载有效 m_id 集合
+### 4. 加载有效 m_id 集合
 
 ```sql
 SELECT m_id FROM card_asset_data WHERE version_id = %s;
@@ -48,7 +57,7 @@ SELECT m_id FROM card_asset_data WHERE version_id = %s;
 
 构建 `set[int]` 用于孤儿检测。card_asset_data 无数据 → fatal（card_asset_data 管道未运行）。
 
-### 4. 解析 CARD_TAG
+### 5. 解析 CARD_TAG
 
 调用 `dbf.read_records("CARD_TAG")`。`dbf.is_error(records)` → fatal（本管道唯一数据源，不可降级）。
 
@@ -70,7 +79,7 @@ value = 0 无法区分"没有这个 tag"和"有这个 tag 值就是 0"——与�
 
 孤儿检测：`m_cardId` 不在有效 dbf_id 集合中 → 忽略该条，log error。
 
-### 5. 写入 PG
+### 6. 写入 PG
 
 ```python
 conn = get_pg_connection()

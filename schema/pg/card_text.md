@@ -16,10 +16,17 @@ CREATE TABLE card_text (
     PRIMARY KEY (version_id, dbf_id),
     FOREIGN KEY (version_id) REFERENCES version(id) ON DELETE CASCADE,
     FOREIGN KEY (version_id, dbf_id) REFERENCES card_asset_data(version_id, m_id) ON DELETE CASCADE
-);
+) PARTITION BY LIST (version_id);
 
 CREATE INDEX idx_card_text_plain_zhcn_trgm ON card_text USING gin (((plain_text)."zhCN") gin_trgm_ops);
 CREATE INDEX idx_card_text_plain_enus_trgm ON card_text USING gin (((plain_text)."enUS") gin_trgm_ops);
+```
+
+分区由管线在写入前动态创建：
+
+```sql
+CREATE TABLE IF NOT EXISTS card_text_v{version_id}
+    PARTITION OF card_text FOR VALUES IN ({version_id});
 ```
 
 ## 列
@@ -45,5 +52,6 @@ CREATE INDEX idx_card_text_plain_enus_trgm ON card_text USING gin (((plain_text)
 
 | 模块 | 用途 |
 |------|------|
+| `card_snapshot` 管道 | 构建 JSONB 快照的 text 段 |
 | web 搜索 | 全文搜索（`plain_text` ILIKE）、字段限定查询（`描述:战吼`） |
 | 详情面板 | 卡牌描述文本展示 |

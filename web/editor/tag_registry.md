@@ -128,6 +128,12 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 
 全部卡片瀑布流，dbf_id 升序，50 张/批，无限滚动。CSS Grid 5 列布局（`repeat(5, 1fr)`），gap 6px。
 
+#### 版本筛选
+
+版本筛选框位于值筛选下方，默认使用最新版本。输入框支持前缀匹配自动补全：输入版本号前缀（如 `36.0`），下拉显示匹配的版本列表，上下键导航，Tab/Enter 选中。选中后显示完整版本号，右侧 × 按钮可清除选中回到最新版本。
+
+版本列表来自 `GET /api/versions`（全局 320 个版本，id 降序），在卡牌分布 tab 首次加载时拉取一次，切换 tag 不重新请求。
+
 #### 卡片渲染
 
 每个卡片单元格由 `.card-cell-image`（卡图容器）组成。卡图使用 `border-radius: var(--radius-card)` 圆角裁剪。
@@ -165,6 +171,21 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 |------|------|
 | 左键卡片 | 新页面打开 card_detail（独立页面模式） |
 | 右键卡片 | 右侧 Drawer 滑入 card_detail |
+
+### Tab 4：版本趋势
+
+ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四条线对应 `tag_version_count` 表的四个统计量：
+
+| 系列 | 说明 | Y 轴 |
+|------|------|------|
+| 总数 | `card_count` — 总出现次数（含 0） | 左 |
+| 非零 | `non_zero_count` — origin_value != 0 | 左 |
+| =1 | `eq1_count` — origin_value = 1（bool 判定：eq1 = non_zero → bool） | 左 |
+| distinct | `distinct_count` — 不同值的个数（2 → bool，10 → enum，100+ → scalar） | 右 |
+
+交互：legend 点击切换系列显示、滚轮缩放、拖拽平移、底部滑块（dataZoom）、悬停 tooltip 显示版本名 + 四条线的值。
+
+数据源：`GET /api/tags/{id}/version-counts`，从 `tag_version_count` 表读取（管线增量预计算）。
 
 ## API
 
@@ -252,6 +273,34 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 }
 ```
 
+### `GET /api/versions`
+
+返回所有已知的游戏版本，id 降序排列。
+
+```json
+{
+  "versions": [
+    {"id": 320, "name": "36.0.3.247416.246003"},
+    {"id": 319, "name": "36.0.0.246003"}
+  ],
+  "total": 320
+}
+```
+
+### `GET /api/tags/{id}/version-counts`
+
+返回该 tag 在每个游戏版本的四个统计量（总数、非零、=1、distinct），供版本趋势图使用。数据来自 `tag_version_count` 预计算表。
+
+```json
+{
+  "tag_id": 48,
+  "points": [
+    {"version": "1.0.0.3140", "card_count": 450, "non_zero_count": 450, "eq1_count": 101, "distinct_count": 12},
+    {"version": "36.0.3.247416.246003", "card_count": 19030, "non_zero_count": 18821, "eq1_count": 2948, "distinct_count": 24}
+  ]
+}
+```
+
 ### `GET /api/tags/{id}/value-labels`
 
 轻量端点，仅返回当前 tag 类型的枚举标签映射（供前端 type/enum_ref 变更后重算 value 显示，不重新拉卡片数据）。
@@ -272,6 +321,7 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 | 参数 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `value_filter` | string | 空 | 值筛选表达式（`4`、`1\|3\|4`、`>=3 & <=7`）。后端用 `parse_number_value()` 解析 |
+| `version_id` | int | 空 | 指定游戏版本 ID。不传 = 最新版本 |
 | `offset` | int | 0 | 偏移 |
 | `limit` | int | 50 | 每批数量 |
 

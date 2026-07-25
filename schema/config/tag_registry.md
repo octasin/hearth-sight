@@ -73,7 +73,7 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 | `game_tag_name` | string | GAME_TAG.cs | C# 枚举名。CARD_TAG-only 无此字段 |
 | `aliases` | list\<string\> | 管道生成 | 搜索别名列表，由 `game_tag_name.lower()`、`game_tag_name.upper()`、`f"tag{id}"` 自动组合。人可通过编辑器增删 |
 | `status` | string | 管道状态机 | 见 status 枚举 |
-| `first_seen_version` | string | 管道 | 首次收录版本 |
+| `first_seen_version` | string | 管道 + 手动 | 首次收录版本。见下方"first_seen_version 数据来源" |
 | `card_count` | int | card_tag 表 | 持有该 tag 的卡牌数 |
 | `review_reason` | string | 管道 | 仅 `status = "review"` 时存在 |
 | `keyword_name` | string | KEYWORD_TEXT asset | 关键字显示名（如"嘲讽"）。字段存在即为关键字，缺失则不是 |
@@ -114,6 +114,39 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 | `done` | type 已标注，值校验通过 |
 | `retired` | 已从所有来源消失 |
 | `review` | 需复核（类型违背 / 引用完整性违规 / retired 复用） |
+
+## `first_seen_version` 数据来源
+
+该字段的值是两个数据源取最早版本后，再经人工修正的结果。**不应视为客观事实，仅是最佳估计。**
+
+### 数据源
+
+| 来源 | 覆盖范围 | 说明 |
+|------|---------|------|
+| `card_tag` 表 | v1 ~ v36，仅实际在卡牌上出现过的 tag | `MIN(version_id)` → `version_name`。覆盖 ~1157 个 tag |
+| HearthDb git 历史 | v6 ~ v36，GameTag C# 枚举中出现过的 tag | 遍历 HearthDb 仓库的 `Enums.cs` 每次变更，取 tag_id 首次出现对应的 version_id。覆盖 ~1223 个 tag |
+
+### 合并策略
+
+`first_seen_version = MIN(card_tag_first, hdb_first)`（取更早的版本）。
+
+- 两边都有的 tag：取 MIN
+- 仅 `card_tag` 有（389 个，tag_id 309~4818）：直接用 card_tag 数据。这些 tag 不在 HearthDb GameTag 枚举中，多为引擎内部 tag
+- 仅 HearthDb 有（HearthDb v6-v26 中引入但从未出现在卡牌上的 tag）：合并后不会出现此情况，因为 `tag_registry` 本身只收录 card_tag 中出现过的 tag
+
+### 人工修正
+
+以下 tag 的 `first_seen_version` 被手动覆盖，因为数据源给出的版本明显不合理：
+
+- **第二种族系列**（40 个，tag_id 2522~2588）：统一设置为 `25.0.0.158725`——该机制最早出现的版本（第二种族·海盗）。card_tag 数据中多数显示为 `36.0.3`（最新版），因为许多种族直到最近才作为"第二种族"出现在卡牌上
+
+人工修正的值可能不精确（例如第二种族机制实际引入版本可能早于或晚于首个实现该机制的 tag），但比原始数据更接近真实。
+
+### 局限性
+
+- HearthDb 仓库最早仅到 v6.0.0，v1~v5 的 tag 无法通过此来源验证
+- 部分 tag 未被 HearthDb 收录（不在 GameTag 枚举中），仅有 card_tag 单源数据
+- 人工修正依赖领域知识判断（"这个 tag 属于某机制，该机制在版本 X 引入"），可能有误
 
 ## 读写规则
 

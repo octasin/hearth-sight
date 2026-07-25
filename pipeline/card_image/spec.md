@@ -13,8 +13,8 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
-| PG `card_raw` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id`、`name` |
-| PG `card_tag` | 最新 + 上一版本 | tag 对比，不碰 card_raw JSONB |
+| PG `card_asset_data` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id`、`name` |
+| PG `card_tag` | 最新 + 上一版本 | tag 对比 |
 | PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
 | `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
 | `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知无法渲染的卡（手动维护，按 dbf_id） |
@@ -67,11 +67,11 @@ Python 层产出：
 
 **增量导出**（incremental）：仅导出有变化的卡。
 
-变化判断（四个维度，全走独立表，不碰 card_raw JSONB）：
-- 新卡：`dbf_id` 在上一版本 card_raw 中不存在
+变化判断（四个维度，全走独立表）：
+- 新卡：`dbf_id` 在上一版本 card_asset_data 中不存在
 - `card_tag` 变化：同 `(dbf_id, tag_id)` 的 `value IS DISTINCT FROM`，或 tag 数量变化
 - `card_text.export_text` 变化（任意 locale 的 IS DISTINCT FROM）
-- `card_raw.name` 变化（任意 locale 的 IS DISTINCT FROM）
+- `card_asset_data.m_name` 变化（任意 locale 的 IS DISTINCT FROM）
 
 ### 2a. 磁盘空间检查
 
@@ -81,7 +81,7 @@ Python 层产出：
 
 ### 3. 生成渲染任务
 
-从 `card_raw` 加载卡牌（dbf_id、guid、set_id），从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
+从 `card_asset_data` 加载卡牌（dbf_id、guid、set_id），从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
 
 **类型过滤**：跳过以下 card type（tag 202 值）——ENCHANTMENT(6)、GAME_MODE_BUTTON(12)、MOVE_MINION_HOVER_TARGET(22)、PET(45)。同时跳过 `render_blacklist.toml` 中列出的 dbf_id。
 
@@ -89,7 +89,7 @@ Python 层产出：
 
 | 条目 | 规则 |
 |------|------|
-| `cardID` | `card_raw.guid` |
+| `cardID` | `card_asset_data.m_noteminiguid` |
 | `premium` | `NORMAL`；若 `tag 12=1` 且 `(tag 1440>1 或 set_id=1453)` → `GOLDEN` |
 | `width` / `height` | 固定 512 / 707 |
 | `useHeroStyle` | 见下方 BG 规则 |
@@ -324,8 +324,12 @@ is_injected = b'A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00' in data
 
 | 上游资产 | 使用方式 |
 |----------|---------|
+| `pipeline/backup/` | 游戏文件快照 |
 | `pipeline/version/` | 版本检测 |
-| `pipeline/card_raw/` | dbf_id、guid、set_id |
+| `pipeline/card_asset_data/` | dbf_id、guid、卡名 |
 | `pipeline/card_tag/` | tag 加载 + 增量对比 |
 | `pipeline/card_text/` | export_text 增量对比 |
+| `pipeline/card_snapshot/` | 顺序锁（卡图在快照之后） |
+| `pipeline/tag_registry/` | 顺序锁 |
+| `pipeline/set_registry/` | 顺序锁 |
 | `infra/paths/` | 游戏安装目录 |

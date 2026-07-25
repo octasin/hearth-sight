@@ -7,19 +7,19 @@ specs/
 ├── CLAUDE.md                  # 本文件
 │
 ├── pipeline/                  # 管线 — 每个 step 是一个独立的完整 spec
-│   ├── main.md                #   编排器（按依赖顺序调度所有 step）
 │   ├── backup/                #   游戏文件快照存档
 │   ├── full_cs/               #   全量 C# 反编译（每次覆盖，供工具和 AI 读取）
 │   ├── version/               #   版本发现（product.db → version 表）
 │   ├── keyword_text/          #   dbf KEYWORD_TEXT → keyword_text 表
 │   ├── card_race/             #   dbf CARD_RACE → card_race 表
 │   ├── tag_enum/              #   C# 枚举 → tag_enum 表（枚举值翻译）
-│   ├── card_raw/              #   dbf CARD → card_raw 表（JSONB 归档）
-│   ├── card_asset_data/       #   card_raw → card_asset_data 表（展开列 + locale_text + CARD_SET_TIMING）
+│   ├── card_asset_data/       #   dbf CARD → 清洗 → card_asset_data 表（展开列 + locale_text + CARD_SET_TIMING）
 │   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
+│   ├── tag_version_count/     #   card_tag 聚合 → tag_version_count 表（按 tag/版本统计）
 │   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
 │   ├── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
 │   ├── card_text/             #   文本渲染管线
+│   ├── card_snapshot/         #   三表 → card_snapshot 表（JSONB 快照档案）
 │   ├── card_registry/         #   CARD asset 字段发现 → card_registry.toml
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
 │   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
@@ -29,19 +29,8 @@ specs/
 │
 ├── schema/                    # 跨层数据格式 — 配置文件格式 + PG 表定义
 │   ├── config/                #   人手可编辑的 TOML 格式定义（config/ 目录下的文件）
-│   │   ├── tag_registry.md
-│   │   ├── card_registry.md
-│   │   ├── set_registry.md
-│   │   └── card_schema.md
 │   ├── artifact/              #   管线产出的 TOML 格式定义（artifacts/ 目录下的文件）
-│   │   └── tag_code_refs.md
-│   └── pg/                    #   PG 表 DDL 与列定义
-│       ├── version.md
-│       ├── card_raw.md
-│       ├── card_tag.md
-│       ├── card_text.md
-│       ├── card_counterpart.md
-│       └── card_related.md
+│   └── pg/                    #   PG 表 DDL 与列定义 — 具体文件列表见目录内
 │
 ├── web/                       # Web 应用
 │   ├── editor/                #   tag 标注编辑器
