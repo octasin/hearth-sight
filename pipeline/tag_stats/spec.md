@@ -1,6 +1,6 @@
-# tag_version_count — 版本趋势预计算
+# tag_stats — 版本趋势预计算
 
-从 `card_tag` 聚合每个 tag 在每个游戏版本的出现次数，写入 PG `tag_version_count` 表。增量运行——仅计算 `card_tag` 中有、`tag_version_count` 中无的新版本数据，已有数据不动。
+从 `card_tag` 聚合每个 tag 在每个游戏版本的出现次数，写入 PG `tag_stats` 表。增量运行——仅计算 `card_tag` 中有、`tag_stats` 中无的新版本数据，已有数据不动。
 
 > **前置依赖**：PG `version` 表（版本检测 + 写 `pipeline_meta`）、`pipeline/card_tag/`（card_tag 表数据）
 
@@ -9,12 +9,12 @@
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
 | `card_tag` 表 | PG `card_tag` | 聚合源数据 |
-| `tag_version_count` 表 | PG `tag_version_count` | 查已有版本，确定增量范围 |
+| `tag_stats` 表 | PG `tag_stats` | 查已有版本，确定增量范围 |
 | PG `version` 表 | `SELECT version_name, core_hash FROM version ORDER BY id DESC LIMIT 1` | 版本检测 + 写 `pipeline_meta` 用 |
 
 ## 输出
 
-PG `tag_version_count` 表 — 表结构见 `specs/schema/pg/tag_version_count.md`。
+PG `tag_stats` 表 — 表结构见 `specs/schema/pg/tag_stats.md`。
 
 增量策略：`INSERT INTO ... SELECT ... WHERE version_id NOT IN (已存在版本)`，已有数据保留不动。
 
@@ -24,7 +24,7 @@ PG `tag_version_count` 表 — 表结构见 `specs/schema/pg/tag_version_count.m
 
 ### 1. 版本检测
 
-从 `version` 表取最新 `version_name` + `core_hash`，查 `pipeline_meta WHERE table_name = 'tag_version_count'`：
+从 `version` 表取最新 `version_name` + `core_hash`，查 `pipeline_meta WHERE table_name = 'tag_stats'`：
 
 - 无记录 → 首次运行，全量计算
 - `version_name` + `core_hash` 匹配 → 已是最新，跳过
@@ -36,7 +36,7 @@ PG `tag_version_count` 表 — 表结构见 `specs/schema/pg/tag_version_count.m
 SELECT DISTINCT ct.version_id
 FROM card_tag ct
 WHERE ct.version_id NOT IN (
-    SELECT version_id FROM tag_version_count
+    SELECT version_id FROM tag_stats
 );
 ```
 
@@ -45,7 +45,7 @@ WHERE ct.version_id NOT IN (
 ### 3. 增量写入
 
 ```sql
-INSERT INTO tag_version_count (tag_id, version_id, card_count, non_zero_count, eq1_count, distinct_count)
+INSERT INTO tag_stats (tag_id, version_id, card_count, non_zero_count, eq1_count, distinct_count)
 SELECT ct.tag_id, ct.version_id,
        COUNT(*),
        COUNT(*) FILTER (WHERE ct.origin_value != 0),
@@ -62,7 +62,7 @@ GROUP BY ct.tag_id, ct.version_id;
 
 ```sql
 INSERT INTO pipeline_meta (table_name, version_name, core_hash, refreshed_at)
-VALUES ('tag_version_count', %s, %s, now())
+VALUES ('tag_stats', %s, %s, now())
 ON CONFLICT (table_name) DO UPDATE SET
     version_name = EXCLUDED.version_name,
     core_hash = EXCLUDED.core_hash,
@@ -73,7 +73,7 @@ ON CONFLICT (table_name) DO UPDATE SET
 
 ```sql
 SELECT COUNT(*)
-FROM tag_version_count
+FROM tag_stats
 WHERE version_id = (SELECT MAX(id) FROM version);
 ```
 
@@ -84,7 +84,7 @@ WHERE version_id = (SELECT MAX(id) FROM version);
 
 ## 日志与错误处理
 
-日志写入 `logs/pipeline/tag_version_count.log`。
+日志写入 `logs/pipeline/tag_stats.log`。
 
 | 级别 | 场景 |
 |------|------|
@@ -94,4 +94,4 @@ WHERE version_id = (SELECT MAX(id) FROM version);
 
 ## 管线位置
 
-`tag_version_count` step 依赖 `card_tag` step 完成后的 PG 数据，在 `pipeline/main.py` 的 `STEPS` 中列为 `["card_tag"]`。
+`tag_stats` step 依赖 `card_tag` step 完成后的 PG 数据，在 `pipeline/main.py` 的 `STEPS` 中列为 `["card_tag"]`。

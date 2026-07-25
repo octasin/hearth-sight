@@ -1,11 +1,13 @@
-# tag_version_count — PG 表定义
+# tag_stats — PG 表定义
 
-`tag_version_count` 存储每个 tag 在每个游戏版本的拥有卡牌数。预计算聚合表，由 `pipeline/tag_version_count/` 写入，每次管道重跑时 TRUNCATE + INSERT 全量覆盖。
+`tag_stats` 存储每个 tag 在每个游戏版本的拥有卡牌数。预计算聚合表，由 `pipeline/tag_stats/` 写入，每次管道重跑时增量 INSERT 缺失版本。
+
+`tag_stats` 存储每个 tag 在每个游戏版本的拥有卡牌数。预计算聚合表，由 `pipeline/tag_stats/` 写入，每次管道重跑时 TRUNCATE + INSERT 全量覆盖。
 
 ## DDL
 
 ```sql
-CREATE TABLE tag_version_count (
+CREATE TABLE tag_stats (
     tag_id         INTEGER NOT NULL,
     version_id     INTEGER NOT NULL REFERENCES version(id),
     card_count     INTEGER NOT NULL,
@@ -31,4 +33,4 @@ CREATE TABLE tag_version_count (
 
 | 模块 | 用途 |
 |------|------|
-| `web` Tag Editor | 版本趋势图：`SELECT v.version_name, tvc.card_count FROM tag_version_count tvc JOIN version v ON v.id = tvc.version_id WHERE tvc.tag_id = %s ORDER BY v.id` |
+| `web` Tag Editor | 版本趋势图：`SELECT v.version_name, tvc.card_count FROM tag_stats tvc JOIN version v ON v.id = tvc.version_id WHERE tvc.tag_id = %s ORDER BY v.id` |

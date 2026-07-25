@@ -174,7 +174,7 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 
 ### Tab 4：版本趋势
 
-ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四条线对应 `tag_version_count` 表的四个统计量：
+ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四条线对应 `tag_stats` 表的四个统计量：
 
 | 系列 | 说明 | Y 轴 |
 |------|------|------|
@@ -185,7 +185,7 @@ ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四
 
 交互：legend 点击切换系列显示、滚轮缩放、拖拽平移、底部滑块（dataZoom）、悬停 tooltip 显示版本名 + 四条线的值。
 
-数据源：`GET /api/tags/{id}/version-counts`，从 `tag_version_count` 表读取（管线增量预计算）。
+数据源：`GET /api/tags/{id}/version-counts`，从 `tag_stats` 表读取（管线增量预计算）。
 
 ## API
 
@@ -289,7 +289,7 @@ ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四
 
 ### `GET /api/tags/{id}/version-counts`
 
-返回该 tag 在每个游戏版本的四个统计量（总数、非零、=1、distinct），供版本趋势图使用。数据来自 `tag_version_count` 预计算表。
+返回该 tag 在每个游戏版本的四个统计量（总数、非零、=1、distinct），供版本趋势图使用。数据来自 `tag_stats` 预计算表。
 
 ```json
 {

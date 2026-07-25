@@ -21,7 +21,7 @@
 | `card_snapshot` | `SELECT COUNT(*) FROM card_snapshot WHERE version_id = %s` > 0 |
 | `keyword_text` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_race` | `pipeline_meta` 中 version + core_hash 匹配 |
-| `tag_version_count` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `tag_stats` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `tag_enum` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_registry` | `config/card_registry.toml` 存在且 metadata 匹配 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
@@ -30,7 +30,7 @@
 
 跳过条件分两种模式：
 - **COUNT 模式**（card_asset_data / card_tag / card_text / card_snapshot）：检测 `version_id` 下是否有数据行
-- **pipeline_meta 模式**（card_counterpart / card_related / keyword_text / card_race / tag_version_count / tag_enum）：通过 `pipeline_meta` 表追踪版本，TRUNCATE + INSERT 全量覆盖
+- **pipeline_meta 模式**（card_counterpart / card_related / keyword_text / card_race / tag_stats / tag_enum）：通过 `pipeline_meta` 表追踪版本，TRUNCATE + INSERT 全量覆盖
 
 ### 恢复 = 重新运行
 
@@ -110,7 +110,7 @@ STEPS = [
     ("tag_enum",         "tag_enum",         ["version", "full_cs"],                                      "src.pipeline.tag_enum"),
     ("card_asset_data",  "card_asset_data",  ["version"],                                                 "src.pipeline.card_asset_data"),
     ("card_tag",         "card_tag",         ["version", "card_asset_data"],                               "src.pipeline.card_tag"),
-    ("tag_version_count","tag_version_count",["card_tag"],                                                 "src.pipeline.tag_version_count"),
+    ("tag_stats","tag_stats",["card_tag"],                                                 "src.pipeline.tag_stats"),
     ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                               "src.pipeline.card_counterpart"),
     ("card_related",     "card_related",     ["version", "card_asset_data"],                               "src.pipeline.card_related"),
     ("card_text",        "card_text",        ["version", "card_asset_data", "card_tag",

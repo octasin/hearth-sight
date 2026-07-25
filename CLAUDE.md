@@ -15,7 +15,7 @@ specs/
 │   ├── tag_enum/              #   C# 枚举 → tag_enum 表（枚举值翻译）
 │   ├── card_asset_data/       #   dbf CARD → 清洗 → card_asset_data 表（展开列 + locale_text + CARD_SET_TIMING）
 │   ├── card_tag/              #   dbf CARD_TAG → card_tag 表
-│   ├── tag_version_count/     #   card_tag 聚合 → tag_version_count 表（按 tag/版本统计）
+│   ├── tag_stats/             #   card_tag 聚合 → tag_stats 表（按 tag/版本统计）
 │   ├── card_counterpart/      #   dbf COUNTERPART_CARDS → card_counterpart 表（牌库等效）
 │   ├── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
 │   ├── card_text/             #   文本渲染管线
