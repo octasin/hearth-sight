@@ -11,12 +11,12 @@ import psycopg2
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from ...infra.pg import connect
+from ...infra.registry import Registry
 
 router = APIRouter(prefix="/api")
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
 _KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "knowledge" / "notes" / "tags" / "by_id"
 _CODE_REFS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "tag_code_refs.toml"
 _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
@@ -28,21 +28,17 @@ VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck
 TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
 
 
+# ── Registry ───────────────────────────────────────────────────────────────────
+
+class TagRegistry(Registry):
+    def __init__(self) -> None:
+        super().__init__("config/tag_registry.toml")
+
+
+_tag_registry = TagRegistry()
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _load_registry() -> dict[str, Any]:
-    with open(_REGISTRY_PATH, "rb") as f:
-        return tomllib.load(f)
-
-
-def _save_registry(data: dict[str, Any]) -> None:
-    """Atomic write: .tmp → os.replace."""
-    import tomli_w
-    tmp = _REGISTRY_PATH.with_suffix(".tmp")
-    with open(tmp, "wb") as f:
-        tomli_w.dump(data, f)
-    os.replace(str(tmp), str(_REGISTRY_PATH))
-
 
 def _get_pg() -> Any:
     return connect()
@@ -62,8 +58,7 @@ def list_tags(
     near_id: int = Query(None),
     hide_zero: bool = Query(False),
 ):
-    registry = _load_registry()
-    tags_data = registry.get("tags", {})
+    tags_data = _tag_registry.data.get("tags", {})
 
     # Collect all tags
     rows: list[dict] = []
@@ -130,8 +125,7 @@ def list_tags(
 
 @router.get("/tags/{tag_id}")
 def get_tag(tag_id: int):
-    registry = _load_registry()
-    tags_data = registry.get("tags", {})
+    tags_data = _tag_registry.data.get("tags", {})
     key = str(tag_id)
     if key not in tags_data:
         raise HTTPException(404, f"tag {tag_id} not found")
@@ -143,7 +137,7 @@ def get_tag(tag_id: int):
     tag["has_reference"] = _find_reference_file(tag_id) is not None
 
     # Get metadata for enum_ref/bit_enum dropdowns
-    meta = registry.get("metadata", {})
+    meta = _tag_registry.data.get("metadata", {})
     enum_keys = [k for k in meta if k.startswith("s_")]
     tag["_meta_enum_keys"] = enum_keys
 
@@ -155,8 +149,8 @@ def get_tag(tag_id: int):
 @router.patch("/tags/{tag_id}")
 async def update_tag(tag_id: int, request: Request):
     body = await request.json()
-    registry = _load_registry()
-    tags_data = registry.get("tags", {})
+    reg = _tag_registry
+    tags_data = reg.data.get("tags", {})
     key = str(tag_id)
     if key not in tags_data:
         raise HTTPException(404, f"tag {tag_id} not found")
@@ -169,7 +163,7 @@ async def update_tag(tag_id: int, request: Request):
         raise HTTPException(400, f"invalid type: {new_type}")
 
     # Validate type-linked fields
-    meta = registry.get("metadata", {})
+    meta = reg.data.get("metadata", {})
     enum_keys = [k for k in meta if k.startswith("s_")]
     extra_field = TYPE_EXTRA_MAP.get(new_type)
     if extra_field and extra_field in ("enum_ref", "bit_enum"):
@@ -191,7 +185,8 @@ async def update_tag(tag_id: int, request: Request):
         if extra != new_type:
             tag.pop(ref_field, None)
 
-    _save_registry(registry)
+    reg.dirty = True
+    reg.save()
     return {"ok": True}
 
 
@@ -200,8 +195,8 @@ async def update_tag(tag_id: int, request: Request):
 @router.get("/tags/{tag_id}/value-labels")
 def get_value_labels(tag_id: int):
     """Return enum labels for the tag's current type/enum_ref/bit_enum."""
-    registry = _load_registry()
-    tag = registry.get("tags", {}).get(str(tag_id))
+    
+    tag = _tag_registry.data.get("tags", {}).get(str(tag_id))
     if tag is None:
         raise HTTPException(404, f"tag {tag_id} not found")
 
@@ -277,8 +272,8 @@ def _load_code_refs() -> dict:
 
 @router.get("/tags/{tag_id}/code-refs")
 def get_code_refs(tag_id: int):
-    registry = _load_registry()
-    if str(tag_id) not in registry.get("tags", {}):
+    
+    if str(tag_id) not in _tag_registry.data.get("tags", {}):
         raise HTTPException(404, f"tag {tag_id} not found")
 
     refs = _load_code_refs()
@@ -339,14 +334,14 @@ def get_tag_cards(
     limit: int = Query(50, ge=1, le=200),
 ):
     # Get tag info for enum name lookup
-    registry = _load_registry()
-    tag = registry.get("tags", {}).get(str(tag_id))
+    
+    tag = _tag_registry.data.get("tags", {}).get(str(tag_id))
     if tag is None:
         raise HTTPException(404, f"tag {tag_id} not found")
 
     tag_type = tag.get("type", "unknown")
     enum_name = tag.get("game_tag_name", "")
-    meta = registry.get("metadata", {})
+    meta = _tag_registry.data.get("metadata", {})
     enum_ref = tag.get("enum_ref", "")
     bit_enum = tag.get("bit_enum", "")
 
@@ -523,8 +518,8 @@ def get_tag_cards(
 @router.get("/tags/{tag_id}/version-counts")
 def get_version_counts(tag_id: int):
     """Return card counts per version for the trend chart."""
-    registry = _load_registry()
-    if str(tag_id) not in registry.get("tags", {}):
+    
+    if str(tag_id) not in _tag_registry.data.get("tags", {}):
         raise HTTPException(404, f"tag {tag_id} not found")
 
     conn = _get_pg()

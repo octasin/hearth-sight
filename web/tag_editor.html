@@ -303,7 +303,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 
 <script src="/web/card_grid.js"></script>
 <script src="/web/card_detail_component.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="/web/echarts.min.js"></script>
 
 <script>
 // ── Constants ──
@@ -1036,7 +1036,7 @@ function loadTrendChart() {
             symbol: 'circle', symbolSize: 3,
           },
           { name: '总卡数', type: 'line', data: totalData, yAxisIndex: 0,
-            lineStyle: { color: 'rgba(255,255,255,0.35)', width: 1, type: 'dashed' }, itemStyle: { color: 'rgba(255,255,255,0.6)' },
+            lineStyle: { color: '#8b7bb5', width: 1.2, type: 'dashed' }, itemStyle: { color: '#8b7bb5' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 4 },
           },
         ]
