@@ -1,396 +1,207 @@
-"""set_registry pipeline — extract set metadata, resolve Chinese names, derive is_wild/is_standard.
+"""set_registry pipeline — extract set metadata from CARD_SET dbf, write to PG.
 
-11-step pipeline. See specs/pipeline/set_registry/spec.md for the full design.
+Incremental via pipeline_meta. Auto fields overwritten on UPDATE;
+is_wild / is_standard are editor-managed, pipeline never touches them.
 """
 
-from pathlib import Path
-import re
-import tomli_w
-import tomllib
+import psycopg2
 
 from src.infra.dbf import dbf
 from src.infra.enum_extractor import enum_extractor
-from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.strings import strings
-from src.infra.version_check import get_current_version, toml_is_fresh
+from src.infra.pg import (
+    get_pg_connection_with_retry,
+    ensure_pipeline_meta,
+    pipeline_meta_is_fresh,
+    upsert_pipeline_meta,
+)
 
-STORE_PATH = "config/set_registry.toml"
-ROTATE_YEAR = 2026
+DDL = """
+    CREATE TABLE IF NOT EXISTS set_registry (
+        set_id              INTEGER PRIMARY KEY,
+        is_wild             BOOLEAN NOT NULL DEFAULT false,
+        is_standard         BOOLEAN NOT NULL DEFAULT false,
+        enum_name           TEXT,
+        release_order       INTEGER,
+        is_collectible      BOOLEAN,
+        is_expansion        BOOLEAN,
+        craftable_when_wild BOOLEAN,
+        set_filter_event    TEXT,
+        standard_event      TEXT
+    )
+"""
 
-# Hardcoded set IDs excluded from wild per game logic
-WILD_EXCLUDED_SET_IDS = {17, 1586, 1705}
-
-# GLUE.txt keys for year names
-GLUE_EVEN_YEAR_KEY = "GLUE_SET_ROTATION_EVEN_YEAR"
-GLUE_ODD_YEAR_KEY = "GLUE_SET_ROTATION_ODD_YEAR"
-
-
-# ── main ────────────────────────────────────────────────────────────────────────
 
 def run():
     logger = setup_logger("set_registry")
     tracker = ErrorTracker(logger)
+    tracker.info("set_registry pipeline started")
 
-    # Step 1: version detection
-    version_name, core_hash_value = step1_version(tracker)
-    if version_name is None:
+    conn = step_connect(tracker)
+    version_name, core_hash = step_get_version(conn, tracker)
+    if step_check_version(conn, version_name, core_hash, tracker):
+        conn.close()
+        tracker.info("set_registry is up to date — skipping")
         return
 
-    # Step 2: load existing records
-    old_is_wild, old_names = step2_load_existing(tracker)
+    card_set_records = step_card_set(tracker)
+    event_map = step_event_map(tracker)
+    tag_card_set = step_tag_card_set(tracker)
+    rows = step_build(card_set_records, event_map, tag_card_set, tracker)
 
-    # Step 3: extract CARD_SET
-    card_set_records = step3_card_set(tracker)
-
-    # Step 4: extract EventMap
-    event_map = step4_event_map(tracker)
-
-    # Step 5: extract TAG_CARD_SET enum
-    tag_card_set = step5_tag_card_set(tracker)
-
-    # Step 6: parse s_cardSetNames
-    card_set_names = step6_card_set_names(tracker)
-
-    # Step 7: load GLOBAL.txt
-    global_txt = step7_global(tracker)
-
-    # Step 8: resolve Chinese names
-    resolved_names = step8_resolve_names(tracker, card_set_records, tag_card_set,
-                                          card_set_names, global_txt)
-
-    # Step 9: load year names
-    even_year_name, odd_year_name = step9_year_names(tracker)
-
-    # Step 10: build set entries
-    sets = step10_build(tracker, card_set_records, tag_card_set, event_map,
-                         resolved_names, old_is_wild, old_names)
-
-    # Step 11: write TOML
-    step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name)
-
+    step_write(conn, rows, tracker)
+    step_write_meta(conn, version_name, core_hash, tracker)
+    conn.close()
     tracker.summary_and_exit()
 
 
-# ── Step 1: version detection ───────────────────────────────────────────────────
+# ── Step 1: PG connection + DDL ──────────────────────────────────────────────
 
-def step1_version(tracker):
-    """Compute version from game files, check TOML freshness. Returns (version_name, core_hash) or (None, None) if skip."""
-    tracker.info("Step 1: version detection")
-
-    version_name, core_hash_value = get_current_version(tracker)
-
-    if toml_is_fresh(STORE_PATH, version_name, core_hash_value):
-        tracker.info("Already processed — skipping")
-        return None, None
-
-    return version_name, core_hash_value
-
-
-# ── Step 2: load existing records ───────────────────────────────────────────────
-
-def step2_load_existing(tracker):
-    """Parse existing set_registry.toml, extract {set_id: is_wild} and {set_id: name} for human-field protection."""
-    tracker.info("Step 2: loading existing records")
-
-    old_is_wild = {}
-    old_names = {}
-
-    if not Path(STORE_PATH).exists():
-        tracker.info("No existing set_registry.toml — first run")
-        return old_is_wild, old_names
-
+def step_connect(tracker):
+    tracker.info("Connecting to PostgreSQL...")
     try:
-        with open(STORE_PATH, "rb") as f:
-            data = tomllib.load(f)
-    except OSError as e:
-        tracker.info(f"Cannot read existing set_registry.toml: {e} — treating as first run")
-        return old_is_wild, old_names
-    except tomllib.TOMLDecodeError as e:
-        tracker.fatal(
-            f"set_registry.toml 解析失败: {e}",
-            "set_registry 失败",
-            f"现有 set_registry.toml 包含语法错误，无法解析。请手动修复文件后重试。错误: {e}",
-        )
+        conn = get_pg_connection_with_retry(tracker.logger)
+    except (psycopg2.Error, RuntimeError) as e:
+        tracker.fatal(f"PG connection failed: {e}", "set_registry 失败", f"PG 连接失败: {e}")
 
-    raw_sets = data.get("set", {})
-    for key, entry in raw_sets.items():
-        sid = int(key)
-        if "is_wild" in entry:
-            old_is_wild[sid] = entry["is_wild"]
-        name = entry.get("name", "")
-        if name:
-            old_names[sid] = name
-
-    tracker.info(f"Loaded {len(old_is_wild)} is_wild values, {len(old_names)} non-empty names")
-    return old_is_wild, old_names
+    with conn.cursor() as cur:
+        cur.execute(DDL)
+    conn.commit()
+    ensure_pipeline_meta(conn)
+    return conn
 
 
-# ── Step 3: extract CARD_SET ────────────────────────────────────────────────────
+# ── Step 2: version lookup ───────────────────────────────────────────────────
 
-def step3_card_set(tracker):
-    """dbf.read_records("CARD_SET") → list of records. is_error → fatal."""
-    tracker.info("Step 3: extracting CARD_SET")
+def step_get_version(conn, tracker):
+    tracker.info("Looking up latest version...")
+    with conn.cursor() as cur:
+        cur.execute("SELECT version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
+        row = cur.fetchone()
 
+    if row is None:
+        tracker.fatal("No version row — run version pipeline first",
+                      "set_registry 失败", "version 表为空，请先运行 version 管道")
+
+    version_name, core_hash = row
+    tracker.info(f"Version: {version_name} ({core_hash})")
+    return version_name, core_hash
+
+
+# ── Step 2b: version check ────────────────────────────────────────────────────
+
+def step_check_version(conn, version_name, core_hash, tracker):
+    if pipeline_meta_is_fresh(conn, "set_registry", version_name, core_hash):
+        tracker.info(f"set_registry already up to date ({version_name} / {core_hash})")
+        return True
+    tracker.info(f"set_registry: will refresh ({version_name} / {core_hash})")
+    return False
+
+
+# ── Step 3: CARD_SET dbf ─────────────────────────────────────────────────────
+
+def step_card_set(tracker):
+    tracker.info("Extracting CARD_SET...")
     records = dbf.read_records("CARD_SET")
     if dbf.is_error(records):
         tracker.fatal(f"CARD_SET: {dbf.error_message(records)}",
                       "set_registry 失败", f"CARD_SET asset 读取失败: {dbf.error_message(records)}")
-
     tracker.info(f"CARD_SET: {len(records)} records")
     return records
 
 
-# ── Step 4: extract EventMap ────────────────────────────────────────────────────
+# ── Step 4: EventMap ─────────────────────────────────────────────────────────
 
-def step4_event_map(tracker):
-    """dbf.read_event_map() → {event_id: event_key}. is_error → error, return empty."""
-    tracker.info("Step 4: extracting EventMap")
-
+def step_event_map(tracker):
+    tracker.info("Extracting EventMap...")
     event_map = dbf.read_event_map()
     if dbf.is_error(event_map):
         tracker.error(f"EventMap: {dbf.error_message(event_map)} — standard_event will be empty")
         return {}
-
     tracker.info(f"EventMap: {len(event_map)} entries")
     return event_map
 
 
-# ── Step 5: extract TAG_CARD_SET enum ───────────────────────────────────────────
+# ── Step 5: TAG_CARD_SET enum ────────────────────────────────────────────────
 
-def step5_tag_card_set(tracker):
-    """enum_extractor.extract("TAG_CARD_SET") → {set_id: "ENUM_NAME"}. is_error → fatal."""
-    tracker.info("Step 5: extracting TAG_CARD_SET enum")
-
+def step_tag_card_set(tracker):
+    tracker.info("Extracting TAG_CARD_SET enum...")
     result = enum_extractor.extract("TAG_CARD_SET")
     if enum_extractor.is_error(result):
         tracker.fatal(f"TAG_CARD_SET extraction failed: {enum_extractor.error_message(result)}",
                       "set_registry 失败", f"TAG_CARD_SET 枚举提取失败: {enum_extractor.error_message(result)}")
-
     tracker.info(f"TAG_CARD_SET: {len(result)} entries")
     return result
 
 
-# ── Step 6: parse s_cardSetNames ────────────────────────────────────────────────
+# ── Step 6: build rows ───────────────────────────────────────────────────────
 
-def step6_card_set_names(tracker):
-    """game_strings.load_map("s_cardSetNames") → {enum_name: GLOBAL_KEY}. is_error → error, return {}."""
-    tracker.info("Step 6: parsing s_cardSetNames")
-
-    result = game_strings.load_map("s_cardSetNames")
-    if game_strings.is_error(result):
-        tracker.error(f"s_cardSetNames: {game_strings.error_message(result)} — names will default to empty")
-        return {}
-
-    tracker.info(f"s_cardSetNames: {len(result)} entries")
-    return result
-
-
-# ── Step 7: load GLOBAL.txt ─────────────────────────────────────────────────────
-
-def step7_global(tracker):
-    """strings.load("zhCN", "GLOBAL") → {TAG: TEXT}. is_error → error, return {}."""
-    tracker.info("Step 7: loading GLOBAL.txt")
-
-    result = strings.load("zhCN", "GLOBAL")
-    if strings.is_error(result):
-        tracker.error(f"GLOBAL.txt: {strings.error_message(result)} — Chinese names will default to empty")
-        return {}
-
-    tracker.info(f"GLOBAL.txt: {len(result)} entries")
-    return result
-
-
-# ── Step 8: resolve Chinese names ───────────────────────────────────────────────
-
-def step8_resolve_names(tracker, card_set_records, tag_card_set, card_set_names, global_txt):
-    """Three-level lookup: m_ID → TAG_CARD_SET enum → s_cardSetNames → GLOBAL.txt → Chinese name."""
-    tracker.info("Step 8: resolving Chinese names")
-
-    resolved = {}
-    for rec in card_set_records:
+def step_build(card_set_records, event_map, tag_card_set, tracker):
+    tracker.info("Building set rows...")
+    rows = []
+    for rec in sorted(card_set_records, key=lambda r: r.get("m_ID", 0) or 0):
         sid = rec.get("m_ID")
         if sid is None:
             continue
 
         enum_name = tag_card_set.get(sid)
-        if enum_name is None:
-            resolved[sid] = ""
-            continue
 
-        global_key = card_set_names.get(enum_name)
-        if global_key is None:
-            resolved[sid] = ""
-            continue
-
-        name = global_txt.get(global_key, "")
-        resolved[sid] = name
-
-    tracker.info(f"Resolved {sum(1 for n in resolved.values() if n)} non-empty Chinese names out of {len(resolved)} sets")
-    return resolved
-
-
-# ── Step 9: load year names ─────────────────────────────────────────────────────
-
-def step9_year_names(tracker):
-    """strings.load("zhCN", "GLUE") → even/odd year names. is_error → error, return ("", "")."""
-    tracker.info("Step 9: loading year names")
-
-    glue_txt = strings.load("zhCN", "GLUE")
-    if strings.is_error(glue_txt):
-        tracker.error(f"GLUE.txt: {strings.error_message(glue_txt)} — year names will be empty")
-        return "", ""
-
-    even_name = glue_txt.get(GLUE_EVEN_YEAR_KEY, "")
-    odd_name = glue_txt.get(GLUE_ODD_YEAR_KEY, "")
-    tracker.info(f"Year names: even='{even_name}' odd='{odd_name}'")
-    return even_name, odd_name
-
-
-# ── Step 10: build set entries ──────────────────────────────────────────────────
-
-def step10_build(tracker, card_set_records, tag_card_set, event_map,
-                  resolved_names, old_is_wild, old_names):
-    """Build set entries with auto-field mapping, human-field protection, is_wild/is_standard derivation."""
-    tracker.info("Step 10: building set entries")
-
-    # Sort by m_ID ascending
-    sorted_records = sorted(card_set_records, key=lambda r: r.get("m_ID", 0))
-
-    sets = {}
-    for rec in sorted_records:
-        sid = rec.get("m_ID")
-        if sid is None:
-            continue
-
-        entry = {}
-
-        # ── Auto fields (always overwrite) ──
-
-        # enum_name from TAG_CARD_SET
-        enum_name = tag_card_set.get(sid)
-        if enum_name is not None:
-            entry["enum_name"] = enum_name
-
-        entry["release_order"] = rec.get("m_releaseOrder", 0)
-        entry["is_collectible"] = rec.get("m_isCollectible", 0) == 1
-        entry["is_expansion"] = rec.get("m_isExpansionCardSet", 0) == 1
-        entry["craftable_when_wild"] = rec.get("m_craftableWhenWild", 0) == 1
-
-        # Resolve event keys via EventMap
         set_filter_event_id = rec.get("m_setFilterEvent", 0)
         standard_event_id = rec.get("m_standardEvent", 0)
-        set_filter_event = event_map.get(set_filter_event_id, "")
-        standard_event = event_map.get(standard_event_id, "")
 
-        entry["set_filter_event"] = set_filter_event
-        entry["standard_event"] = standard_event
+        rows.append((
+            sid,
+            enum_name,
+            rec.get("m_releaseOrder", 0),
+            rec.get("m_isCollectible", 0) == 1,
+            rec.get("m_isExpansionCardSet", 0) == 1,
+            rec.get("m_craftableWhenWild", 0) == 1,
+            event_map.get(set_filter_event_id, ""),
+            event_map.get(standard_event_id, ""),
+        ))
 
-        # ── Human field: name ──
-        resolved_name = resolved_names.get(sid, "")
-        if resolved_name:
-            entry["name"] = resolved_name
-        else:
-            fallback_name = old_names.get(sid, "")
-            entry["name"] = fallback_name
-
-        # ── Human field: is_wild ──
-        if sid in old_is_wild:
-            entry["is_wild"] = old_is_wild[sid]
-        else:
-            entry["is_wild"] = derive_is_wild(sid, entry)
-
-        # ── Human field: is_standard ──
-        is_standard = derive_is_standard(standard_event)
-        if is_standard is not None:
-            entry["is_standard"] = is_standard
-
-        sets[sid] = entry
-
-    tracker.info(f"Built {len(sets)} set entries")
-    return sets
+    tracker.info(f"Built {len(rows)} rows")
+    return rows
 
 
-def derive_is_wild(sid, entry):
-    """Derive is_wild default for new sets. Mimics CollectionManager.GetDisplayableCardSets()."""
-    if not entry.get("is_collectible", False):
-        return False
-    if sid in WILD_EXCLUDED_SET_IDS:
-        return False
-    if entry.get("set_filter_event", "") == "never":
-        return False
-    return True
+# ── Step 7: write PG ─────────────────────────────────────────────────────────
+
+_SET_SQL = """
+    INSERT INTO set_registry
+        (set_id, enum_name, release_order,
+         is_collectible, is_expansion, craftable_when_wild,
+         set_filter_event, standard_event)
+    VALUES %s
+    ON CONFLICT (set_id) DO UPDATE SET
+        enum_name = EXCLUDED.enum_name,
+        release_order = EXCLUDED.release_order,
+        is_collectible = EXCLUDED.is_collectible,
+        is_expansion = EXCLUDED.is_expansion,
+        craftable_when_wild = EXCLUDED.craftable_when_wild,
+        set_filter_event = EXCLUDED.set_filter_event,
+        standard_event = EXCLUDED.standard_event
+"""
 
 
-_IS_STANDARD_PATTERN = re.compile(r"^(pre|post)_set_rotation_(\d{4})$")
+def step_write(conn, rows, tracker):
+    tracker.info(f"Writing {len(rows)} rows to set_registry...")
+    try:
+        with conn.cursor() as cur:
+            from psycopg2.extras import execute_values
+            execute_values(cur, _SET_SQL, rows)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM set_registry")
+        tracker.info(f"set_registry now has {cur.fetchone()[0]} rows")
 
 
-def derive_is_standard(standard_event):
-    """Derive is_standard from standard_event pattern. Returns True/False/None (None = omit field)."""
-    if not standard_event:
-        return None
+# ── Step 8: pipeline_meta ────────────────────────────────────────────────────
 
-    if standard_event == "always":
-        return True
-    if standard_event == "never":
-        return False
-
-    m = _IS_STANDARD_PATTERN.match(standard_event)
-    if not m:
-        return None
-
-    prefix, year_str = m.group(1), m.group(2)
-    year = int(year_str)
-
-    if prefix == "pre":
-        return year > ROTATE_YEAR
-    else:  # post
-        return year <= ROTATE_YEAR
-
-
-# ── Step 11: write TOML ─────────────────────────────────────────────────────────
-
-_SET_FIELD_ORDER = [
-    "name", "is_wild", "is_standard",           # human
-    "enum_name", "release_order", "is_collectible", "is_expansion",
-    "craftable_when_wild", "set_filter_event", "standard_event",  # auto
-]
-
-
-def step11_write(tracker, sets, version_name, core_hash_value, even_year_name, odd_year_name):
-    """Write set_registry.toml atomically (tmp + os.replace)."""
-    tracker.info("Step 11: writing set_registry.toml")
-
-    sets_out: dict[str, dict[str, object]] = {}
-    for sid in sorted(sets, key=int):
-        entry = sets[sid]
-        ordered: dict[str, object] = {}
-        for field in _SET_FIELD_ORDER:
-            if field in entry:
-                ordered[field] = entry[field]
-        sets_out[str(sid)] = ordered
-
-    metadata: dict[str, object] = {
-        "version": version_name,
-        "core_hash": core_hash_value,
-        "rotate_year": ROTATE_YEAR,
-        "even_year_name": even_year_name,
-        "odd_year_name": odd_year_name,
-    }
-    data: dict[str, object] = {"metadata": metadata, "set": sets_out}
-
-    store = Path(STORE_PATH)
-    old_path = store.with_suffix(".old.toml")
-    if store.exists():
-        try:
-            store.replace(old_path)
-        except OSError as e:
-            tracker.warn(f"Failed to backup old set_registry.toml: {e}")
-
-    tmp_path = store.with_suffix(".tmp")
-    store.parent.mkdir(parents=True, exist_ok=True)
-    with open(tmp_path, "wb") as f:
-        tomli_w.dump(data, f)
-    tmp_path.replace(store)
-
-    tracker.info(f"Written {len(sets)} sets to {STORE_PATH}")
+def step_write_meta(conn, version_name, core_hash, tracker):
+    tracker.info("Writing pipeline_meta...")
+    upsert_pipeline_meta(conn, "set_registry", version_name, core_hash)
+    tracker.info("pipeline_meta updated for set_registry")

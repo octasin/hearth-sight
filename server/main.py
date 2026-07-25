@@ -7,12 +7,14 @@ from fastapi.staticfiles import StaticFiles
 
 from .api.cards import router as cards_router
 from .api.tags import router as tags_router
+from .api.sets import router as sets_router
 from .api.card_text_debug import router as card_text_debug_router
 
 app = FastAPI(title="炉石卡查")
 
 app.include_router(tags_router)
 app.include_router(cards_router)
+app.include_router(sets_router)
 app.include_router(card_text_debug_router)
 
 # Static files

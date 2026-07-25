@@ -14,7 +14,6 @@ router = APIRouter(prefix="/api")
 
 _TAG_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
 _CARD_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "card_registry.toml"
-_SET_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "set_registry.toml"
 _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
 _REGEN_QUEUE_PATH = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "regeneration_queue.toml"
 
@@ -326,11 +325,34 @@ def get_card_detail(dbf_id: int):
         # ── Set info ──
         set_info = None
         if set_id is not None:
-            with open(_SET_REGISTRY_PATH, "rb") as f:
-                set_registry = tomllib.load(f)
-            set_entry = set_registry.get("set", {}).get(str(set_id))
-            if set_entry is not None:
-                set_info = dict(set_entry)
+            cur.execute(
+                """SELECT sr.is_wild, sr.is_standard, sr.enum_name,
+                          sr.release_order, sr.is_collectible, sr.is_expansion,
+                          sr.craftable_when_wild, sr.set_filter_event,
+                          sr.standard_event,
+                          (te.label)."zhCN" AS name
+                   FROM set_registry sr
+                   LEFT JOIN tag_enum te
+                     ON te.value = sr.set_id
+                    AND te.enum_class = 'TAG_CARD_SET'
+                    AND te.variant = 's_cardSetNames'
+                   WHERE sr.set_id = %s""",
+                (set_id,),
+            )
+            row = cur.fetchone()
+            if row is not None:
+                set_info = {
+                    "is_wild": row[0],
+                    "is_standard": row[1],
+                    "enum_name": row[2],
+                    "release_order": row[3],
+                    "is_collectible": row[4],
+                    "is_expansion": row[5],
+                    "craftable_when_wild": row[6],
+                    "set_filter_event": row[7],
+                    "standard_event": row[8],
+                    "name": row[9] or "",
+                }
 
         # ── has_image (+ variants) ──
         has_image = (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists()

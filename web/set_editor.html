@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set Editor</title>
+<link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/tokens.css">
+<link rel="stylesheet" href="/web/layout.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+/* ── Search bar ── */
+.search-bar {
+  padding: 14px 24px; position: sticky; top: 40px; z-index: 10;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.search-input {
+  width: 100%; max-width: 400px;
+  padding: 6px 12px; border: 1px solid var(--color-border);
+  border-radius: 4px; background: #fff; font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.search-input:focus { outline: none; border-color: var(--color-accent); }
+
+/* ── Table ── */
+.table-wrap { padding: 0 24px 24px; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+thead { position: sticky; top: 40px; z-index: 10; }
+th {
+  text-align: left; padding: 10px 12px;
+  font-size: 10px; font-weight: 700; color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  background: var(--color-surface);
+  border-bottom: 2px solid var(--color-border);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+th:hover { color: var(--color-text); }
+th:hover { color: var(--color-text); }
+td { padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
+tr.set-row { cursor: pointer; transition: background .1s; }
+tr.set-row:hover { background: var(--color-surface-hover); }
+tr.set-row.expanded { background: rgba(0,0,0,0.03); }
+.set-name { font-weight: 500; }
+.set-enum { color: var(--color-text-muted); font-size: var(--text-xs); }
+
+/* ── Toggle ── */
+.toggle { display: inline-flex; align-items: center; gap: 6px; }
+.toggle input { display: none; }
+.toggle-sw {
+  width: 32px; height: 18px; border-radius: 9px;
+  background: rgba(0,0,0,0.15); position: relative;
+  transition: background .15s; cursor: pointer; flex-shrink: 0;
+}
+.toggle-sw::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: left .15s;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+}
+.toggle input:checked + .toggle-sw { background: var(--color-accent); }
+.toggle input:checked + .toggle-sw::after { left: 16px; }
+.toggle-label { font-size: var(--text-xs); color: var(--color-text-muted); }
+
+/* ── Expanded card preview ── */
+.expand-pane { display: none; }
+.expand-pane.show { display: table-cell; padding: 12px 12px 16px; }
+.card-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-width: 900px; }
+.card-cell {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 6px; border-radius: 6px; background: rgba(0,0,0,0.03);
+}
+.card-cell img {
+  width: 100%; aspect-ratio: 375/518; object-fit: cover;
+  border-radius: 4px; background: rgba(0,0,0,0.06);
+}
+.card-cell-name {
+  margin-top: 6px; font-size: 11px; text-align: center;
+  color: var(--color-text); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 100%;
+}
+.card-cell-id { font-size: 10px; color: var(--color-text-muted); }
+.card-cell-placeholder {
+  width: 100%; aspect-ratio: 375/518; border-radius: 4px;
+  background: rgba(0,0,0,0.04); display: flex;
+  align-items: center; justify-content: center;
+  font-size: 10px; color: var(--color-text-muted);
+}
+.count-col { text-align: right; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+
+/* ── Responsive ── */
+.col-wild, .col-std, .col-count { width: 80px; }
+@media (max-width: 700px) {
+  .col-enum, .col-count { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
+  <span class="topbar-spacer"></span>
+  <span class="topbar-subtitle">Set Editor</span>
+</header>
+
+<div class="search-bar">
+  <input class="search-input" id="search" placeholder="搜索系列名称…" autofocus>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th data-sort="id" style="width:60px">ID</th>
+        <th data-sort="name">名称</th>
+        <th class="col-enum" data-sort="enum_name">枚举</th>
+        <th class="col-wild" data-sort="is_wild">狂野</th>
+        <th class="col-std" data-sort="is_standard">标准</th>
+        <th class="col-count" data-sort="card_count">卡牌数</th>
+      </tr>
+    </thead>
+    <tbody id="set-rows"></tbody>
+  </table>
+</div>
+
+<script>
+var S = { sets: [], expandedId: null };
+
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function toggleSet(setId, field) {
+  var s = S.sets.find(function(x) { return x.id === setId; });
+  if (!s) return;
+  s[field] = !s[field];
+  fetch('/api/sets/' + setId, {
+    method: 'PATCH', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({[field]: s[field]})
+  });
+  renderTable();
+}
+
+function loadCards(setId) {
+  var pane = document.getElementById('expand-' + setId);
+  if (pane && pane.classList.contains('show')) {
+    pane.classList.remove('show');
+    S.expandedId = null;
+    return;
+  }
+  S.expandedId = setId;
+  renderTable();
+
+  // Re-query — renderTable destroyed old DOM
+  pane = document.getElementById('expand-' + setId);
+
+  if (pane && pane.dataset.loaded === '1') {
+    pane.classList.add('show');
+    return;
+  }
+
+  fetch('/api/sets/' + setId + '/cards')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      var html = '<div class="card-grid">';
+      data.cards.forEach(function(c) {
+        html += '<div class="card-cell">';
+        if (c.has_image) {
+          html += '<img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
+        } else {
+          html += '<div class="card-cell-placeholder">无图</div>';
+        }
+        html += '<div class="card-cell-name" title="' + esc(c.name) + '">' + esc(c.name) + '</div>';
+        html += '<div class="card-cell-id">#' + c.dbf_id + '</div>';
+        html += '</div>';
+      });
+      html += '</div>';
+      // Re-query again — the pane might have been replaced by another renderTable
+      var p = document.getElementById('expand-' + setId);
+      if (p) {
+        p.innerHTML = html;
+        p.dataset.loaded = '1';
+        p.classList.add('show');
+      }
+    });
+}
+
+function renderTable() {
+  var q = (document.getElementById('search').value || '').toLowerCase();
+  var rows = S.sets.filter(function(s) {
+    return !q || s.name.toLowerCase().indexOf(q) !== -1 || s.enum_name.toLowerCase().indexOf(q) !== -1;
+  });
+
+  var html = '';
+  rows.forEach(function(s) {
+    var expanded = S.expandedId === s.id;
+    html += '<tr class="set-row' + (expanded ? ' expanded' : '') + '" onclick="loadCards(' + s.id + ')">';
+    html += '<td>' + s.id + '</td>';
+    html += '<td class="set-name">' + esc(s.name) + '</td>';
+    html += '<td class="set-enum col-enum">' + esc(s.enum_name) + '</td>';
+    html += '<td class="col-wild" onclick="event.stopPropagation()"><label class="toggle">'
+      + '<input type="checkbox"' + (s.is_wild ? ' checked' : '') + ' onchange="toggleSet(' + s.id + ',\'is_wild\')">'
+      + '<span class="toggle-sw"></span></label></td>';
+    html += '<td class="col-std" onclick="event.stopPropagation()"><label class="toggle">'
+      + '<input type="checkbox"' + (s.is_standard ? ' checked' : '') + ' onchange="toggleSet(' + s.id + ',\'is_standard\')">'
+      + '<span class="toggle-sw"></span></label></td>';
+    html += '<td class="count-col col-count">' + (s.card_count || 0).toLocaleString() + '</td>';
+    html += '</tr>';
+    html += '<tr class="expand-row"><td colspan="6" class="expand-pane" id="expand-' + s.id + '"></td></tr>';
+  });
+  document.getElementById('set-rows').innerHTML = html;
+}
+
+// ── Sort ──
+var _sort = 'id', _order = 'asc';
+document.querySelectorAll('th[data-sort]').forEach(function(th) {
+  th.addEventListener('click', function() {
+    var col = th.dataset.sort;
+    if (_sort === col) { _order = _order === 'asc' ? 'desc' : 'asc'; }
+    else { _sort = col; _order = col === 'is_wild' || col === 'is_standard' || col === 'card_count' ? 'desc' : 'asc'; }
+    fetch('/api/sets?sort=' + _sort + '&order=' + _order)
+      .then(function(r) { return r.json(); })
+      .then(function(d) { S.sets = d.sets; renderTable(); });
+  });
+});
+
+// ── Search ──
+document.getElementById('search').addEventListener('input', function() { renderTable(); });
+
+// ── Sticky header ──
+function adjustThead() {
+  var searchBar = document.querySelector('.search-bar');
+  var thead = document.querySelector('thead');
+  if (searchBar && thead) {
+    var rect = searchBar.getBoundingClientRect();
+    thead.style.top = (rect.bottom) + 'px';
+  }
+}
+window.addEventListener('load', adjustThead);
+window.addEventListener('resize', adjustThead);
+
+// ── Init ──
+fetch('/api/sets')
+  .then(function(r) { return r.json(); })
+  .then(function(d) { S.sets = d.sets; renderTable(); adjustThead(); });
+</script>
+</body>
+</html>
