@@ -260,9 +260,9 @@ def _find_reference_file(tag_id: int) -> Path | None:
 def get_reference(tag_id: int):
     ref_file = _find_reference_file(tag_id)
     if ref_file is None:
-        raise HTTPException(404, "no reference article")
+        return {"found": False}
     content = ref_file.read_text(encoding="utf-8")
-    return {"content": content, "filename": ref_file.name}
+    return {"found": True, "content": content, "filename": ref_file.name}
 
 
 # ── GET /api/tags/{id}/code-refs ─────────────────────────────────────────────
@@ -311,6 +311,22 @@ def get_code_refs(tag_id: int):
     return {"sections": enriched}
 
 
+# ── GET /api/versions ──────────────────────────────────────────────────────
+
+
+@router.get("/versions")
+def list_versions():
+    """Return all known game versions sorted by id DESC."""
+    conn = _get_pg()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id, version_name FROM version ORDER BY id DESC")
+        versions = [{"id": row[0], "name": row[1]} for row in cur.fetchall()]
+        return {"versions": versions, "total": len(versions)}
+    finally:
+        conn.close()
+
+
 # ── GET /api/tags/{id}/cards ─────────────────────────────────────────────────
 
 @router.get("/tags/{tag_id}/cards")
@@ -318,6 +334,7 @@ def get_tag_cards(
     tag_id: int,
     value_filter: str = Query(""),
     scope: str = Query(""),
+    version_id: int = Query(None, description="Specific version_id; defaults to latest"),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -382,9 +399,17 @@ def get_tag_cards(
         elif scope == "ref":
             where_parts.append("ct.is_reference")
 
+        # Version filter
+        if version_id is not None:
+            v_condition = "ct.version_id = %s"
+            v_params = [version_id]
+        else:
+            v_condition = "ct.version_id = (SELECT MAX(id) FROM version)"
+            v_params = []
+
         where_clause = " AND ".join(where_parts)
 
-        # Query cards (using latest version)
+        # Query cards
         cur.execute(f"""
             SELECT ct.dbf_id, ct.origin_value, ct.ref_value,
                    ct.is_power_keyword, ct.is_reference,
@@ -397,11 +422,11 @@ def get_tag_cards(
             LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
             LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
               AND hp.version_id = ct.version_id AND hp.tag_id = 380
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+            WHERE {v_condition}
               AND {where_clause}
             ORDER BY ct.dbf_id ASC
             LIMIT %s OFFSET %s
-        """, params + [limit, offset])
+        """, v_params + params + [limit, offset])
 
         cards = []
         for row in cur.fetchall():
@@ -423,20 +448,20 @@ def get_tag_cards(
         cur.execute(f"""
             SELECT ct.origin_value, COUNT(*)
             FROM card_tag ct
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+            WHERE {v_condition}
               AND ct.tag_id = %s
             GROUP BY ct.origin_value
             ORDER BY COUNT(*) DESC
             LIMIT 50
-        """, (tag_id,))
+        """, v_params + [tag_id])
         value_dist = {str(row[0]): row[1] for row in cur.fetchall()}
 
         # Total count
         cur.execute(f"""
             SELECT COUNT(*) FROM card_tag ct
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
+            WHERE {v_condition}
               AND {where_clause}
-        """, params)
+        """, v_params + params)
         total = cur.fetchone()[0]
 
         # Enrich value labels from tag_enum if available
@@ -488,6 +513,43 @@ def get_tag_cards(
             "value_distribution": value_dist,
             "value_labels": value_labels,
         }
+
+    finally:
+        conn.close()
+
+
+# ── GET /api/tags/{id}/version-counts ────────────────────────────────────────
+
+@router.get("/tags/{tag_id}/version-counts")
+def get_version_counts(tag_id: int):
+    """Return card counts per version for the trend chart."""
+    registry = _load_registry()
+    if str(tag_id) not in registry.get("tags", {}):
+        raise HTTPException(404, f"tag {tag_id} not found")
+
+    conn = _get_pg()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT v.version_name, tvc.card_count, tvc.non_zero_count,
+                   tvc.eq1_count, tvc.distinct_count
+            FROM tag_version_count tvc
+            JOIN version v ON v.id = tvc.version_id
+            WHERE tvc.tag_id = %s
+            ORDER BY v.id
+        """, (tag_id,))
+
+        points = []
+        for row in cur.fetchall():
+            points.append({
+                "version": row[0],
+                "card_count": row[1],
+                "non_zero_count": row[2],
+                "eq1_count": row[3],
+                "distinct_count": row[4],
+            })
+
+        return {"tag_id": tag_id, "points": points}
 
     finally:
         conn.close()

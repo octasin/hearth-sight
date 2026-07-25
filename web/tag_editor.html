@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tag Editor</title>
+<link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
@@ -21,11 +22,6 @@ body {
 button { font: inherit; cursor: pointer; border: none; outline: none; background: none; }
 input, select, textarea { font: inherit; outline: none; }
 
-@font-face {
-  font-family: 'FZLanTingHeiS-B-GB';
-  src: url('https://nie.res.netease.com/comm/js/leihuo/fonts/FZLanTingHeiSBGB-Regular.woff2') format('woff2');
-  font-weight: 400;
-}
 @font-face {
   font-family: 'Belwe Bold';
   src: url('https://hs.res.netease.com/pc/zt/20241016190615/assets/Belwe_Bold_2ac8b634.woff') format('woff');
@@ -106,6 +102,9 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 }
 .detail-tab:hover { color: var(--color-text); }
 .detail-tab.active { color: var(--color-text); font-weight: 600; border-bottom-color: var(--color-text); }
+.tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: middle; background: var(--color-border); transition: background .2s; }
+.tab-dot.has-content { background: var(--color-status-new); }
+.tab-dot.no-content { background: var(--color-text-muted); }
 
 .detail-tab-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tab-pane { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 20px; font-size: var(--text-sm); scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
@@ -260,14 +259,13 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
   <!-- right: tabs -->
   <div class="detail-area">
     <div class="detail-tabs" id="tabs">
-      <span class="detail-tab active" data-tab="ref">参考文章</span>
-      <span class="detail-tab" data-tab="code">代码参考</span>
-      <span class="detail-tab" data-tab="cards">卡牌分布</span>
+      <span class="detail-tab active" data-tab="cards">卡牌分布</span>
+      <span class="detail-tab" data-tab="trend">版本趋势</span>
+      <span class="detail-tab" data-tab="code"><span class="tab-dot"></span>代码参考</span>
+      <span class="detail-tab" data-tab="ref"><span class="tab-dot"></span>参考文章</span>
     </div>
     <div class="detail-tab-content" id="tab-content">
-      <div class="tab-pane active" id="pane-ref"><div class="md-body" id="ref-content"></div></div>
-      <div class="tab-pane" id="pane-code"><div id="code-content"></div></div>
-      <div class="tab-pane" id="pane-cards">
+      <div class="tab-pane active" id="pane-cards">
         <div class="card-filter-sticky">
           <div class="card-filter-bar">
             <span style="font-size:var(--text-xs);font-weight:600;color:var(--color-text-muted);text-transform:uppercase;">值筛选</span>
@@ -275,6 +273,14 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
             <div class="filter-dropdown" id="val-dropdown"></div>
           </div>
           <div class="card-filter-chips" id="card-filter-chips"></div>
+          <div class="card-filter-bar" style="margin-top:6px;">
+            <span style="font-size:var(--text-xs);font-weight:600;color:var(--color-text-muted);text-transform:uppercase;">版本</span>
+            <div id="version-ac-wrap" style="position:relative;flex:1;max-width:360px;">
+              <input class="card-filter-input" id="version-ac-input" placeholder="最新版本" autocomplete="off" style="font-family:var(--font-mono);padding-right:26px;width:100%;">
+              <span id="version-ac-clear" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);width:18px;height:18px;border-radius:50%;background:var(--color-surface-hover);color:var(--color-text-muted);font-size:12px;line-height:18px;text-align:center;cursor:pointer;display:none;">&times;</span>
+              <div class="filter-dropdown" id="version-ac-dropdown" style="left:0;"></div>
+            </div>
+          </div>
           <div class="card-filter-chips" id="scope-chips">
             <span class="card-filter-chip" data-scope="main">主值</span>
             <span class="card-filter-chip" data-scope="ref">引用值</span>
@@ -283,6 +289,11 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
         </div>
         <div class="card-grid" id="card-waterfall"></div>
       </div>
+      <div class="tab-pane" id="pane-trend">
+        <div id="trend-chart" style="flex:1;min-height:0;"></div>
+      </div>
+      <div class="tab-pane" id="pane-code"><div id="code-content"></div></div>
+      <div class="tab-pane" id="pane-ref"><div class="md-body" id="ref-content"></div></div>
     </div>
   </div>
 
@@ -298,6 +309,10 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
   <div id="drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
 </div>
 
+<script src="/web/card_grid.js"></script>
+<script src="/web/card_detail_component.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+
 <script>
 // ── Constants ──
 var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'ignored'];
@@ -308,6 +323,15 @@ var BOOL_KINDS = ['undecided', 'eq1', 'ge1'];
 var dirty = false, saveTimer = null, tagId = null, tagData = null, metaKeys = [], enumLabels = {};
 
 // ── Init: hash route ──
+function setTabDot(tabName, hasContent) {
+  var tab = document.querySelector('.detail-tab[data-tab="' + tabName + '"]');
+  if (!tab) return;
+  var dot = tab.querySelector('.tab-dot');
+  if (!dot) return;
+  dot.classList.remove('has-content', 'no-content');
+  dot.classList.add(hasContent ? 'has-content' : 'no-content');
+}
+
 function init() {
   var hash = location.hash.replace('#', '');
   if (!hash) { location.href = '/web/tag_list.html'; return; }
@@ -326,6 +350,8 @@ function loadTag() {
       metaKeys = data._meta_enum_keys || [];
       renderEdit();
       loadReference();
+      try { checkCodeRefs(); } catch(e) { console.error(e); }
+      try { initCardGrid(); } catch(e) { console.error(e); }
     })
     .catch(function() { location.href = '/web/tag_list.html'; });
 }
@@ -530,14 +556,35 @@ document.getElementById('tabs').addEventListener('click', function(e) {
   document.getElementById('pane-' + tabName).classList.add('active');
   if (tabName === 'code') loadCodeRefs();
   if (tabName === 'cards') initCardGrid();
+  if (tabName === 'trend') loadTrendChart();
 });
 
 // ── Tab: Reference ──
 function loadReference() {
   fetch('/api/tags/' + tagId + '/reference')
-    .then(function(r) { if (!r.ok) throw new Error('404'); return r.json(); })
-    .then(function(data) { document.getElementById('ref-content').innerHTML = renderMD(data.content); })
-    .catch(function() { document.getElementById('ref-content').innerHTML = '<p style="color:var(--color-text-muted);">暂无参考文章</p>'; });
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (!data.found) {
+        document.getElementById('ref-content').innerHTML = '<p style="color:var(--color-text-muted);">暂无参考文章</p>';
+        setTabDot('ref', false);
+        return;
+      }
+      document.getElementById('ref-content').innerHTML = renderMD(data.content);
+      setTabDot('ref', true);
+    })
+    .catch(function() {
+      document.getElementById('ref-content').innerHTML = '<p style="color:var(--color-text-muted);">加载失败</p>';
+      setTabDot('ref', false);
+    });
+}
+
+function checkCodeRefs() {
+  fetch('/api/tags/' + tagId + '/code-refs')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      setTabDot('code', !!(data.sections && data.sections.length));
+    })
+    .catch(function() { setTabDot('code', false); });
 }
 
 function renderMD(md) {
@@ -576,8 +623,10 @@ function loadCodeRefs() {
     .then(function(data) {
       if (!data.sections || !data.sections.length) {
         document.getElementById('code-content').innerHTML = '<p style="color:var(--color-text-muted);">无代码引用</p>';
+        setTabDot('code', false);
         return;
       }
+      setTabDot('code', true);
       var html = '';
       data.sections.forEach(function(s) {
         var lines = s.code.split('\n');
@@ -594,7 +643,10 @@ function loadCodeRefs() {
       });
       document.getElementById('code-content').innerHTML = html;
     })
-    .catch(function() { document.getElementById('code-content').innerHTML = '<p style="color:var(--color-text-muted);">加载失败</p>'; });
+    .catch(function() {
+      document.getElementById('code-content').innerHTML = '<p style="color:var(--color-text-muted);">加载失败</p>';
+      setTabDot('code', false);
+    });
 }
 
 // ── Tab: Cards ──
@@ -602,7 +654,9 @@ var valueLabels = {};
 var cardTagType = '';
 var _cardGrid = null;
 var _activeChipValue = '';
-var _scopeFilter = ''; // '' | 'main' | 'ref'
+var _scopeFilter = '';
+var _versionId = null;
+var _versions = [];
 
 // ── Card filter chips ──
 function buildCardFilterChips(data) {
@@ -719,6 +773,7 @@ function initCardGrid() {
       var vf = document.getElementById('val-filter').value;
       if (vf) params.set('value_filter', vf);
       if (_scopeFilter) params.set('scope', _scopeFilter);
+      if (_versionId) params.set('version_id', _versionId);
       params.set('offset', offset);
       params.set('limit', '50');
       return fetch('/api/tags/' + tagId + '/cards?' + params)
@@ -760,6 +815,7 @@ function initCardGrid() {
       valueLabels = data.value_labels || {};
       cardTagType = tagData ? tagData.type : '';
       buildCardFilterChips(data);
+      if (!_versions.length) setupVersionAutocomplete();
     },
     onPage: function(s) {
       document.getElementById('cards-info').textContent =
@@ -767,6 +823,215 @@ function initCardGrid() {
     },
     scrollContainer: document.getElementById('pane-cards'),
   });
+}
+
+// ── Version autocomplete ──
+function setupVersionAutocomplete() {
+  fetch('/api/versions')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      _versions = data.versions || [];
+      var input = document.getElementById('version-ac-input');
+      var dropdown = document.getElementById('version-ac-dropdown');
+      var clearBtn = document.getElementById('version-ac-clear');
+      var latest = _versions[0] && _versions[0].name;
+      if (latest) input.placeholder = '最新版本 (' + latest + ')';
+
+      var matches = [], activeIdx = -1;
+
+      function filter() {
+        var q = input.value.trim();
+        if (!q || (_versionId && _versions.find(function(x) { return x.id === _versionId; }) || {}).name === q) {
+          dropdown.classList.remove('show'); return;
+        }
+        var qLower = q.toLowerCase();
+        matches = [];
+        for (var i = 0; i < _versions.length; i++) {
+          if (_versions[i].name.toLowerCase().indexOf(qLower) === 0) matches.push(_versions[i]);
+        }
+        activeIdx = -1;
+        renderDropdown();
+      }
+
+      function renderDropdown() {
+        if (!matches.length) {
+          dropdown.innerHTML = '<div style="padding:6px 10px;font-size:var(--text-xs);color:var(--color-text-muted);text-align:center;">无匹配版本</div>';
+        } else {
+          var q = input.value.trim();
+          var html = '';
+          for (var i = 0; i < matches.length; i++) {
+            var v = matches[i], cls = i === activeIdx ? 'filter-dropdown-item active' : 'filter-dropdown-item';
+            var nameHtml = esc(v.name);
+            if (q) {
+              var idx2 = v.name.toLowerCase().indexOf(q.toLowerCase());
+              if (idx2 === 0) nameHtml = '<span class="fval">' + esc(v.name.substring(0, q.length)) + '</span>' + esc(v.name.substring(q.length));
+            }
+            html += '<div class="' + cls + '" data-val="' + v.id + '" data-name="' + esc(v.name) + '">' + nameHtml + '</div>';
+          }
+          dropdown.innerHTML = html;
+        }
+        dropdown.classList.add('show');
+      }
+
+      input.addEventListener('input', filter);
+      input.addEventListener('focus', filter);
+
+      input.addEventListener('keydown', function(e) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = matches.length ? (activeIdx + 1) % matches.length : -1; renderDropdown(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = matches.length ? (activeIdx - 1 + matches.length) % matches.length : -1; renderDropdown(); }
+        else if ((e.key === 'Enter' || e.key === 'Tab') && dropdown.classList.contains('show') && matches.length) {
+          e.preventDefault();
+          var idx = activeIdx >= 0 ? activeIdx : 0;
+          selectVersion(matches[idx]);
+        } else if (e.key === 'Escape') { dropdown.classList.remove('show'); input.blur(); }
+      });
+
+      input.addEventListener('blur', function() {
+        setTimeout(function() {
+          dropdown.classList.remove('show');
+          if (_versionId) { var v = _versions.find(function(x) { return x.id === _versionId; }); input.value = v ? v.name : ''; }
+          else input.value = '';
+        }, 150);
+      });
+
+      dropdown.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        var item = e.target.closest('.filter-dropdown-item');
+        if (!item) return;
+        var v = {id: parseInt(item.dataset.val), name: item.dataset.name};
+        selectVersion(v);
+      });
+
+      function selectVersion(v) {
+        _versionId = v.id;
+        input.value = v.name;
+        dropdown.classList.remove('show');
+        matches = []; activeIdx = -1;
+        clearBtn.style.display = 'block';
+        if (_cardGrid) _cardGrid.reload();
+      }
+
+      clearBtn.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        _versionId = null;
+        input.value = '';
+        clearBtn.style.display = 'none';
+        matches = []; activeIdx = -1;
+        if (_cardGrid) _cardGrid.reload();
+      });
+
+      document.addEventListener('mousedown', function closeVD(e) {
+        if (!document.getElementById('version-ac-wrap').contains(e.target)) {
+          dropdown.classList.remove('show');
+        }
+      });
+    });
+}
+
+// ── Trend chart ──
+var _trendChart = null;
+
+function loadTrendChart() {
+  if (_trendChart) return;
+  var el = document.getElementById('trend-chart');
+  _trendChart = echarts.init(el);
+
+  fetch('/api/tags/' + tagId + '/version-counts')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      var pts = data.points || [];
+      if (!pts.length) {
+        el.innerHTML = '<p style=\"padding:40px;color:var(--color-text-muted);text-align:center;\">暂无趋势数据</p>';
+        return;
+      }
+
+      var versions = pts.map(function(d) { return d.version; });
+      var allData  = pts.map(function(d) { return d.card_count; });
+      var non0Data = pts.map(function(d) { return d.non_zero_count; });
+      var eq1Data  = pts.map(function(d) { return d.eq1_count; });
+      var distData = pts.map(function(d) { return d.distinct_count; });
+
+      _trendChart.setOption({
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(30,30,30,0.92)',
+          borderColor: 'transparent',
+          textStyle: { color: '#fff', fontSize: 12 },
+          formatter: function(params) {
+            var v = versions[params[0].dataIndex];
+            var lines = ['<span style=\"font-family:monospace;font-size:11px;color:rgba(255,255,255,.5)\">' + v + '</span>'];
+            for (var i = 0; i < params.length; i++) {
+              var p = params[i];
+              lines.push(
+                '<span style=\"display:inline-block;width:8px;height:8px;border-radius:50%;background:' + p.color + ';margin-right:6px;\"></span>'
+                + p.seriesName + ': <b>' + p.value.toLocaleString() + '</b>'
+              );
+            }
+            return lines.join('<br/>');
+          }
+        },
+        legend: {
+          data: ['总数', '非零', '=1', 'distinct'],
+          top: 4,
+          textStyle: { fontSize: 12, color: '#4a3b2a' },
+          itemWidth: 20, itemHeight: 2,
+        },
+        grid: { left: 52, right: 52, top: 36, bottom: 52 },
+        xAxis: {
+          type: 'category', data: versions,
+          axisLabel: { show: false }, axisTick: { show: false }, splitLine: { show: false },
+        },
+        yAxis: [
+          {
+            type: 'value', name: '数量',
+            nameTextStyle: { fontSize: 10, color: 'var(--color-text-muted)' },
+            axisLabel: { fontSize: 11, formatter: function(v) { return v >= 1000 ? (v/1000).toFixed(0)+'k' : v; } },
+            splitLine: { lineStyle: { color: 'rgba(0,0,0,0.06)' } },
+          },
+          {
+            type: 'value', name: 'distinct',
+            nameTextStyle: { fontSize: 10, color: 'var(--color-text-muted)' },
+            axisLabel: { fontSize: 11 },
+            splitLine: { show: false },
+          }
+        ],
+        dataZoom: [
+          { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: true, moveOnMouseMove: true },
+          { type: 'slider', xAxisIndex: 0, height: 20, bottom: 10,
+            borderColor: 'transparent',
+            backgroundColor: 'rgba(0,0,0,0.04)',
+            fillerColor: 'rgba(74,140,63,0.12)',
+            handleStyle: { color: '#4a8c3f' },
+            textStyle: { fontSize: 10 },
+          },
+        ],
+        series: [
+          { name: '总数', type: 'line', data: allData, yAxisIndex: 0,
+            lineStyle: { color: '#4a8c3f', width: 1.5 }, itemStyle: { color: '#4a8c3f' },
+            symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
+          },
+          { name: '非零', type: 'line', data: non0Data, yAxisIndex: 0,
+            lineStyle: { color: '#b8860b', width: 1.5, type: 'dashed' }, itemStyle: { color: '#b8860b' },
+            symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
+          },
+          { name: '=1', type: 'line', data: eq1Data, yAxisIndex: 0,
+            lineStyle: { color: '#1e90ff', width: 1 }, itemStyle: { color: '#1e90ff' },
+            symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
+            areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,
+              [{offset:0, color:'rgba(30,144,255,0.15)'},{offset:1, color:'rgba(30,144,255,0)'}]) },
+          },
+          { name: 'distinct', type: 'line', data: distData, yAxisIndex: 1,
+            lineStyle: { color: '#dc143c', width: 2 }, itemStyle: { color: '#dc143c' },
+            symbol: 'circle', symbolSize: 3,
+          },
+        ]
+      });
+    })
+    .catch(function() {
+      el.innerHTML = '<p style=\"padding:40px;color:var(--color-text-muted);text-align:center;\">加载失败</p>';
+    });
+
+  new ResizeObserver(function() { _trendChart.resize(); }).observe(el);
 }
 
 // Value filter dropdown
@@ -865,7 +1130,5 @@ function esc(s) { var d = document.createElement('div'); d.textContent = String(
 init();
 </script>
 
-<script src="/web/card_grid.js"></script>
-<script src="/web/card_detail_component.js"></script>
 </body>
 </html>

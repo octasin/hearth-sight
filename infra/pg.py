@@ -285,10 +285,17 @@ def get_pg_connection_with_retry(logger: logging.Logger) -> Any:
 # ── 完整性校验 ─────────────────────────────────────────────
 
 def _discover_user_tables(cur) -> list[str]:
-    """Discover all user tables and materialized views in the ``public`` schema."""
+    """Discover all user tables and materialized views in the ``public`` schema.
+
+    Partition children are excluded — scanning the parent partitioned table
+    routes to all child partitions, so scanning them individually would be
+    redundant I/O (320 extra full scans for card_asset_data alone).
+    """
     cur.execute("""
-        SELECT tablename FROM pg_catalog.pg_tables
-        WHERE schemaname = 'public'
+        SELECT relname FROM pg_class c
+        WHERE c.relnamespace = 'public'::regnamespace
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
         UNION
         SELECT matviewname FROM pg_catalog.pg_matviews
         WHERE schemaname = 'public'
@@ -334,7 +341,12 @@ def verify_integrity(logger: logging.Logger | None = None) -> dict[str, str]:
 
 
 def _discover_indexes(cur) -> list[tuple[str, str, list[str]]]:
-    """Return [(idx_name, table_name, [col_names]), ...] for all public btree indexes."""
+    """Return [(idx_name, table_name, [col_names]), ...] for all public btree indexes.
+
+    Partition parent indexes (relkind='p') are excluded — they are ON ONLY
+    with no physical pages, so amcheck cannot verify them. Individual
+    partition indexes hold the actual data and are verified instead.
+    """
     cur.execute("""
         SELECT c.relname AS idx_name, t.relname AS table_name,
                array_agg(a.attname ORDER BY array_position(i.indkey, a.attnum)) AS cols
@@ -345,6 +357,7 @@ def _discover_indexes(cur) -> list[tuple[str, str, list[str]]]:
         JOIN pg_am am ON am.oid = c.relam
         WHERE am.amname = 'btree'
           AND t.relnamespace = 'public'::regnamespace
+          AND t.relkind != 'p'
         GROUP BY c.relname, t.relname, i.indkey
     """)
     return [(r[0], r[1], r[2]) for r in cur.fetchall()]
@@ -371,43 +384,92 @@ def _try_superuser_connect(logger: logging.Logger) -> Any | None:
         return None
 
 
+def _condense_partition_results(
+    per_table: dict[str, tuple[int, int]], logger: logging.Logger
+) -> None:
+    """Log condensed index results: partition children merged under parent table."""
+    import re
+    parent_counts: dict[str, tuple[int, int]] = {}
+    standalone: dict[str, tuple[int, int]] = {}
+
+    for table_name, (ok, failed) in sorted(per_table.items()):
+        m = re.match(r"^(.+)_v\d+$", table_name)
+        if m:
+            parent = m.group(1)
+            po, pf = parent_counts.get(parent, (0, 0))
+            parent_counts[parent] = (po + ok, pf + failed)
+        else:
+            standalone[table_name] = (ok, failed)
+
+    for table_name, (ok, failed) in standalone.items():
+        status = f"{ok} index{'es' if ok > 1 else ''} ok"
+        if failed:
+            status += f", {failed} failed"
+        logger.info(f"[pg verify] {table_name}: {status}")
+
+    for parent, (ok, failed) in sorted(parent_counts.items()):
+        status = f"{ok} partition indexes ok"
+        if failed:
+            status += f", {failed} failed"
+        logger.info(f"[pg verify] {parent}: {status}")
+
+
 def _verify_indexes_amcheck(cur, indexes, results, logger):
     """Verify indexes via bt_index_check (requires superuser)."""
+    from collections import defaultdict
+    groups: dict[str, list[str]] = defaultdict(list)
     for idx_name, table_name, _cols in indexes:
-        try:
-            cur.execute(sql.SQL("SELECT bt_index_check({}::regclass)").format(sql.Literal(idx_name)))
-            logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
-        except Exception as e:
-            msg = str(e).rstrip("\n")
-            logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+        groups[table_name].append(idx_name)
+    per_table: dict[str, tuple[int, int]] = {}
+    for table_name, idx_list in sorted(groups.items()):
+        ok, failed = 0, 0
+        for idx_name in idx_list:
             try:
-                cur.execute(f"REINDEX INDEX \"{idx_name}\"")
-                results[f"idx:{idx_name}"] = f"repaired: {msg}"
-                logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
-            except Exception as e2:
-                results[f"idx:{idx_name}"] = f"repair failed: {e2}"
-                logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+                cur.execute(sql.SQL("SELECT bt_index_check({}::regclass)").format(sql.Literal(idx_name)))
+                ok += 1
+            except Exception as e:
+                failed += 1
+                msg = str(e).rstrip("\n")
+                logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+                try:
+                    cur.execute(f"REINDEX INDEX \"{idx_name}\"")
+                    results[f"idx:{idx_name}"] = f"repaired: {msg}"
+                    logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
+                except Exception as e2:
+                    results[f"idx:{idx_name}"] = f"repair failed: {e2}"
+                    logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+        per_table[table_name] = (ok, failed)
+    _condense_partition_results(per_table, logger)
 
 
 def _verify_indexes_seqscan(cur, indexes, results, logger):
     """Verify indexes by probing each column set with seqscan disabled."""
-    cur.execute("SET enable_seqscan = OFF")
+    from collections import defaultdict
+    groups: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for idx_name, table_name, cols in indexes:
-        conditions = " AND ".join(f"\"{c}\" IS NOT NULL" for c in cols)
-        try:
-            cur.execute(sql.SQL("SELECT 1 FROM {} WHERE {} LIMIT 1").format(sql.Identifier(table_name), sql.SQL(conditions)))
-            cur.fetchone()
-            logger.info(f"[pg verify] index {idx_name} (on {table_name}): ok")
-        except Exception as e:
-            msg = str(e).rstrip("\n")
-            logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+        groups[table_name].append((idx_name, " AND ".join(f"\"{c}\" IS NOT NULL" for c in cols)))
+    cur.execute("SET enable_seqscan = OFF")
+    per_table: dict[str, tuple[int, int]] = {}
+    for table_name, idx_list in sorted(groups.items()):
+        ok, failed = 0, 0
+        for idx_name, conditions in idx_list:
             try:
-                cur.execute(f"REINDEX INDEX \"{idx_name}\"")
-                results[f"idx:{idx_name}"] = f"repaired: {msg}"
-                logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
-            except Exception as e2:
-                results[f"idx:{idx_name}"] = f"repair failed: {e2}"
-                logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+                cur.execute(sql.SQL("SELECT 1 FROM {} WHERE {} LIMIT 1").format(sql.Identifier(table_name), sql.SQL(conditions)))
+                cur.fetchone()
+                ok += 1
+            except Exception as e:
+                failed += 1
+                msg = str(e).rstrip("\n")
+                logger.info(f"[pg verify] index {idx_name}: CORRUPT — {msg}")
+                try:
+                    cur.execute(f"REINDEX INDEX \"{idx_name}\"")
+                    results[f"idx:{idx_name}"] = f"repaired: {msg}"
+                    logger.info(f"[pg verify] index {idx_name}: REINDEX complete")
+                except Exception as e2:
+                    results[f"idx:{idx_name}"] = f"repair failed: {e2}"
+                    logger.info(f"[pg verify] index {idx_name}: REINDEX failed — {e2}")
+        per_table[table_name] = (ok, failed)
+    _condense_partition_results(per_table, logger)
     cur.execute("SET enable_seqscan = ON")
 
 
