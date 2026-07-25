@@ -15,9 +15,9 @@ class TestStepsList:
         names = {name for name, _, _, _ in STEPS}
         assert "card_snapshot" in names
 
-    def test_tag_version_count_present(self):
+    def test_tag_stats_present(self):
         names = {name for name, _, _, _ in STEPS}
-        assert "tag_version_count" in names
+        assert "tag_stats" in names
 
     def test_card_asset_data_depends_only_on_version(self):
         """card_asset_data no longer depends on card_raw."""
