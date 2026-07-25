@@ -962,11 +962,20 @@ function loadTrendChart() {
           formatter: function(params) {
             var v = versions[params[0].dataIndex];
             var lines = ['<span style=\"font-family:monospace;font-size:11px;color:rgba(255,255,255,.5)\">' + v + '</span>'];
+            var totalVal = null, totalCards = null;
             for (var i = 0; i < params.length; i++) {
               var p = params[i];
+              if (p.seriesName === '总数') totalVal = p.value;
+              if (p.seriesName === '总卡数') totalCards = p.value;
               lines.push(
                 '<span style=\"display:inline-block;width:8px;height:8px;border-radius:50%;background:' + p.color + ';margin-right:6px;\"></span>'
                 + p.seriesName + ': <b>' + p.value.toLocaleString() + '</b>'
+              );
+            }
+            if (totalVal != null && totalCards != null && totalCards > 0) {
+              lines.push(
+                '<span style=\"display:inline-block;width:8px;height:8px;margin-right:6px;\"></span>'
+                + '占比: <b>' + (totalVal / totalCards * 100).toFixed(1) + '%</b>'
               );
             }
             return lines.join('<br/>');
@@ -1027,7 +1036,7 @@ function loadTrendChart() {
             symbol: 'circle', symbolSize: 3,
           },
           { name: '总卡数', type: 'line', data: totalData, yAxisIndex: 0,
-            lineStyle: { color: '#999', width: 0.5, type: 'dotted' }, itemStyle: { color: '#999' },
+            lineStyle: { color: 'rgba(255,255,255,0.35)', width: 1, type: 'dashed' }, itemStyle: { color: 'rgba(255,255,255,0.6)' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 4 },
           },
         ]
