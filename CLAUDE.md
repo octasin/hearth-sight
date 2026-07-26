@@ -20,7 +20,7 @@ specs/
 │   ├── card_related/          #   dbf RELATED_CARDS → card_related 表（卡牌关联）
 │   ├── card_text/             #   文本渲染管线
 │   ├── card_snapshot/         #   三表 → card_snapshot 表（JSONB 快照档案）
-│   ├── card_registry/         #   CARD asset 字段发现 → card_registry.toml
+│   ├── card_asset_registry/         #   CARD asset 字段发现 → card_asset_registry.toml
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
 │   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
 │   ├── set_registry/          #   系列提取 → set_registry 表（PG）
