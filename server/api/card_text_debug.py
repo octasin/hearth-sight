@@ -5,9 +5,9 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Query
-from ...infra.pg import connect
-from ...pipeline.card_text.renderer.builders import BUILDERS
-from ...pipeline.card_text.renderer.common import common_pipeline as _original_common_pipeline
+from src.infra.pg import connect
+from src.pipeline.card_text.renderer.builders import BUILDERS
+from src.pipeline.card_text.renderer.common import common_pipeline as _original_common_pipeline
 
 router = APIRouter(prefix="/api")
 
@@ -18,8 +18,8 @@ _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artif
 
 def _load_type_names() -> dict[int, str]:
     """Load CardTextBuilderType enum via enum_extractor. Returns {} on failure."""
-    from ...infra.builder_type_registry import get_builder_type_names
-    from ...infra.enum_extractor import enum_extractor
+    from src.infra.builder_type_registry import get_builder_type_names
+    from src.infra.enum_extractor import enum_extractor
     result = get_builder_type_names()
     if enum_extractor.is_error(result):
         return {}

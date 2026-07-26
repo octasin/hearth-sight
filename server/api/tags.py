@@ -10,8 +10,8 @@ from typing import Any
 import psycopg2
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from ...infra.pg import connect
-from ...infra.registry import Registry
+from src.infra.pg import connect
+from src.server.infra.tag_registry import tag_registry as _tag_registry
 
 router = APIRouter(prefix="/api")
 
@@ -26,16 +26,6 @@ _CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artif
 VALID_STATUSES = {"new", "pending", "done", "review", "retired"}
 VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id", "ignored"}
 TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
-
-
-# ── Registry ───────────────────────────────────────────────────────────────────
-
-class TagRegistry(Registry):
-    def __init__(self) -> None:
-        super().__init__("config/tag_registry.toml")
-
-
-_tag_registry = TagRegistry()
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -172,21 +162,35 @@ async def update_tag(tag_id: int, request: Request):
             raise HTTPException(400, f"{extra_field} '{extra_val}' not in metadata")
 
     # Apply human-editable fields
-    for field in ("name", "type", "enum_ref", "bit_enum", "bool_kind", "description"):
+    # ── Name / aliases 唯一性校验 + 安全写入 ──
+    new_name = body.get("name", tag.get("name", ""))
+    new_aliases = body.get("aliases", tag.get("aliases", []))
+
+    conflict = _tag_registry.check_name(new_name, tag_id)
+    if conflict is not None:
+        raise HTTPException(409, f"name '{new_name}' 已被 tag {conflict} 使用")
+    alias_conflicts = _tag_registry.check_aliases(new_aliases, tag_id)
+    if alias_conflicts:
+        first = next(iter(alias_conflicts.items()))
+        raise HTTPException(409, f"alias '{first[0]}' 已被 tag {first[1]} 使用")
+
+    if "name" in body:
+        _tag_registry.set_name(tag_id, body["name"])
+    if "aliases" in body:
+        _tag_registry.set_aliases(tag_id, body["aliases"])
+
+    for field in ("type", "enum_ref", "bit_enum", "bool_kind", "description"):
         if field in body:
             tag[field] = body[field]
-
-    # aliases — replace if provided
-    if "aliases" in body:
-        tag["aliases"] = body["aliases"]
 
     # Type change → clear stale extra fields
     for extra, ref_field in TYPE_EXTRA_MAP.items():
         if extra != new_type:
             tag.pop(ref_field, None)
 
-    reg.dirty = True
     reg.save()
+    from src.server.infra.tag_index import tag_index
+    tag_index.reload()
     return {"ok": True}
 
 
@@ -354,7 +358,7 @@ def get_tag_cards(
         params: list[Any] = [tag_id]
 
         if value_filter:
-            from ..search.parser import parse_number_value
+            from src.server.search.parser import parse_number_value
 
             and_groups = [g.strip() for g in value_filter.split("&")]
             for group in and_groups:

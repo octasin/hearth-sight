@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from ...infra.pg import connect
+from src.infra.pg import connect
 
 router = APIRouter(prefix="/api")
 
