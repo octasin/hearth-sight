@@ -387,17 +387,8 @@ class TestVerifyIntegrity:
         assert "_connect" in results
         assert "connection refused" in results["_connect"]
 
-    def test_integration_live_pg(self):
-        """Integration: requires real PG with empty tables."""
-        try:
-            results = verify_integrity()
-        except Exception:
-            pytest.skip("PG not accessible")
-        assert results["card_raw"] == "ok"
-        assert results["card_tag"] == "ok"
-        assert results["card_text"] == "ok"
-        assert results["card_counterpart"] == "ok"
-        assert results["card_related"] == "ok"
+    # test_integration_live_pg removed — it was a database health check,
+    # not a code test.  verify_integrity() is tested via the mock tests above.
 
 
 # ── _connect ───────────────────────────────────────────────
