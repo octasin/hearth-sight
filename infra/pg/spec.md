@@ -47,6 +47,22 @@ password = "…"
 
 `connect()` 的别名。
 
+### `register_types(conn)` → type
+
+向 psycopg2 注册当前 schema 的自定义复合类型，使其能正确反序列化为 Python namedtuple。当前仅注册 `locale_text`。
+
+**幂等**——同一进程内多次调用无副作用，psycopg2 内部走全局缓存，不会重复查询 PG 目录。
+
+**返回值**：`locale_text` 的 namedtuple 类。调用方可用它构造复合值用于 INSERT，例如 `LocaleText(enUS=..., deDE=..., ...)`。`card_asset_data` 管线依赖此返回值。
+
+**`connect()` 不自动调用**——保持 `connect()` 的通用性，不绑定特定 schema。调用方按需显式调用：
+```python
+conn = connect()
+register_types(conn)
+```
+
+不是 `infra/locale_text.py` 的职责。`locale_text.py` 只定义 `LOCALES` 列表，不处理 PG 连接和类型注册。
+
 ### `is_running()` → bool
 
 用当前配置尝试连接（`connect_timeout=3`）。只读，无副作用。

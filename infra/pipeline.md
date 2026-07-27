@@ -23,7 +23,7 @@
 | `card_race` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `tag_stats` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `tag_enum` | `pipeline_meta` 中 version + core_hash 匹配 |
-| `card_registry` | `config/card_registry.toml` 存在且 metadata 匹配 |
+| `card_asset_registry` | `config/card_asset_registry.toml` 存在且 metadata 匹配 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
 | `set_registry` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_image` | `artifacts/card_images/state.toml` 中 `current_version` 匹配 |
@@ -90,7 +90,7 @@ version ──┬── keyword_text ──────────────�
           │                                  └── set_registry ─ strings
           │                                                └─ dbf
           │
-          ├── card_registry ── [版本检测 + dbf]
+          ├── card_asset_registry ── [版本检测 + dbf]
           │
           └── card_image ── [末端锚点]
               依赖关键步骤，确保最后一个执行
@@ -117,7 +117,7 @@ STEPS = [
                                               "card_counterpart", "card_related"],                         "src.pipeline.card_text"),
     ("card_snapshot",    "card_snapshot",    ["version", "card_asset_data", "card_tag",
                                               "card_text"],                                               "src.pipeline.card_snapshot"),
-    ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
+    ("card_asset_registry",    "card_asset_registry",    ["version"],                                                  "src.pipeline.card_asset_registry"),
     ("tag_registry",     "tag_registry",     ["version", "card_asset_data", "card_tag",
                                               "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),
     ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.pipeline.set_registry"),
