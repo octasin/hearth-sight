@@ -143,9 +143,9 @@ def pg():
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 
-def _build_and_query(schema, lock, card_registry, pg, sql_check=None):
+def _build_and_query(schema, lock, card_asset_registry, pg, sql_check=None):
     conn, cur = pg
-    sql = generate_view_sql(schema, lock, card_registry)
+    sql = generate_view_sql(schema, lock, card_asset_registry)
     if sql_check is not None:
         assert sql_check in sql, f"expected SQL fragment not found"
 
@@ -184,7 +184,7 @@ def _lock(tag_types=None):
     return {"tag": {"enum": {"s_classNames": "TAG_CLASS", "s_dummy": "TAG_DUMMY"}, "id": tid}}
 
 
-def _card_registry():
+def _card_asset_registry():
     return {"fields": {
         "m_name": {"type": "locale_string", "storage": "card_asset_data.m_name"},
         "m_artistName": {"type": "string", "storage": "card_asset_data.m_artistname"},
@@ -198,7 +198,7 @@ class TestDirectNumber:
     def test_cost(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), cost=_num(48)),
-            _lock(), _card_registry(), pg, sql_check="ct.tag_id = 48")
+            _lock(), _card_asset_registry(), pg, sql_check="ct.tag_id = 48")
         assert rows[0]["cost"] == 4
         assert rows[1]["cost"] == 5
 
@@ -207,7 +207,7 @@ class TestDirectNumber:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), defval={"label": "x", "type": "number",
                     "source": {"source": "tag", "id": 999, "default": 10}}),
-            _lock({"999": "number"}), _card_registry(), pg,
+            _lock({"999": "number"}), _card_asset_registry(), pg,
             sql_check="COALESCE")
         assert rows[0]["defval"] == 10
         assert rows[1]["defval"] == 10
@@ -217,7 +217,7 @@ class TestDirectBoolean:
     def test_eq1(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), coll=_bool_src(321)),
-            _lock({"321": "boolean"}), _card_registry(), pg,
+            _lock({"321": "boolean"}), _card_asset_registry(), pg,
             sql_check="COALESCE")
         assert rows[0]["coll"] is True
         assert rows[1]["coll"] is False  # no tag 321
@@ -225,7 +225,7 @@ class TestDirectBoolean:
     def test_ge1(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), bg=_bool_src(251)),
-            _lock({"251": ("boolean", "ge1")}), _card_registry(), pg)
+            _lock({"251": ("boolean", "ge1")}), _card_asset_registry(), pg)
         assert rows[0]["bg"] is True   # tag_251=1
         assert rows[1]["bg"] is False
 
@@ -237,7 +237,7 @@ class TestDirectCardDataColumn:
                     weight={"label": "x", "type": "number",
                             "source": {"source": "card_data",
                                        "id": "card_asset_data.m_suggestionweight"}}),
-            _lock(), _card_registry(), pg,
+            _lock(), _card_asset_registry(), pg,
             sql_check="cr.m_suggestionweight")
         assert rows[0]["weight"] == 50
         assert rows[1]["weight"] == 5
@@ -247,7 +247,7 @@ class TestDirectEnum:
     def test_stores_raw_int(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), rarity=_enum_src(203)),
-            _lock({"203": "enum"}), _card_registry(), pg)
+            _lock({"203": "enum"}), _card_asset_registry(), pg)
         assert rows[0]["rarity"] == 5   # LEGENDARY
         assert rows[1]["rarity"] is None
 
@@ -257,7 +257,7 @@ class TestDirectCardData:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), artist={"label": "x", "type": "string",
                     "source": {"source": "card_data", "id": "card_asset_data.m_artistname"}}),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["artist"] == "ALEX"
         assert rows[1]["artist"] == "BEN"
 
@@ -269,14 +269,14 @@ class TestCheckBoolean:
     def test_positive(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), coll=_bool_chk(321)),
-            _lock({"321": "boolean"}), _card_registry(), pg, sql_check="EXISTS")
+            _lock({"321": "boolean"}), _card_asset_registry(), pg, sql_check="EXISTS")
         assert rows[0]["coll"] is True
         assert rows[1]["coll"] is False
 
     def test_not(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), not_coll=_bool_chk(321, not_=True)),
-            _lock({"321": "boolean"}), _card_registry(), pg,
+            _lock({"321": "boolean"}), _card_asset_registry(), pg,
             sql_check="NOT EXISTS")
         assert rows[0]["not_coll"] is False
         assert rows[1]["not_coll"] is True
@@ -284,7 +284,7 @@ class TestCheckBoolean:
     def test_ge1(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), bg=_bool_chk(251)),
-            _lock({"251": ("boolean", "ge1")}), _card_registry(), pg)
+            _lock({"251": ("boolean", "ge1")}), _card_asset_registry(), pg)
         assert rows[0]["bg"] is True
         assert rows[1]["bg"] is False
 
@@ -294,7 +294,7 @@ class TestCheckNumber:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), high={"label": "x", "type": "boolean",
                     "sources": [[{"source": "tag", "id": 48, "ge": 5}]]}),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["high"] is False  # cost=4
         assert rows[1]["high"] is True   # cost=5
 
@@ -302,7 +302,7 @@ class TestCheckNumber:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), mid={"label": "x", "type": "boolean",
                     "sources": [[{"source": "tag", "id": 48, "ge": 4, "le": 4}]]}),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["mid"] is True   # cost=4
         assert rows[1]["mid"] is False  # cost=5
 
@@ -310,7 +310,7 @@ class TestCheckNumber:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), pick={"label": "x", "type": "boolean",
                     "sources": [[{"source": "tag", "id": 48, "in": [3, 5]}]]}),
-            _lock(), _card_registry(), pg,
+            _lock(), _card_asset_registry(), pg,
             sql_check="IN (3, 5)")
         assert rows[0]["pick"] is False  # cost=4
         assert rows[1]["pick"] is True   # cost=5
@@ -321,7 +321,7 @@ class TestCheckEnum:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), is_mage={"label": "x", "type": "boolean",
                     "sources": [[{"source": "tag", "id": 199, "in": [4]}]]}),
-            _lock({"199": "enum"}), _card_registry(), pg,
+            _lock({"199": "enum"}), _card_asset_registry(), pg,
             sql_check="IN (4)")
         assert rows[0]["is_mage"] is True   # MAGE
         assert rows[1]["is_mage"] is False  # NEUTRAL=12
@@ -332,7 +332,7 @@ class TestCheckBitfield:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), has_mage={"label": "x", "type": "boolean",
                     "sources": [[{"source": "tag", "id": 476, "in": [4]}]]}),
-            _lock({"476": "bitfield"}), _card_registry(), pg,
+            _lock({"476": "bitfield"}), _card_asset_registry(), pg,
             sql_check="&")
         assert rows[0]["has_mage"] is False  # no tag 476
         assert rows[1]["has_mage"] is True   # MAGE bit set
@@ -346,7 +346,7 @@ class TestCheckOrGroups:
                         [{"source": "tag", "id": 48, "le": 3}],
                         [{"source": "tag", "id": 251, "ge": 1}],
                     ]}),
-            _lock({"251": "boolean"}), _card_registry(), pg,
+            _lock({"251": "boolean"}), _card_asset_registry(), pg,
             sql_check="OR")
         assert rows[0]["cheap_or_bg"] is True   # bg
         assert rows[1]["cheap_or_bg"] is False  # neither cheap nor bg
@@ -358,7 +358,7 @@ class TestCheckCardData:
             _schema(dbf_id=_sid(), artist_is={"label": "x", "type": "boolean",
                     "sources": [[{"source": "card_data", "path": "card_asset_data.m_artistname",
                                   "in": ["ALEX", "BEN"]}]]}),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["artist_is"] is True
         assert rows[1]["artist_is"] is True
 
@@ -368,7 +368,7 @@ class TestCheckCardData:
                     "sources": [[{"source": "card_data",
                                   "path": "card_asset_data.m_suggestionweight",
                                   "ge": 10}]]}),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["heavy"] is True   # weight=50
         assert rows[1]["heavy"] is False  # weight=5
 
@@ -381,7 +381,7 @@ class TestFillLabelSet:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), tribes={"label": "x", "type": "label_set",
                     "sources": [[{"source": "tag", "id": 251, "name": "战棋"}]]}),
-            _lock({"251": "boolean"}), _card_registry(), pg,
+            _lock({"251": "boolean"}), _card_asset_registry(), pg,
             sql_check="战棋")
         assert rows[0]["tribes"] == ["战棋"]
         assert rows[1]["tribes"] == []
@@ -392,7 +392,7 @@ class TestFillEnumSet:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), types={"label": "x", "type": "enum_set",
                     "sources": [[{"source": "tag", "id": 202}]]}),
-            _lock({"202": "enum"}), _card_registry(), pg,
+            _lock({"202": "enum"}), _card_asset_registry(), pg,
             sql_check="value > 0")
         assert rows[0]["types"] == [4]    # MINION
         assert rows[1]["types"] == []
@@ -401,7 +401,7 @@ class TestFillEnumSet:
         rows = _build_and_query(
             _schema(dbf_id=_sid(), multiclass={"label": "x", "type": "enum_set",
                     "sources": [[{"source": "tag", "id": 476}]]}),
-            _lock({"476": "bitfield"}), _card_registry(), pg,
+            _lock({"476": "bitfield"}), _card_asset_registry(), pg,
             sql_check="&")
         assert rows[1]["multiclass"] == [3, 4]  # HUNTER, MAGE
 
@@ -413,14 +413,14 @@ class TestSpecialKeyword:
     def test_keyword(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), kw=_kw("keyword")),
-            _lock(), _card_registry(), pg, sql_check="is_power_keyword")
+            _lock(), _card_asset_registry(), pg, sql_check="is_power_keyword")
         assert 190 in rows[0]["kw"]
         assert 190 in rows[1]["kw"]
 
     def test_ref_keyword(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), rkw=_kw("ref_keyword")),
-            _lock(), _card_registry(), pg, sql_check="is_reference = TRUE")
+            _lock(), _card_asset_registry(), pg, sql_check="is_reference = TRUE")
         assert 91 in rows[0]["rkw"]
         assert rows[1]["rkw"] == []
 
@@ -429,7 +429,7 @@ class TestSpecialRace:
     def test_race(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), race=_kw("race")),
-            _lock(), _card_registry(), pg, sql_check="card_race")
+            _lock(), _card_asset_registry(), pg, sql_check="card_race")
         assert rows[0]["race"] == [14]
         assert rows[1]["race"] == [11]
 
@@ -438,7 +438,7 @@ class TestSpecialClass:
     def test_single_and_multi(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_sid(), cls=_kw("class")),
-            _lock(), _card_registry(), pg, sql_check="tag_id = 476")
+            _lock(), _card_asset_registry(), pg, sql_check="tag_id = 476")
         assert rows[0]["cls"] == [4]      # MAGE (single)
         assert rows[1]["cls"] == [3, 4]   # HUNTER, MAGE (multi)
 
@@ -447,7 +447,7 @@ class TestSpecialSet:
     def test_set_id(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_kw("set")),
-            _lock(), _card_registry(), pg, sql_check="cr.set_id")
+            _lock(), _card_asset_registry(), pg, sql_check="cr.set_id")
         assert rows[0]["dbf_id"] == 3
         assert rows[1]["dbf_id"] == 4
 
@@ -458,14 +458,14 @@ class TestSpecialStandardWild:
         lock["set"] = {"standard": {"3": True, "4": False}}
         rows = _build_and_query(
             _schema(dbf_id=_kw("set"), std=_kw("standard")),
-            lock, _card_registry(), pg, sql_check="IN (3)")
+            lock, _card_asset_registry(), pg, sql_check="IN (3)")
         assert rows[0]["std"] is True
         assert rows[1]["std"] is False
 
     def test_standard_empty_when_no_lock(self, pg):
         rows = _build_and_query(
             _schema(dbf_id=_kw("set"), std=_kw("standard")),
-            _lock(), _card_registry(), pg)
+            _lock(), _card_asset_registry(), pg)
         assert rows[0]["std"] is False
         assert rows[1]["std"] is False
 
@@ -474,7 +474,7 @@ class TestSpecialStandardWild:
         lock["set"] = {"wild": {"3": True, "4": True}}
         rows = _build_and_query(
             _schema(dbf_id=_kw("set"), wild=_kw("wild")),
-            lock, _card_registry(), pg)
+            lock, _card_asset_registry(), pg)
         assert rows[0]["wild"] is True
         assert rows[1]["wild"] is True
 
@@ -489,7 +489,7 @@ class TestGuard:
                     cost={"label": "x", "type": "number",
                           "source": {"source": "tag", "id": 48},
                           "guard": [[{"source": "tag", "id": 321}]]}),
-            _lock({"321": "boolean"}), _card_registry(), pg,
+            _lock({"321": "boolean"}), _card_asset_registry(), pg,
             sql_check="ELSE NULL")
         assert rows[0]["cost"] == 4
         assert rows[1]["cost"] is None
@@ -506,7 +506,7 @@ class TestVia:
                     hero_has_cost={"label": "x", "type": "boolean",
                         "source": {"source": "tag", "id": 48, "ge": 1,
                                    "via": [{"tag": 362}]}}),
-            _lock({"362": "card_id"}), _card_registry(), pg,
+            _lock({"362": "card_id"}), _card_asset_registry(), pg,
             sql_check="ct_h0")
         assert rows[0]["hero_has_cost"] is False  # no tag_362 for card 1
         assert rows[1]["hero_has_cost"] is True   # card 3 has cost=2
@@ -518,7 +518,7 @@ class TestVia:
                     has_hero={"label": "x", "type": "boolean",
                         "source": {"source": "tag", "id": 48, "ge": 1,
                                    "via": [{"tag": 362, "reverse": True}]}}),
-            _lock({"362": "card_id"}), _card_registry(), pg,
+            _lock({"362": "card_id"}), _card_asset_registry(), pg,
             sql_check="COUNT")
         assert rows[0]["has_hero"] is True   # card 3→card 1, card 3 has cost=2
         assert rows[1]["has_hero"] is False  # no reverse match for card 2
@@ -533,7 +533,7 @@ class TestVia:
                     chain_cost={"label": "x", "type": "boolean",
                         "source": {"source": "tag", "id": 48, "ge": 3,
                                    "via": [{"tag": 362}, {"tag": 362}]}}),
-            _lock({"362": "card_id"}), _card_registry(), pg,
+            _lock({"362": "card_id"}), _card_asset_registry(), pg,
             sql_check="ct_h1")
         assert rows[0]["chain_cost"] is False  # card 1: no tag 362
         assert rows[1]["chain_cost"] is True   # card 2→3→1, card 1 cost=4
