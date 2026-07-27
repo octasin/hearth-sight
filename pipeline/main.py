@@ -42,8 +42,8 @@ STEPS = [
     # card_snapshot: 数据依赖 card_asset_data/card_tag/card_text（三表全量快照，排在 card_text 之后）
     ("card_snapshot",    "card_snapshot",    ["version", "card_asset_data", "card_tag",
                                               "card_text"],                                               "src.pipeline.card_snapshot"),
-    # card_registry: version 数据依赖（读 CARD asset 做字段映射，不依赖其他管道输出）
-    ("card_registry",    "card_registry",    ["version"],                                                  "src.pipeline.card_registry"),
+    # card_asset_registry: version 数据依赖（读 CARD asset 做字段映射，不依赖其他管道输出）
+    ("card_asset_registry",    "card_asset_registry",    ["version"],                                                  "src.pipeline.card_asset_registry"),
     # tag_registry: card_asset_data/card_tag 数据依赖 + full_cs/card_text/tag_enum 顺序锁
     ("tag_registry",     "tag_registry",     ["version", "card_asset_data", "card_tag",
                                               "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),

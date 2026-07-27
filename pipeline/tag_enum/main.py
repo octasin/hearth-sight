@@ -3,13 +3,13 @@
 TRUNCATE + INSERT each run. Version-tracked via pipeline_meta.
 """
 import psycopg2
-from psycopg2.extras import execute_values, register_composite
+from psycopg2.extras import execute_values
 
 from src.infra.enum_extractor import enum_extractor
 from src.infra.game_strings import game_strings
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry, ensure_pipeline_meta, pipeline_meta_is_fresh, upsert_pipeline_meta
+from src.infra.pg import get_pg_connection_with_retry, ensure_pipeline_meta, pipeline_meta_is_fresh, register_types, upsert_pipeline_meta
 
 DDL_LOCALE_TEXT_TYPE = """
     DO $$ BEGIN
@@ -70,7 +70,7 @@ def step_connect(tracker):
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_TAG_ENUM)
     conn.commit()
-    register_composite("locale_text", conn, globally=True)
+    register_types(conn)
     ensure_pipeline_meta(conn)
     return conn
 

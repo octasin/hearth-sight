@@ -6,12 +6,12 @@ are left in place (NULL for new versions).
 """
 
 import psycopg2
-from psycopg2.extras import execute_values, register_composite
+from psycopg2.extras import execute_values
 
 from src.infra.dbf import dbf
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import get_pg_connection_with_retry, register_types
 
 
 def run():
@@ -219,8 +219,7 @@ def step_ensure_ddl(conn, cards, tracker):
         _migrate_table(conn, inferred, tracker)
 
     # 6.3 Register locale_text composite for INSERT adaptation
-    caster = register_composite("locale_text", conn, globally=True)
-    LocaleText = caster.type  # the namedtuple class
+    LocaleText = register_types(conn)
 
     # 6.4 Ensure indexes
     _ensure_indexes(conn, tracker)

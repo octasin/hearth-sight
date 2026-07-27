@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg2
 from psycopg2 import sql
+from psycopg2.extras import register_composite as _register_composite
 
 _CFG_PATH = Path(__file__).parent.parent.parent / "config" / "pg_config.toml"
 _SERVICE_NAME = "postgresql-x64-18"
@@ -163,6 +164,19 @@ def _connect(cfg: dict[str, Any], connect_timeout: int = 3) -> Any:
 def connect() -> Any:
     cfg = _load_config()
     return _connect(cfg)
+
+
+def register_types(conn: Any) -> type | None:
+    """Register schema-specific composite types with psycopg2 (idempotent).
+
+    Currently only ``locale_text``. Call after ``connect()``; skip
+    when connecting to a different schema that lacks the type.
+
+    Returns the namedtuple class for ``locale_text`` so callers can
+    construct composite values for INSERT (e.g. ``LocaleText(enUS=..., deDE=..., ...)``).
+    """
+    caster = _register_composite("locale_text", conn, globally=True)
+    return caster.type
 
 
 def get_pg_connection() -> Any:

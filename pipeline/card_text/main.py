@@ -5,14 +5,14 @@ import sys
 import traceback
 
 import psycopg2
-from psycopg2.extras import execute_values, register_composite
+from psycopg2.extras import execute_values
 
 from src.pipeline.card_text.renderer import build_text
 from src.pipeline.card_text.renderer.common import _normalize_newlines
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import get_pg_connection_with_retry, register_types
 from src.infra.version_check import get_current_version
 
 from ._codegen import (
@@ -37,7 +37,7 @@ def run():
     step_check_card_asset_data(conn, version_id, tracker)
 
     # Register composite for reading locale_text columns from card_asset_data
-    register_composite("locale_text", conn, globally=True)
+    register_types(conn)
 
     # Decompile check before rendering — detect C# changes
     cs_changed = step_decompile_check(version_name, core_hash, tracker)

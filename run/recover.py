@@ -12,9 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-import psycopg2.extras
 from psycopg2.extras import execute_values
-from src.infra.pg import connect
+from src.infra.pg import connect, register_types
 from src.infra.locale_text import LOCALES
 
 CAD_COLS: list[str] = []
@@ -86,7 +85,7 @@ def main():
 
 def _setup():
     conn = connect()
-    psycopg2.extras.register_composite("locale_text", conn, globally=True)
+    register_types(conn)
 
     global CAD_COLS
     cur = conn.cursor()

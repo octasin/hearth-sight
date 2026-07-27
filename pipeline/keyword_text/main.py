@@ -1,12 +1,12 @@
 """keyword_text pipeline — import KEYWORD_TEXT into PG keyword_text table."""
 
 import psycopg2
-from psycopg2.extras import execute_values, register_composite
+from psycopg2.extras import execute_values
 
 from src.infra.dbf import dbf
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import ensure_pipeline_meta, get_pg_connection_with_retry, pipeline_meta_is_fresh, upsert_pipeline_meta
+from src.infra.pg import ensure_pipeline_meta, get_pg_connection_with_retry, pipeline_meta_is_fresh, register_types, upsert_pipeline_meta
 from src.infra.strings import strings
 
 DDL_LOCALE_TEXT_TYPE = """
@@ -67,7 +67,7 @@ def step_connect(tracker):
         cur.execute(DDL_LOCALE_TEXT_TYPE)
         cur.execute(DDL_KEYWORD_TEXT)
     conn.commit()
-    register_composite("locale_text", conn, globally=True)
+    register_types(conn)
     ensure_pipeline_meta(conn)
     return conn
 

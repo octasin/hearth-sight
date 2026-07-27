@@ -9,12 +9,11 @@ data = {"card": {...}, "tags": {"tag_id": value, ...}, "text": {...}}
 import json as _json
 
 import psycopg2
-import psycopg2.extras
 from psycopg2.extras import execute_values
 
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import get_pg_connection_with_retry, register_types
 
 
 def run():
@@ -45,7 +44,7 @@ def step_connect(tracker):
         tracker.fatal(f"PG connection failed: {e}",
                        "card_snapshot 失败", f"PG 连接失败: {e}")
 
-    psycopg2.extras.register_composite("locale_text", conn, globally=True)
+    register_types(conn)
 
     with conn.cursor() as cur:
         cur.execute("""
