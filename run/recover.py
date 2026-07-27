@@ -1,7 +1,7 @@
-"""card_snapshot ↔ (card_asset_data, card_tag, card_text) 互为备份的自动恢复。
+"""card_snapshot ↔ (card_asset_data, card_set, card_tag, card_text) 互为备份的自动恢复。
 
 每个版本逐行对比，发现问题自动修复：
-- card_snapshot 缺失 → 从三表构建 snapshot
+- card_snapshot 缺失 → 从四表构建 snapshot
 - 任一表数据不完整 → 从 snapshot 还原
 - 双方都有数据但行数不一致 → 报错，不自动覆盖
 """
@@ -28,6 +28,7 @@ def main():
 
     fixed_snapshot = 0
     fixed_asset = 0
+    fixed_set = 0
     fixed_tag = 0
     fixed_text = 0
 
@@ -38,6 +39,9 @@ def main():
         cur.execute(
             "SELECT count(*) FROM card_asset_data WHERE version_id = %s", (version_id,)
         ); cad = cur.fetchone()[0]
+        cur.execute(
+            "SELECT count(*) FROM card_set WHERE version_id = %s", (version_id,)
+        ); cset = cur.fetchone()[0]
         cur.execute(
             "SELECT count(*) FROM card_tag WHERE version_id = %s", (version_id,)
         ); tag = cur.fetchone()[0]
@@ -56,6 +60,9 @@ def main():
             if cad == 0:
                 _restore_asset(cur, conn, version_id)
                 fixed_asset += 1
+            if cset == 0:
+                _restore_set(cur, conn, version_id)
+                fixed_set += 1
             if tag == 0:
                 _restore_tags(cur, conn, version_id)
                 fixed_tag += 1
@@ -69,13 +76,14 @@ def main():
 
     conn.close()
 
-    total = fixed_snapshot + fixed_asset + fixed_tag + fixed_text
+    total = fixed_snapshot + fixed_asset + fixed_set + fixed_tag + fixed_text
     if total == 0:
         print("All versions consistent — nothing to fix.")
     else:
         parts = []
         if fixed_snapshot: parts.append(f"{fixed_snapshot} snapshot")
         if fixed_asset: parts.append(f"{fixed_asset} card_asset_data")
+        if fixed_set: parts.append(f"{fixed_set} card_set")
         if fixed_tag: parts.append(f"{fixed_tag} card_tag")
         if fixed_text: parts.append(f"{fixed_text} card_text")
         print(f"Fixed: {', '.join(parts)}")
@@ -112,6 +120,12 @@ def _build_snapshot(cur, conn, version_id):
     cad_rows = cur.fetchall()
     cad_colnames = [d[0] for d in cur.description]
 
+    # ── Read card_set ──
+    cur.execute(
+        f"SELECT dbf_id, set_id FROM card_set WHERE version_id = {version_id}"
+    )
+    set_by_card = {dbf_id: set_id for dbf_id, set_id in cur.fetchall()}
+
     # ── Read card_tag ──
     cur.execute(
         f"SELECT dbf_id, tag_id, value FROM card_tag WHERE version_id = {version_id} ORDER BY dbf_id, tag_id"
@@ -135,9 +149,11 @@ def _build_snapshot(cur, conn, version_id):
             "export_text": _lc_to_dict(export),
         }
 
+    m_id_idx = cad_colnames.index("m_id")
+
     snapshots = []
     for row in cad_rows:
-        m_id = row[2]
+        m_id = row[m_id_idx]
         card_dict = {}
         for i, colname in enumerate(cad_colnames):
             if colname == "version_id":
@@ -152,6 +168,7 @@ def _build_snapshot(cur, conn, version_id):
             "card": card_dict,
             "tags": tags_by_card.get(m_id, {}),
             "text": text_by_card.get(m_id),
+            "set_id": set_by_card.get(m_id),
         }
         snapshots.append((version_id, m_id, json.dumps(snap_data, ensure_ascii=False)))
 
@@ -176,8 +193,6 @@ def _restore_asset(cur, conn, version_id):
         for col in CAD_COLS:
             if col == "version_id":
                 vals.append(version_id)
-            elif col == "set_id":
-                vals.append(card.get("set_id"))
             elif col == "m_id":
                 vals.append(m_id)
             else:
@@ -196,6 +211,29 @@ def _restore_asset(cur, conn, version_id):
     )
     conn.commit()
     print(f"  card_asset_data v{version_id}: restored {len(rows)} rows from snapshot")
+
+
+def _restore_set(cur, conn, version_id):
+    cur.execute(
+        f"SELECT version_id, m_id, data FROM card_snapshot WHERE version_id = {version_id} ORDER BY m_id"
+    )
+    rows = []
+    for _version_id, m_id, data_json in cur.fetchall():
+        data = data_json if isinstance(data_json, dict) else json.loads(data_json)
+        set_id = data.get("set_id")
+        rows.append((version_id, m_id, set_id))
+    if rows:
+        cur.execute(
+            f"CREATE TABLE IF NOT EXISTS card_set_v{version_id} "
+            f"PARTITION OF card_set FOR VALUES IN ({version_id})"
+        )
+        execute_values(
+            cur,
+            "INSERT INTO card_set (version_id, dbf_id, set_id) VALUES %s ON CONFLICT DO NOTHING",
+            rows,
+        )
+    conn.commit()
+    print(f"  card_set v{version_id}: restored {len(rows)} rows from snapshot")
 
 
 def _restore_tags(cur, conn, version_id):
