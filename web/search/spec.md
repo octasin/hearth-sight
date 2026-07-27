@@ -172,10 +172,10 @@ is_standard:false
 
 | 字段名 | 类型 | 数据源 |
 |--------|------|--------|
-| set_id | number | `card_asset_data.set_id` |
-| 系列 / set / cardset | enum | `set_registry 表` → `card_asset_data.set_id` |
-| is_standard | boolean | `set_registry 表` → `card_asset_data.set_id` IN set_ids |
-| is_wild | boolean | `set_registry 表` → `card_asset_data.set_id` IN set_ids |
+| set_id | number | `card_set.set_id` |
+| 系列 / set / cardset | enum | `set_registry 表` → `card_set.set_id` |
+| is_standard | boolean | `set_registry 表` → `card_set.set_id` IN set_ids |
+| is_wild | boolean | `set_registry 表` → `card_set.set_id` IN set_ids |
 
 ### 特殊字段
 

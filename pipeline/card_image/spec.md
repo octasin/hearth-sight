@@ -13,7 +13,8 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
-| PG `card_asset_data` | 最新 + 上一版本 | `dbf_id`、`guid`、`set_id`、`name` |
+| PG `card_asset_data` | 最新 + 上一版本 | `dbf_id`、`guid`、`name` |
+| PG `card_set` | 最新 + 上一版本 | `set_id` |
 | PG `card_tag` | 最新 + 上一版本 | tag 对比 |
 | PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
 | `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
@@ -81,7 +82,7 @@ Python 层产出：
 
 ### 3. 生成渲染任务
 
-从 `card_asset_data` 加载卡牌（dbf_id、guid、set_id），从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
+从 `card_asset_data` 加载卡牌（dbf_id、guid、name），从 `card_set` 加载 set_id，从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
 
 **类型过滤**：跳过以下 card type（tag 202 值）——ENCHANTMENT(6)、GAME_MODE_BUTTON(12)、MOVE_MINION_HOVER_TARGET(22)、PET(45)。同时跳过 `render_blacklist.toml` 中列出的 dbf_id。
 

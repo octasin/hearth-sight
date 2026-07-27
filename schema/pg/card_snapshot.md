@@ -1,6 +1,6 @@
 # card_snapshot — PG 表定义
 
-`card_snapshot` 表存储每张卡牌在每个版本的完整快照——card_asset_data + card_tag + card_text 三表数据合入单行 JSONB。由 `pipeline/card_snapshot/` 写入，是 card_asset_data/card_tag/card_text 的互为备份档案。
+`card_snapshot` 表存储每张卡牌在每个版本的完整快照——card_asset_data + card_set + card_tag + card_text 四表数据合入单行 JSONB。由 `pipeline/card_snapshot/` 写入，是这四个表的互为备份档案。
 除了通过card snapshot恢复前三个表以外，不应该访问这个表获取数据，以免读写中发生问题导致表发生损坏。
 ## DDL
 
@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS card_snapshot_v{version_id}
   "card": {
     "m_name": {"enUS": "...", "zhCN": "..."},
     "m_textInHand": {"enUS": "...", "zhCN": "..."},
-    "set_id": 2,
     ...
   },
   "tags": {"185": 4, "199": 1, ...},
@@ -42,19 +41,25 @@ CREATE TABLE IF NOT EXISTS card_snapshot_v{version_id}
     "html_text": {"enUS": "...", "zhCN": "..."},
     "plain_text": {"enUS": "...", "zhCN": "..."},
     "export_text": {"enUS": "...", "zhCN": "..."}
-  }
+  },
+  "set_id": 2
 }
 ```
 
 | 键 | 来源表 | 说明 |
 |----|--------|------|
-| `card` | `card_asset_data` | 全部字段。locale_text 列展开为 `{locale: text}` 对象，标量列保持原值 |
+| `card` | `card_asset_data` | 全部展示字段（`version_id` 除外）。locale_text 列展开为 `{locale: text}` 对象，标量列保持原值。NULL 值省略 |
 | `tags` | `card_tag` | `{tag_id_str: value}`，只存主值。`is_power_keyword` / `is_reference` / `ref_value` 不在快照中（恢复时默认 false/null） |
 | `text` | `card_text` | 四种渲染文本 × 14 locale。无 card_text 数据的卡牌此键为 null |
+| `set_id` | `card_set` | 系列归属 ID，无归属时为 null |
 
 ### card 段
 
-取 `card_asset_data` 的全部列（`version_id` 除外），locale_text 复合类型转为 `{locale: text}` dict，其他类型保持原值。NULL 值省略。
+取 `card_asset_data` 的全部列（`version_id` 除外），locale_text 复合类型转为 `{locale: text}` dict，其他类型保持原值。NULL 值省略。`set_id` 不在此段——它来自 `card_set` 表，作为顶层 `set_id` 键存储。
+
+### set_id 键
+
+`card_set` 表中 `(version_id, dbf_id)` 对应的 `set_id`。无归属时为 null。不为每个 card 单独存储时，此键不存在（向后兼容旧快照）。
 
 ### tags 段
 

@@ -1,6 +1,6 @@
 # card_schema codegen — card_schema → SELECT SQL 生成
 
-从 `card_schema.toml` + `card_schema.lock.toml` + `card_registry.toml` 生成 `card_field` VIEW 的 SELECT 子句。编辑器加载 card_schema 后，生成 SQL 是同一工作流的自然延伸——编辑字段 → 预览生成的 SQL → 确认后执行。
+从 `card_schema.toml` + `card_schema.lock.toml` + `card_asset_registry.toml` 生成 `card_field` VIEW 的 SELECT 子句。编辑器加载 card_schema 后，生成 SQL 是同一工作流的自然延伸——编辑字段 → 预览生成的 SQL → 确认后执行。
 
 生成的 SELECT 子句不含外层 DDL（VIEW / MATERIALIZED VIEW 由人手决定）。
 
@@ -10,7 +10,7 @@
 |------|------|
 | `config/card_schema.toml` | 字段定义 + tag 类型注册 |
 | `config/card_schema.lock.toml` | tag 类型与枚举值锁定、系列元数据（bool_kind、enum_ref、standard/wild 判定） |
-| `config/card_registry.toml` | card_raw 列定义（用于 `card_data` source 的类型校验） |
+| `config/card_asset_registry.toml` | card_raw 列定义（用于 `card_data` source 的类型校验） |
 
 ## generator.py
 
@@ -18,7 +18,7 @@
 generate_view_sql(
     schema: dict,
     lock: dict,
-    card_registry: dict,
+    card_asset_registry: dict,
 ) -> str
     纯函数。入三个 TOML 解析后的 dict，校验，返回 SELECT 子句（不含外层 DDL）。
     不读文件——由调用方负责加载和解析 TOML。
@@ -31,7 +31,7 @@ generate_view_sql(
 - `source="tag"` 的 `id` 在 `[tag_types]` 中存在，且其声明的类型与 field type + 运算符组合在 source × field 矩阵中有对应条目（如 tag type=number 不能用于 boolean field 的无运算符 entry——tag type 必须是 boolean）
 - `via` hop 的 `tag` 在 `[tag_types]` 中存在且类型为 `card_id`
 - bitfield fill 的 bit 位置对应 enum value 在 lock 的 `[tag.enum]` + `tag_enum` 中存在
-- `source="card_data"` 的 `id` 必须在 card_registry 中存在，且其注册类型与 entry 语境兼容（如 check 中 number entry → card_registry 类型必须为 number）
+- `source="card_data"` 的 `id` 必须在 card_asset_registry 中存在，且其注册类型与 entry 语境兼容（如 check 中 number entry → card_asset_registry 类型必须为 number）
 
 不做中间对象。校验通过后直接进入翻译。
 

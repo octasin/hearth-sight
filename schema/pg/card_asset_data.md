@@ -1,6 +1,6 @@
 # card_asset_data — PG 表定义
 
-`card_asset_data` 表将 CARD asset 的全部字段展开为列。由 `pipeline/card_asset_data/` 写入，是所有卡牌查询和下游 JOIN 的入口表。
+`card_asset_data` 表将 CARD asset 的全部展示字段展开为列。由 `pipeline/card_asset_data/` 写入。系列归属已拆分到 `card_set` 表，JOIN 主键即可获取。
 
 DDL 由管线动态管理——字段随 CARD asset 版本变化自动新增列，不做删除和类型变更。
 
@@ -10,7 +10,8 @@ DDL 由管线动态管理——字段随 CARD asset 版本变化自动新增列�
 |----|------|------|------|------|
 | `version_id` | `INTEGER` | NOT NULL, FK → `version.id` | PG `version` 表 | 版本锚点 |
 | `m_id` | `INTEGER` | NOT NULL, PK | CARD.`m_ID` | 卡牌 DbfId |
-| `set_id` | `INTEGER` | NULL | CARD_SET_TIMING | 系列 ID，过滤去重后的归属。无归属时为 NULL |
+
+> `set_id` 已拆分到 `card_set` 表。需要系列归属时 JOIN `card_set` ON `(version_id, dbf_id)`。
 
 ## 动态列
 

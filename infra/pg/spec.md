@@ -203,7 +203,8 @@ SELECT count(*) FROM card_related;
 |----|---------|------|
 | `version` | `schema/pg/version.md` | 版本元数据 |
 | `card_raw` | `schema/pg/card_raw.md` | 原始 CARD asset 数据（version_id, m_id, data JSONB），归档用 |
-| `card_asset_data` | `schema/pg/card_asset_data.md` | CARD 展开列（m_name/m_id/m_noteminiguid/set_id 等 locale_text / 标量列） |
+| `card_asset_data` | `schema/pg/card_asset_data.md` | CARD 展示字段展开列（m_name、m_noteminiguid 等 locale_text / 标量列） |
+| `card_set` | `schema/pg/card_set.md` | 系列归属（version_id, dbf_id, set_id） |
 | `card_tag` | `schema/pg/card_tag.md` | tag 独立存储 |
 | `card_text` | `schema/pg/card_text.md` | 渲染后卡牌文本（locale_text 复合列） |
 | `card_counterpart` | `schema/pg/card_counterpart.md` | 牌库等效 |

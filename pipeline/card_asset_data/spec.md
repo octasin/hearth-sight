@@ -161,7 +161,7 @@ ON card_asset_data USING gin (((m_name)."enUS") gin_trgm_ops);
 4. 去重优先级：`always` 优先，次选第一个 `post_*`
 5. 产出 `{m_cardId: set_id}` 映射（`set_id` 即 `m_cardSetId` 的值）
 
-CARD_SET_TIMING 缺失或全部出错不影响 `card_asset_data` 写入——set_id 为 NULL 即可。
+CARD_SET_TIMING 缺失或全部出错不影响 `card_set` 写入——set_id 为 NULL 即可。
 
 ### 8. 组装写入
 
