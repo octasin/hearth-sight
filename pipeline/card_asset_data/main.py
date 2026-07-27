@@ -91,9 +91,25 @@ def step_check_complete(conn, version_id, tracker):
                     (version_id,))
         count = cur.fetchone()[0]
         if count > 0:
-            tracker.info(f"Already complete — {count} rows for version_id={version_id}")
-            conn.close()
-            tracker.summary_and_exit()
+            # Also verify card_set is complete for this version
+            cur.execute("SELECT EXISTS (SELECT FROM information_schema.tables "
+                        "WHERE table_name = 'card_set')")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT COUNT(*) FROM card_set WHERE version_id = %s",
+                            (version_id,))
+                cs_count = cur.fetchone()[0]
+                if cs_count > 0:
+                    tracker.info(f"Already complete — {count} asset rows, {cs_count} set rows "
+                                 f"for version_id={version_id}")
+                    conn.close()
+                    tracker.summary_and_exit()
+                else:
+                    tracker.warn(f"card_asset_data has {count} rows but card_set is empty "
+                                 f"for version_id={version_id} — re-importing")
+            else:
+                tracker.info(f"Already complete — {count} rows for version_id={version_id}")
+                conn.close()
+                tracker.summary_and_exit()
 
 
 # ── Step 4: EventMap ───────────────────────────────────────────────────────────
@@ -218,10 +234,13 @@ def step_ensure_ddl(conn, cards, tracker):
     else:
         _migrate_table(conn, inferred, tracker)
 
-    # 6.3 Register locale_text composite for INSERT adaptation
+    # 6.3 Ensure card_set table
+    _ensure_card_set(conn, tracker)
+
+    # 6.4 Register locale_text composite for INSERT adaptation
     LocaleText = register_types(conn)
 
-    # 6.4 Ensure indexes
+    # 6.5 Ensure indexes
     _ensure_indexes(conn, tracker)
 
     conn.commit()
@@ -261,8 +280,7 @@ def infer_field_type(key, sample, tracker):
 
 def _create_table(conn, inferred, tracker):
     tracker.info("Creating card_asset_data table...")
-    cols = ["version_id INTEGER NOT NULL",
-            "set_id INTEGER"]
+    cols = ["version_id INTEGER NOT NULL"]
     for pg_col in inferred:
         cols.append(f"{pg_col} {inferred[pg_col]}")
 
@@ -283,7 +301,7 @@ def _migrate_table(conn, inferred, tracker):
         cur.execute("""
             SELECT column_name, udt_name FROM information_schema.columns
             WHERE table_name = 'card_asset_data'
-              AND column_name NOT IN ('version_id', 'set_id')
+              AND column_name NOT IN ('version_id',)
         """)
         existing = {row[0]: row[1] for row in cur.fetchall()}
 
@@ -325,6 +343,27 @@ def _ensure_indexes(conn, tracker):
                 "card_asset_data 失败",
                 f"索引创建失败 {idx_name}: {e}",
             )
+
+
+def _ensure_card_set(conn, tracker):
+    """Create card_set table and set_id index if not exist."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT EXISTS (SELECT FROM information_schema.tables "
+                    "WHERE table_name = 'card_set')")
+        if not cur.fetchone()[0]:
+            tracker.info("Creating card_set table...")
+            cur.execute("""
+                CREATE TABLE card_set (
+                    version_id INTEGER NOT NULL,
+                    dbf_id     INTEGER NOT NULL,
+                    set_id     INTEGER,
+                    PRIMARY KEY (version_id, dbf_id)
+                ) PARTITION BY LIST (version_id)
+            """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS card_set_set_id_idx
+            ON card_set (set_id)
+        """)
 
 
 # ── Step 7: CARD_SET_TIMING ────────────────────────────────────────────────────
@@ -401,7 +440,7 @@ def resolve_set_id(card_id, entries, event_map, tracker):
 def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
     tracker.info("Assembling card_asset_data rows...")
 
-    # Get column list from PG (includes version_id, set_id)
+    # Get column list from PG, exclude set_id (it's in card_set)
     with conn.cursor() as cur:
         cur.execute("""
             SELECT column_name, ordinal_position FROM information_schema.columns
@@ -409,21 +448,22 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
         """)
         col_rows = cur.fetchall()
 
-    columns = list(dict.fromkeys(row[0] for row in col_rows))
-    tracker.info(f"Table has {len(columns)} columns")
+    columns = [row[0] for row in col_rows if row[0] != "set_id"]
+    # Ensure version_id is first (it may not be first if set_id was removed by filter above)
+    if "version_id" in columns:
+        columns.remove("version_id")
+    columns = ["version_id"] + columns
+    tracker.info(f"card_asset_data has {len(columns)} columns (set_id excluded)")
 
-    # Build value tuples
-    value_tuples = []
+    # Build card_asset_data value tuples
+    asset_tuples = []
+    set_tuples = []
     for m_id, data in cards:
         row = []
         for col in columns:
             if col == "version_id":
                 row.append(version_id)
-            elif col == "set_id":
-                sid = set_map.get(data.get("m_ID", m_id))
-                row.append(sid)
             else:
-                # Map PG column name back to dbf key (case-insensitive)
                 val = get_dbf_value(data, col)
                 if val is None:
                     row.append(None)
@@ -431,24 +471,43 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
                     row.append(tuple(val.get(loc, "") for loc in LOCALES))
                 else:
                     row.append(val)
-        value_tuples.append(tuple(row))
+        asset_tuples.append(tuple(row))
 
-    tracker.info(f"Writing {len(value_tuples)} rows...")
+        # card_set row
+        sid = set_map.get(data.get("m_ID", m_id))
+        set_tuples.append((version_id, m_id, sid))
+
+    tracker.info(f"Writing {len(asset_tuples)} card_asset_data rows + {len(set_tuples)} card_set rows...")
 
     try:
         with conn.cursor() as cur:
+            # Ensure both partitions exist
             cur.execute(
                 f"CREATE TABLE IF NOT EXISTS card_asset_data_v{version_id} "
                 f"PARTITION OF card_asset_data FOR VALUES IN ({version_id})"
             )
+            cur.execute(
+                f"CREATE TABLE IF NOT EXISTS card_set_v{version_id} "
+                f"PARTITION OF card_set FOR VALUES IN ({version_id})"
+            )
+
+            # Insert card_asset_data
             sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
-            execute_values(cur, sql, value_tuples)
+            execute_values(cur, sql, asset_tuples)
+
+            # Insert card_set
+            execute_values(
+                cur,
+                "INSERT INTO card_set (version_id, dbf_id, set_id) VALUES %s",
+                set_tuples,
+            )
+
         conn.commit()
     except Exception:
         conn.rollback()
         raise
 
-    tracker.info(f"Wrote {len(value_tuples)} rows")
+    tracker.info(f"Wrote {len(asset_tuples)} asset rows + {len(set_tuples)} set rows")
 
 
 def get_dbf_value(data, pg_col):

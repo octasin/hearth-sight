@@ -1,9 +1,9 @@
-"""card_snapshot pipeline — build JSONB archive from card_asset_data + card_tag + card_text.
+"""card_snapshot pipeline — build JSONB archive from card_asset_data + card_set + card_tag + card_text.
 
 Runs after card_text (last PG-writing step). Produces card_snapshot table:
 (version_id, m_id, data JSONB) PARTITION BY LIST (version_id).
 
-data = {"card": {...}, "tags": {"tag_id": value, ...}, "text": {...}}
+data = {"card": {...}, "tags": {"tag_id": value, ...}, "text": {...}, "set_id": int | null}
 """
 
 import json as _json
@@ -26,9 +26,10 @@ def run():
     step_ensure_partition(conn, version_id, tracker)
 
     cad_rows, cad_colnames = step_read_cad(conn, version_id, tracker)
+    set_by_card = step_read_set(conn, version_id, cad_rows, cad_colnames, tracker)
     tags_by_card = step_read_tags(conn, version_id, cad_rows, cad_colnames, tracker)
     text_by_card = step_read_text(conn, version_id, tracker)
-    step_write(conn, version_id, cad_rows, cad_colnames, tags_by_card, text_by_card, tracker)
+    step_write(conn, version_id, cad_rows, cad_colnames, set_by_card, tags_by_card, text_by_card, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -123,6 +124,28 @@ def step_read_cad(conn, version_id, tracker):
         return rows, colnames
 
 
+# ── Step 5b: read card_set ───────────────────────────────────────────────────────
+
+def step_read_set(conn, version_id, cad_rows, cad_colnames, tracker):
+    tracker.info("Reading card_set...")
+    m_id_idx = cad_colnames.index("m_id")
+    valid_m_ids = {row[m_id_idx] for row in cad_rows}
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT dbf_id, set_id FROM card_set WHERE version_id = %s",
+            (version_id,),
+        )
+        rows = cur.fetchall()
+
+    if not rows:
+        tracker.warn(f"No card_set rows for version_id={version_id} — all cards get set_id=null")
+
+    set_by_card = {dbf_id: set_id for dbf_id, set_id in rows if dbf_id in valid_m_ids}
+    tracker.info(f"Read {len(rows)} set rows → {len(set_by_card)} cards with set_id")
+    return set_by_card
+
+
 # ── Step 6: read card_tag ─────────────────────────────────────────────────────────
 
 def step_read_tags(conn, version_id, cad_rows, cad_colnames, tracker):
@@ -186,7 +209,7 @@ def step_read_text(conn, version_id, tracker):
 
 # ── Step 8: build & write ─────────────────────────────────────────────────────────
 
-def step_write(conn, version_id, cad_rows, cad_colnames, tags_by_card, text_by_card, tracker):
+def step_write(conn, version_id, cad_rows, cad_colnames, set_by_card, tags_by_card, text_by_card, tracker):
     tracker.info(f"Building snapshot for {len(cad_rows)} cards...")
     m_id_idx = cad_colnames.index("m_id")
 
@@ -207,6 +230,7 @@ def step_write(conn, version_id, cad_rows, cad_colnames, tags_by_card, text_by_c
             "card": card_dict,
             "tags": tags_by_card.get(m_id, {}),
             "text": text_by_card.get(m_id),
+            "set_id": set_by_card.get(m_id),
         }
         snapshots.append((version_id, m_id, _json.dumps(snap_data, ensure_ascii=False)))
 
