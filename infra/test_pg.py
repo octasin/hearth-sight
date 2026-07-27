@@ -1,5 +1,6 @@
 import logging
 import subprocess
+from collections import namedtuple
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -19,6 +20,7 @@ from src.infra.pg import (
     get_pg_connection_with_retry,
     is_running,
     kill_stuck_postgres,
+    register_types,
     verify_integrity,
 )
 
@@ -556,3 +558,123 @@ class TestGetPgConnectionWithRetry:
         mock_ensure.assert_called_once_with(logger)
         mock_connect.assert_called_once()
         assert result is mock_conn
+
+
+# ── register_types ───────────────────────────────────────────
+
+
+class TestRegisterTypes:
+    def test_first_call_registers_and_returns_type(self):
+        """First call queries PG catalog, creates CompositeCaster, returns namedtuple class."""
+        LocaleText = namedtuple("LocaleText", ["enUS", "zhCN"])
+
+        fake_caster = MagicMock()
+        fake_caster.type = LocaleText
+
+        with patch("src.infra.pg._register_composite", return_value=fake_caster) as mock_reg:
+            result = register_types(MagicMock())
+
+        mock_reg.assert_called_once()
+        args, kwargs = mock_reg.call_args
+        assert args[0] == "locale_text"
+        assert kwargs.get("globally") is True
+        assert result is LocaleText
+
+    def test_called_with_explicit_connection(self):
+        """Passes the caller's connection object through."""
+        LocaleText = namedtuple("LocaleText", ["enUS"])
+        fake_caster = MagicMock()
+        fake_caster.type = LocaleText
+        conn = MagicMock(name="pg_connection")
+
+        with patch("src.infra.pg._register_composite", return_value=fake_caster) as mock_reg:
+            register_types(conn)
+
+        called_conn = mock_reg.call_args.args[1] if len(mock_reg.call_args.args) > 1 else mock_reg.call_args.kwargs.get("conn_or_curs")
+        assert called_conn is conn
+
+    def test_idempotent_second_call(self):
+        """Second call in same process returns the same type (psycopg2 global cache)."""
+        LocaleText = namedtuple("LocaleText", ["enUS", "zhCN"])
+        fake_caster = MagicMock()
+        fake_caster.type = LocaleText
+
+        with patch("src.infra.pg._register_composite", return_value=fake_caster) as mock_reg:
+            result1 = register_types(MagicMock())
+            result2 = register_types(MagicMock())
+
+        assert result1 is LocaleText
+        assert result2 is LocaleText
+        # Both calls go through to psycopg2 — it's psycopg2's job to skip
+        # re-registration internally when globally=True
+        assert mock_reg.call_count == 2
+
+    def test_locale_text_fields_match_locales_list(self):
+        """The returned namedtuple has exactly the 14 locale fields."""
+        from src.infra.locale_text import LOCALES
+
+        LocaleText = namedtuple("LocaleText", LOCALES)
+        fake_caster = MagicMock()
+        fake_caster.type = LocaleText
+
+        with patch("src.infra.pg._register_composite", return_value=fake_caster):
+            result = register_types(MagicMock())
+
+        assert sorted(result._fields) == sorted(LOCALES)
+
+    def test_can_construct_instance(self):
+        """Returned type can be used to construct a locale_text tuple for INSERT."""
+        from src.infra.locale_text import LOCALES
+
+        LocaleText = namedtuple("LocaleText", LOCALES)
+        fake_caster = MagicMock()
+        fake_caster.type = LocaleText
+
+        with patch("src.infra.pg._register_composite", return_value=fake_caster):
+            result = register_types(MagicMock())
+
+        instance = result(enUS="Hello", zhCN="你好", esES="Hola",
+                          deDE="", esMX="", frFR="", itIT="",
+                          jaJP="", koKR="", plPL="", ptBR="",
+                          ruRU="", thTH="", zhTW="")
+        assert instance.enUS == "Hello"
+        assert instance.zhCN == "你好"
+
+    # ── Integration tests ────────────────────────────────────
+
+    def test_real_pg_registers_locale_text(self):
+        """Smoke test: register against real PG and read a locale_text column."""
+        try:
+            conn = connect()
+        except Exception:
+            pytest.skip("PG not accessible")
+
+        try:
+            LocaleText = register_types(conn)
+            # Verify we got a type with the expected fields
+            assert hasattr(LocaleText, "_fields")
+            assert "zhCN" in LocaleText._fields
+            assert "enUS" in LocaleText._fields
+        finally:
+            conn.close()
+
+    def test_real_pg_read_locale_text_as_namedtuple(self):
+        """After registration, SELECT m_name returns a namedtuple (not a raw string)."""
+        try:
+            conn = connect()
+        except Exception:
+            pytest.skip("PG not accessible")
+
+        try:
+            LocaleText = register_types(conn)
+            cur = conn.cursor()
+            # Select the composite column directly to verify psycopg2 deserialization
+            cur.execute("SELECT m_name FROM card_asset_data WHERE m_name IS NOT NULL LIMIT 1")
+            row = cur.fetchone()
+            assert row is not None
+            # Without register_types(), this would be a string like "(Fireball,...)"
+            # With registration, it's a namedtuple
+            assert hasattr(row[0], "zhCN")
+            assert hasattr(row[0], "enUS")
+        finally:
+            conn.close()
