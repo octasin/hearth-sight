@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS card_text_v{version_id}
 |------|------|
 | `idx_card_text_plain_zhcn_trgm` | web 中文描述全文搜索 ILIKE |
 | `idx_card_text_plain_enus_trgm` | web 英文描述全文搜索 ILIKE |
+| `idx_card_text_dbf_id` | `dbf_id` — 跨版本历史查询（单卡文本变更时间线） |
 
 ## 消费者
 

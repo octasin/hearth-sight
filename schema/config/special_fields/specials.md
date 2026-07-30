@@ -1,4 +1,4 @@
-# field_meta — special 字段详解
+# special_fields — 特殊字段详解
 
 每个 special 字段的语义、计算规则、数据依赖、翻译路径。
 

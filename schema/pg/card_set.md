@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS card_set_v{version_id}
 |------|------|
 | `card_set_pkey` | PK `(version_id, dbf_id)` — 单版本精确查找 + 分区裁剪 |
 | `card_set_set_id_idx` | `set_id` — 按系列查询（如 "标准模式" 过滤所有属于某系列的卡牌） |
-
+| `idx_card_set_dbf_id` | `dbf_id` — 跨版本历史查询（单卡系列归属变更） |
 ## 与 card_asset_data 的关系
 
 `card_set` 与 `card_asset_data` 是 1:1 关系，共享 `(version_id, dbf_id)` 主键。`set_id` 从 `card_asset_data` 中拆出以减少宽表宽度、消除 asset 属性中 `order = -1` 的配置约定。

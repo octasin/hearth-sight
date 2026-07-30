@@ -56,6 +56,23 @@ Unity 生命周期入口。检测 `-autoexport` → 启动 `ImportJsonSelectAndR
 - checkpoint 清理失败
 - CreateActor / TakeObjectSnapshot 异常
 
+## 游戏版本兼容 — CreateActor 的反射适配
+
+不同游戏版本的 `DefLoader.GetCardDef` 签名不同：
+
+| 版本 | 签名 |
+|------|------|
+| Event 1 (旧版) | `DisposableCardDef GetCardDef(string cardId)` |
+| 主游戏 (新版) | `DisposableCardDef GetCardDef(string cardId, TAG_PREMIUM premium)` |
+
+为让同一份 `AlphaToolRuntime.dll` 兼容两个版本，`CreateActor` 不再直接调用 `GetCardDef`，改为通过 `_GetCardDef` 辅助方法在运行时反射匹配：
+
+1. 用 `Type.GetMethod("GetCardDef", new Type[] { typeof(string), typeof(TAG_PREMIUM) })` 查找双参版本
+2. 找到 → 传 `(cardId, premiumType)` 调用
+3. 找不到 → 用 `Type.GetMethod("GetCardDef", new Type[] { typeof(string) })` 回退到单参版本，premium 后续通过 Actor 的 `SetPremium()` 单独设置
+
+反射调用仅在 `CreateActor` 初始化阶段执行（每卡一次），不影响批量渲染性能。两个版本编译均 0 error，运行时匹配到各自正确的重载。
+
 ---
 
 # SnapshotCamera

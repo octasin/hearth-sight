@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS card_tag_v{version_id}
 |------|------|
 | `idx_card_tag_v_t` | web 搜索按 tag_id 筛选所有持有该 tag 的卡 |
 | `idx_card_tag_v_t_v` | web 搜索按 tag_id + value 精确筛选（如 `费用:5`） |
+| `idx_card_tag_dbf_id` | `dbf_id` — 跨版本历史查询（单卡变更时间线） |
 
 ## 迁移（从旧 schema）
 
