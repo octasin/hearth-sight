@@ -22,8 +22,10 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from src.infra.paths import paths
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+
+_PROJECT_ROOT = paths.root()
 
 
 class TomlStore:
@@ -66,6 +68,10 @@ class TomlStore:
         self._mtime = self._path.stat().st_mtime
         self.dirty = False
         return data
+
+    def load(self) -> None:
+        """公开入口：触发首次读盘（幂等）。"""
+        _ = self.data
 
     def touch(self) -> None:
         """Mark dirty without writing.  For debounce workflows."""

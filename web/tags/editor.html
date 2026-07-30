@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/tokens.css">
-<link rel="stylesheet" href="/web/layout.css">
-<link rel="stylesheet" href="/web/card_detail.css">
-<link rel="stylesheet" href="/web/card_grid.css">
+<link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/layout.css">
+<link rel="stylesheet" href="/web/detail/style.css">
+<link rel="stylesheet" href="/web/shared/card_grid.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -301,9 +301,9 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
   <div id="drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
 </div>
 
-<script src="/web/card_grid.js"></script>
-<script src="/web/card_detail_component.js"></script>
-<script src="/web/echarts.min.js"></script>
+<script src="/web/shared/card_grid.js"></script>
+<script src="/web/detail/component.js"></script>
+<script src="/web/vendor/echarts.min.js"></script>
 
 <script>
 // ── Constants ──
@@ -326,7 +326,7 @@ function setTabDot(tabName, hasContent) {
 
 function init() {
   var hash = location.hash.replace('#', '');
-  if (!hash) { location.href = '/web/tag_list.html'; return; }
+  if (!hash) { location.href = '/web/tags/list.html'; return; }
   tagId = hash;
   document.getElementById('topbar-tag-id').textContent = '#' + tagId;
   loadTag();
@@ -345,7 +345,7 @@ function loadTag() {
       try { checkCodeRefs(); } catch(e) { console.error(e); }
       try { initCardGrid(); } catch(e) { console.error(e); }
     })
-    .catch(function() { location.href = '/web/tag_list.html'; });
+    .catch(function() { location.href = '/web/tags/list.html'; });
 }
 
 // ── Render edit panel ──
@@ -530,7 +530,7 @@ function setupEditListeners() {
 // ── Back ──
 document.getElementById('btn-back').addEventListener('click', function() {
   if (dirty) { clearTimeout(saveTimer); autoSave(); }
-  setTimeout(function() { location.href = '/web/tag_list.html'; }, 500);
+  setTimeout(function() { location.href = '/web/tags/list.html'; }, 500);
 });
 
 window.addEventListener('beforeunload', function() {
@@ -800,7 +800,7 @@ function initCardGrid() {
       return h;
     },
     onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
-    onContextMenu: function(c) { window.open('/web/card_detail.html?dbf=' + c.dbf_id, '_blank'); },
+    onContextMenu: function(c) { window.open('/web/detail/index.html?dbf=' + c.dbf_id, '_blank'); },
     onFirstLoad: function(data) {
       window._valDist = data.value_distribution || {};
       window._valLabels = data.value_labels || {};

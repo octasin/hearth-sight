@@ -1,6 +1,6 @@
 """card_schema codegen — generate card_field VIEW SQL from TOML configs.
 
-Pure function: generate_view_sql(schema, lock, card_registry) -> str.
+Pure function: generate_view_sql(schema, lock, card_asset_registry) -> str.
 No file I/O.
 """
 
@@ -10,12 +10,12 @@ from __future__ import annotations
 # ── public API ────────────────────────────────────────────────────────────────
 
 
-def generate_view_sql(schema: dict, lock: dict, card_registry: dict) -> str:
+def generate_view_sql(schema: dict, lock: dict, card_asset_registry: dict) -> str:
     """Return SELECT column expressions (no outer DDL / FROM clause)."""
-    _validate(schema, lock, card_registry)
+    _validate(schema, lock, card_asset_registry)
     lines = []
     for col_name, field in schema["fields"].items():
-        expr = _build_field(col_name, field, schema, lock, card_registry)
+        expr = _build_field(col_name, field, schema, lock, card_asset_registry)
         lines.append(f"  {expr} AS {col_name}")
     return ",\n".join(lines)
 
@@ -24,7 +24,7 @@ def generate_view_sql(schema: dict, lock: dict, card_registry: dict) -> str:
 
 
 def _build_field(col_name: str, field: dict, schema: dict,
-                 lock: dict, card_registry: dict) -> str:
+                 lock: dict, card_asset_registry: dict) -> str:
     """Route one field to the correct generator."""
     has_source = "source" in field
     has_sources = "sources" in field
@@ -37,20 +37,20 @@ def _build_field(col_name: str, field: dict, schema: dict,
     elif has_sources:
         ftype = field["type"]
         if ftype == "boolean":
-            body = _build_check(field["sources"], lock, card_registry)
+            body = _build_check(field["sources"], lock, card_asset_registry)
         elif ftype in ("enum_set", "label_set"):
-            body = _build_fill(field["sources"], ftype, lock, card_registry)
+            body = _build_fill(field["sources"], ftype, lock, card_asset_registry)
         else:
             raise ValueError(
                 f"Field '{col_name}': type '{ftype}' does not support 'sources'"
             )
     elif has_source:
-        body = _build_direct(field["source"], field["type"], lock, card_registry)
+        body = _build_direct(field["source"], field["type"], lock, card_asset_registry)
     else:
         raise ValueError(f"Field '{col_name}': missing source, sources, or special")
 
     if guard:
-        guard_expr = _build_check(guard, lock, card_registry)
+        guard_expr = _build_check(guard, lock, card_asset_registry)
         body = f"CASE WHEN ({guard_expr}) THEN ({body}) ELSE NULL END"
 
     return body
@@ -59,7 +59,7 @@ def _build_field(col_name: str, field: dict, schema: dict,
 # ── validation ───────────────────────────────────────────────────────────────
 
 
-def _validate(schema: dict, lock: dict, card_registry: dict) -> None:
+def _validate(schema: dict, lock: dict, card_asset_registry: dict) -> None:
     lock_tag_ids = lock.get("tag", {}).get("id", {})
 
     for col_name, field in schema["fields"].items():
@@ -140,13 +140,13 @@ def _validate_special_type(col_name: str, ftype: str, special: str) -> None:
 
 
 def _build_direct(source: dict, ftype: str,
-                  lock: dict, card_registry: dict) -> str:
+                  lock: dict, card_asset_registry: dict) -> str:
     src = source["source"]
 
     if src == "tag":
         return _direct_tag(source, ftype, lock)
     elif src == "card_data":
-        return _direct_card_data(source, ftype, card_registry)
+        return _direct_card_data(source, ftype, card_asset_registry)
     else:
         raise ValueError(f"Unknown source type: {src}")
 
@@ -186,7 +186,7 @@ def _direct_tag(source: dict, ftype: str, lock: dict) -> str:
         raise ValueError(f"Direct tag source does not support field type '{ftype}'")
 
 
-def _direct_card_data(source: dict, ftype: str, card_registry: dict) -> str:
+def _direct_card_data(source: dict, ftype: str, card_asset_registry: dict) -> str:
     path = source["id"]
     # path format: "card_asset_data.<col>" or "card_text.<col>"
     table, rest = path.split(".", 1)
@@ -201,12 +201,12 @@ def _direct_card_data(source: dict, ftype: str, card_registry: dict) -> str:
 # ── check — boolean sources (OR of AND groups) ───────────────────────────────
 
 
-def _build_check(sources: list, lock: dict, card_registry: dict) -> str:
+def _build_check(sources: list, lock: dict, card_asset_registry: dict) -> str:
     clauses = []
     for group in sources:
         parts = []
         for entry in group:
-            parts.append(_check_entry(entry, lock, card_registry))
+            parts.append(_check_entry(entry, lock, card_asset_registry))
         if len(parts) == 1:
             clauses.append(parts[0])
         else:
@@ -217,12 +217,12 @@ def _build_check(sources: list, lock: dict, card_registry: dict) -> str:
     return body
 
 
-def _check_entry(entry: dict, lock: dict, card_registry: dict) -> str:
+def _check_entry(entry: dict, lock: dict, card_asset_registry: dict) -> str:
     src = entry["source"]
     if src == "tag":
         return _check_tag_entry(entry, lock)
     elif src == "card_data":
-        return _check_card_data_entry(entry, card_registry)
+        return _check_card_data_entry(entry, card_asset_registry)
     else:
         raise ValueError(f"Unknown check source: {src}")
 
@@ -306,7 +306,7 @@ def _bit_mask(name: str, entry: dict, lock: dict) -> int:
     return 1 << (val - 1)
 
 
-def _check_card_data_entry(entry: dict, card_registry: dict) -> str:
+def _check_card_data_entry(entry: dict, card_asset_registry: dict) -> str:
     path = entry["path"]
     table, rest = path.split(".", 1)
     ref = f"cr.{rest}"
@@ -332,11 +332,11 @@ def _check_card_data_entry(entry: dict, card_registry: dict) -> str:
 
 
 def _build_fill(sources: list, ftype: str, lock: dict,
-                card_registry: dict) -> str:
+                card_asset_registry: dict) -> str:
     branches = []
     for group in sources:
         for entry in group:
-            branch = _fill_entry(entry, ftype, lock, card_registry)
+            branch = _fill_entry(entry, ftype, lock, card_asset_registry)
             if branch:
                 branches.append(branch)
 
@@ -347,7 +347,7 @@ def _build_fill(sources: list, ftype: str, lock: dict,
     return f"ARRAY(SELECT DISTINCT v FROM ({union_body}) _fill)"
 
 
-def _fill_entry(entry: dict, ftype: str, lock: dict, card_registry: dict) -> str | None:
+def _fill_entry(entry: dict, ftype: str, lock: dict, card_asset_registry: dict) -> str | None:
     src = entry["source"]
     if src != "tag":
         return None  # card_data fill not implemented yet

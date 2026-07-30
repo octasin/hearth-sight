@@ -1,46 +1,40 @@
 """Card detail API — single card full data with tags, asset_data, set_info, version diff."""
 
 import tomllib
-from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
-from src.infra.builder_type_registry import get_builder_type_names
-from src.infra.enum_extractor import enum_extractor
-from src.infra.pg import connect
+from src.infra.paths import paths
+from src.infra.pg import pool_connection
 from src.server.infra.card_asset_registry import card_asset_registry as _card_asset_registry
+from src.server.infra.set_registry import set_registry as _set_registry
+from src.server.infra.tag_enum import tag_enum as _tag_enum
 from src.server.infra.tag_registry import tag_registry as _tag_registry
+
+from .record import CardRecord
+from .cache import latest_cache
+from .diff import CardDiff
+from .display.stats import build_stats
+from .display.identity import build_identity
+from .display.card_info import build_card_info
+from .display.bg_races import build_bg_races
 
 router = APIRouter(prefix="/api")
 
-_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
-_CARD_IMAGES_DIR = _ROOT / "artifacts" / "card_images" / "current"
-_REGEN_QUEUE_PATH = _ROOT / "artifacts" / "card_images" / "regeneration_queue.toml"
-
-# Well-known tag IDs for stats extraction
-_STAT_TAG_IDS = {
-    48: "cost",
-    47: "atk",
-    45: "health",
-    54: "durability",
-    292: "armor",
-    1441: "tech_level",
-}
-
-# Tag IDs for identity section
-_IDENTITY_TAG_IDS = {
-    199: "class",
-    202: "card_type",
-    203: "rarity",
-    200: "race",
-    121: "spell_school",
-    321: "collectible",
-}
+_CARD_IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
+_REGEN_QUEUE_PATH = paths.root() / "artifacts" / "card_images" / "regeneration_queue.toml"
 
 
-def _get_pg() -> Any:
-    return connect()
+def _resolve_label(tag_id: int, value: int) -> list | str | None:
+    meta = _tag_registry.data.get("tags", {}).get(str(tag_id), {})
+    tag_type = meta.get("type", "")
+    variant = meta.get("enum_ref") or meta.get("bit_enum", "")
+    if not variant:
+        return None
+    if tag_type == "bitfield":
+        return _tag_enum.parse_bitfield(variant, value)
+    return _tag_enum.get_label(variant, value)
 
 
 @router.get("/cards/{dbf_id}")
@@ -48,17 +42,17 @@ def get_card_detail(dbf_id: int):
     tag_meta = _tag_registry.data.get("tags", {})
     card_fields = _card_asset_registry.data.get("fields", {})
 
-    conn = _get_pg()
-    try:
+    with pool_connection() as conn:
         cur = conn.cursor()
 
-        # ── Latest version ──
         cur.execute("SELECT MAX(id) FROM version")
         version_id = cur.fetchone()[0]
         if version_id is None:
             raise HTTPException(404, "No versions in database")
 
-        # ── card_asset_data (column discovery + TOML display order) ──
+        card = CardRecord(dbf_id, version_id, conn=conn)
+
+        # ── asset_data ──
         cur.execute(
             """SELECT column_name, udt_name
                FROM information_schema.columns
@@ -67,23 +61,17 @@ def get_card_detail(dbf_id: int):
         )
         pg_cols = {row[0]: row[1] for row in cur.fetchall()}
 
-        # Order columns by card_asset_registry.toml `order` field, skip order < 0 (internal use only)
         sorted_fields = sorted(card_fields.items(), key=lambda kv: kv[1].get("order", 999))
-        ordered_cols = []
-        for field_name, field_info in sorted_fields:
-            if field_info.get("order", 0) < 0:
-                continue
-            pg_col = field_name.lower()
-            if pg_col in pg_cols:
-                ordered_cols.append((pg_col, pg_cols[pg_col]))
+        ordered_cols = [
+            (f.lower(), pg_cols[f.lower()])
+            for f, fi in sorted_fields
+            if fi.get("order", 0) >= 0 and f.lower() in pg_cols
+        ]
 
-        select_parts = []
-        for col_name, col_type in ordered_cols:
-            if col_type == "locale_text":
-                select_parts.append(f'(cad."{col_name}")."zhCN" AS "{col_name}"')
-            else:
-                select_parts.append(f'cad."{col_name}"')
-
+        select_parts = [
+            f'(cad."{c}")."zhCN" AS "{c}"' if col_type == "locale_text" else f'cad."{c}"'
+            for c, col_type in ordered_cols
+        ]
         cur.execute(
             f"""SELECT {', '.join(select_parts)}
                 FROM card_asset_data cad
@@ -94,147 +82,39 @@ def get_card_detail(dbf_id: int):
         if raw_row is None:
             raise HTTPException(404, f"Card {dbf_id} not found in version {version_id}")
 
-        asset_data = {}
-        for i in range(len(ordered_cols)):
-            asset_data[ordered_cols[i][0]] = raw_row[i]
-        card_dbf_id = dbf_id
+        asset_data = {ordered_cols[i][0]: raw_row[i] for i in range(len(ordered_cols))}
         guid = asset_data.get("m_noteminiguid", "")
         name = asset_data.get("m_name", "") or ""
 
-        # set_id has order=-1 in card_asset_registry (excluded from display) — query separately
-        cur.execute(
-            "SELECT set_id FROM card_asset_data WHERE m_id = %s AND version_id = %s",
-            (dbf_id, version_id),
-        )
-        set_row = cur.fetchone()
-        set_id = set_row[0] if set_row else None
-
         # ── Tags ──
-        cur.execute(
-            """SELECT tag_id, origin_value, is_power_keyword, is_reference
-               FROM card_tag
-               WHERE dbf_id = %s AND version_id = %s
-               ORDER BY tag_id""",
-            (dbf_id, version_id),
-        )
-
+        raw = card.raw_tags
         tags = []
-        stats: dict[str, int | None] = {}
-        identity: dict[str, dict[str, Any]] = {}
-
-        for tag_row in cur.fetchall():
-            tag_id = tag_row[0]
-            tag_value = tag_row[1]
-            is_pk = tag_row[2]
-            is_ref = tag_row[3]
-            tid_str = str(tag_id)
-
+        for tid, tag in raw.items():
+            tid_str = str(tid)
             meta = tag_meta.get(tid_str, {})
-            tag_name = meta.get("game_tag_name", "")
             tag_type = meta.get("type", "unknown")
-            enum_ref = meta.get("enum_ref", "")
-            bit_enum = meta.get("bit_enum", "")
-
-            entry: dict[str, Any] = {
-                "id": tag_id,
-                "value": tag_value,
-                "is_power_keyword": is_pk,
-                "is_reference": is_ref,
-                "name": tag_name,
+            tags.append({
+                "id": tid,
+                "value": tag.origin_value,
+                "is_power_keyword": tag.is_power_keyword,
+                "is_reference": tag.is_reference,
+                "name": meta.get("game_tag_name", ""),
                 "type": tag_type,
-                "enum_ref": enum_ref or None,
-                "bit_enum": bit_enum or None,
+                "enum_ref": meta.get("enum_ref") or None,
+                "bit_enum": meta.get("bit_enum") or None,
                 "display_name": meta.get("name", ""),
-            }
-            tags.append(entry)
+                "value_label": _resolve_label(tid, tag.origin_value),
+            })
 
-            # Extract stats
-            if tag_id in _STAT_TAG_IDS:
-                stats[_STAT_TAG_IDS[tag_id]] = tag_value
+        # ── Display layers ──
+        stats = build_stats(card)
+        identity = build_identity(card)
+        card_info = build_card_info(card)
+        bg_races = build_bg_races(card)
 
-            # Collect identity
-            if tag_id in _IDENTITY_TAG_IDS:
-                identity[_IDENTITY_TAG_IDS[tag_id]] = {
-                    "value": tag_value,
-                    "enum_ref": enum_ref or bit_enum,
-                    "type": tag_type,
-                }
-
-        # ── Version name ──
-        cur.execute("SELECT version_name FROM version WHERE id = %s", (version_id,))
-        vrow = cur.fetchone()
-        version_name = vrow[0] if vrow else ""
-
-        # ── First seen version ──
-        cur.execute(
-            """SELECT v.version_name FROM card_asset_data ca
-               JOIN version v ON v.id = ca.version_id
-               WHERE ca.m_id = %s
-               ORDER BY ca.version_id ASC LIMIT 1""",
-            (dbf_id,),
-        )
-        fsv = cur.fetchone()
-        first_seen = fsv[0] if fsv else ""
-
-        # ── Enrich tags with enum labels ──
-        # Collect unique variants to batch-load enum labels
-        variants: set[str] = set()
-        for t in tags:
-            ref = t.get("enum_ref") or t.get("bit_enum")
-            if ref:
-                variants.add(ref)
-
-        enum_labels: dict[str, dict[int, str]] = {}
-        for variant in variants:
-            cur.execute(
-                """SELECT value, (label)."zhCN"
-                   FROM tag_enum WHERE variant = %s""",
-                (variant,),
-            )
-            enum_labels[variant] = {row[0]: row[1] for row in cur.fetchall()}
-
-        for t in tags:
-            variant = t.get("enum_ref") or t.get("bit_enum")
-            if variant and variant in enum_labels:
-                labels = enum_labels[variant]
-                if t["type"] == "bitfield":
-                    bits = []
-                    v = int(t["value"])
-                    for enum_val, label in sorted(labels.items()):
-                        if enum_val <= 0:
-                            continue
-                        bit_val = 1 << (enum_val - 1)
-                        if (v & bit_val) == bit_val:
-                            bits.append({"label": label, "bit": bit_val})
-                            v &= ~bit_val
-                    if v:
-                        bits.append({"label": None, "bit": v})
-                    t["value_label"] = bits if bits else None
-                else:
-                    t["value_label"] = labels.get(t["value"])
-            else:
-                t["value_label"] = None
-
-        # Enrich identity labels
-        for key, id_info in identity.items():
-            variant = id_info.get("enum_ref")
-            if variant and variant in enum_labels:
-                labels = enum_labels[variant]
-                if id_info["type"] == "bitfield":
-                    bits = []
-                    v = int(id_info["value"])
-                    for enum_val, label in sorted(labels.items()):
-                        if enum_val <= 0:
-                            continue
-                        bit_val = 1 << (enum_val - 1)
-                        if (v & bit_val) == bit_val:
-                            bits.append({"label": label, "bit": bit_val})
-                            v &= ~bit_val
-                    id_info["label"] = bits
-                else:
-                    id_info["label"] = labels.get(id_info["value"])
-            else:
-                id_info["label"] = None
+        # ── Pre-cache CardRecord lazy properties ──
+        version_name = card.version_name
+        first_seen = card.first_seen_version
 
         # ── Status vs previous version ──
         cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 2")
@@ -249,111 +129,82 @@ def get_card_detail(dbf_id: int):
                 (dbf_id, prev_id),
             )
             if cur.fetchone():
-                # Compare tags
                 cur.execute(
-                    """SELECT tag_id, origin_value, is_power_keyword, is_reference FROM card_tag
+                    """SELECT tag_id, origin_value FROM card_tag
                        WHERE dbf_id = %s AND version_id = %s""",
                     (dbf_id, prev_id),
                 )
                 prev_tags = {row[0]: row[1] for row in cur.fetchall()}
 
-                curr_tags = {t["id"]: t["value"] for t in tags}
+                curr_tags = {tag["id"]: tag["value"] for tag in tags}
                 if curr_tags != prev_tags:
                     status = "changed"
-                    # Build diff for changed tags
-                    for t in tags:
-                        tid = t["id"]
+                    for tag in tags:
+                        tid = tag["id"]
                         old_val = prev_tags.get(tid)
-                        new_val = t["value"]
+                        new_val = tag["value"]
                         if old_val != new_val:
                             diff_entry = {
                                 "id": tid,
-                                "name": t["name"],
+                                "name": tag["name"],
                                 "old": old_val,
-                                "new": new_val if old_val is None or new_val != old_val else None,
+                                "new": new_val,
                             }
-                            # Enrich with labels
-                            variant = t.get("enum_ref") or t.get("bit_enum")
-                            if variant and variant in enum_labels:
-                                labels = enum_labels[variant]
-                                diff_entry["old_label"] = labels.get(old_val) if old_val is not None else None
-                                diff_entry["new_label"] = labels.get(new_val)
+                            variant = tag.get("enum_ref") or tag.get("bit_enum")
+                            if variant:
+                                diff_entry["old_label"] = _tag_enum.get_label(variant, old_val) if old_val is not None else None
+                                diff_entry["new_label"] = _tag_enum.get_label(variant, new_val)
                             diff_tags.append(diff_entry)
                 else:
                     status = "unchanged"
 
-        # ── Card text ──
-        cur.execute(
-            """SELECT text_builder_type,
-                      (raw_text)."zhCN",
-                      (html_text)."zhCN",
-                      (export_text)."zhCN",
-                      (plain_text)."zhCN"
-               FROM card_text
-               WHERE dbf_id = %s AND version_id = %s""",
-            (dbf_id, version_id),
-        )
-        text_row = cur.fetchone()
-        _btype_names = get_builder_type_names()
-        builder_name = ""
-        if not enum_extractor.is_error(_btype_names):
-            builder_name = _btype_names.get(text_row[0], "") if text_row else ""
-
-        card_text = None
-        if text_row:
-            card_text = {
-                "text_builder_type": text_row[0],
-                "text_builder_name": builder_name,
-                "raw_text": text_row[1],
-                "html_text": text_row[2],
-                "export_text": text_row[3],
-                "plain_text": text_row[4],
-            }
-
         # ── Set info ──
+        set_id = card.set_id
         set_info = None
         if set_id is not None:
-            cur.execute(
-                """SELECT sr.is_wild, sr.is_standard, sr.enum_name,
-                          sr.release_order, sr.is_collectible, sr.is_expansion,
-                          sr.craftable_when_wild, sr.set_filter_event,
-                          sr.standard_event,
-                          (te.label)."zhCN" AS name
-                   FROM set_registry sr
-                   LEFT JOIN tag_enum te
-                     ON te.value = sr.set_id
-                    AND te.enum_class = 'TAG_CARD_SET'
-                    AND te.variant = 's_cardSetNames'
-                   WHERE sr.set_id = %s""",
-                (set_id,),
-            )
-            row = cur.fetchone()
+            row = _set_registry.get(set_id)
             if row is not None:
                 set_info = {
-                    "is_wild": row[0],
-                    "is_standard": row[1],
-                    "enum_name": row[2],
-                    "release_order": row[3],
-                    "is_collectible": row[4],
-                    "is_expansion": row[5],
-                    "craftable_when_wild": row[6],
-                    "set_filter_event": row[7],
-                    "standard_event": row[8],
-                    "name": row[9] or "",
+                    "is_wild": row["is_wild"],
+                    "is_standard": row["is_standard"],
+                    "enum_name": row.get("enum_name") or "",
+                    "release_order": row.get("release_order") or 0,
+                    "is_collectible": row.get("is_collectible") or False,
+                    "is_expansion": row.get("is_expansion") or False,
+                    "craftable_when_wild": row.get("craftable_when_wild") or False,
+                    "set_filter_event": row.get("set_filter_event") or "",
+                    "standard_event": row.get("standard_event") or "",
+                    "name": _set_registry.name(set_id, "zhCN"),
                 }
 
-        # ── has_image (+ variants) ──
+        # ── Card text ──
+        ct = card.card_text
+        card_text_resp = None
+        if ct:
+            card_text_resp = {
+                "text_builder_type": ct["text_builder_type"],
+                "text_builder_name": ct["text_builder_name"],
+                "raw_text": ct["raw_text"].get("zhCN", ""),
+                "html_text": ct["html_text"].get("zhCN", ""),
+                "export_text": ct["export_text"].get("zhCN", ""),
+                "plain_text": ct["plain_text"].get("zhCN", ""),
+            }
+
+        # ── Images ──
         has_image = (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists()
         has_hero_image = (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists()
         has_bgs_image = (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists()
 
         return {
-            "dbf_id": card_dbf_id,
+            "dbf_id": dbf_id,
             "guid": guid,
             "set_id": set_id,
             "name": name,
             "stats": stats,
             "identity": identity,
+            "keywords": card.keywords,
+            "card_info": card_info,
+            "bg_races": bg_races,
             "tags": tags,
             "version_name": version_name,
             "first_seen_version": first_seen,
@@ -364,11 +215,8 @@ def get_card_detail(dbf_id: int):
             "has_bgs_image": has_bgs_image,
             "asset_data": asset_data,
             "set_info": set_info,
-            "card_text": card_text,
+            "card_text": card_text_resp,
         }
-
-    finally:
-        conn.close()
 
 
 @router.post("/cards/{dbf_id}/queue-regen")
@@ -394,3 +242,91 @@ def queue_regen(dbf_id: int):
         tomli_w.dump(data, f)
 
     return {"status": "ok", "already_queued": False, "dbf_id": dbf_id}
+
+
+@router.get("/cards/{dbf_id}/versions")
+def get_card_versions(dbf_id: int):
+    """List all game versions where this card exists (descending)."""
+    with pool_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """SELECT v.id, v.version_name
+               FROM card_asset_data cad
+               JOIN version v ON v.id = cad.version_id
+               WHERE cad.m_id = %s
+               ORDER BY v.id DESC""",
+            (dbf_id,),
+        )
+        rows = cur.fetchall()
+
+    if not rows:
+        raise HTTPException(404, f"Card {dbf_id} not found in any version")
+
+    return {
+        "dbf_id": dbf_id,
+        "versions": [{"version_id": r[0], "version_name": r[1]} for r in rows],
+    }
+
+
+@router.get("/cards/{dbf_id}/diff")
+def get_card_diff(
+    dbf_id: int,
+    from_: int = Query(alias="from"),
+    to: int = Query(),
+):
+    """Diff two versions of the same card.
+
+    *from* is the baseline (older), *to* is the target (newer).
+    Values in the response are ``old_value`` (from) → ``new_value`` (to).
+    """
+    cur_version = _query_version_id()
+    if cur_version is None:
+        raise HTTPException(404, "No versions in database")
+
+    left = latest_cache.get(dbf_id) if to == cur_version else _make_record(dbf_id, to)
+    right = latest_cache.get(dbf_id) if from_ == cur_version else _make_record(dbf_id, from_)
+
+    # 404 only if the card exists in neither version
+    if not left.asset and not right.asset:
+        raise HTTPException(404, f"Card {dbf_id} not found in version {from_} or {to}")
+
+    diff = CardDiff(left, right)
+
+    return {
+        "dbf_id": dbf_id,
+        "from": {"version_id": from_, "version_name": right.version_name},
+        "to": {"version_id": to, "version_name": left.version_name},
+        "tags": diff.tags,
+        "asset": diff.asset,
+        "text": diff.text,
+        "set": diff.set,
+        "has_changes": diff.has_changes,
+    }
+
+
+def _make_record(dbf_id: int, version_id: int) -> CardRecord:
+    """Create a fully-eager-loaded CardRecord using a pooled connection."""
+    from src.infra.pg import _pool
+
+    conn = _pool.getconn()
+    try:
+        record = CardRecord(dbf_id, version_id, conn=conn)
+        # Eager-load everything CardDiff and the response need
+        record.raw_tags
+        record.asset
+        record.card_text
+        record.set_id
+        record.version_name
+        record.first_seen_version
+        record._conn = None  # detach — all data cached
+        return record
+    finally:
+        _pool.putconn(conn)
+
+
+def _query_version_id() -> int | None:
+    with pool_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT MAX(id) FROM version")
+        row = cur.fetchone()
+        return row[0] if row else None

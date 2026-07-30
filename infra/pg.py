@@ -15,14 +15,17 @@ import time
 from pathlib import Path
 from typing import Any
 
+from contextlib import contextmanager
+
 import psycopg2
-from psycopg2 import sql
+from psycopg2 import pool, sql
 from psycopg2.extras import register_composite as _register_composite
 
 _CFG_PATH = Path(__file__).parent.parent.parent / "config" / "pg_config.toml"
 _SERVICE_NAME = "postgresql-x64-18"
 _DEFAULT_DATA_DIR = Path("D:/app/postgresql/data")
 _LOGGER = None
+_pool = None
 
 
 def _get_logger():
@@ -164,6 +167,40 @@ def _connect(cfg: dict[str, Any], connect_timeout: int = 3) -> Any:
 def connect() -> Any:
     cfg = _load_config()
     return _connect(cfg)
+
+
+# ── 连接池 ───────────────────────────────────────────────────
+
+
+def init_pool(minconn: int = 2, maxconn: int = 5) -> None:
+    """启动时调用一次，创建全局连接池。"""
+    global _pool
+    if _pool is not None:
+        return
+    cfg = _load_config()
+    _pool = pool.ThreadedConnectionPool(
+        minconn=minconn,
+        maxconn=maxconn,
+        host=cfg["host"],
+        port=cfg["port"],
+        dbname=cfg["dbname"],
+        user=cfg["user"],
+        password=cfg["password"],
+        connect_timeout=3,
+    )
+
+
+@contextmanager
+def pool_connection():
+    """从池借连接，用完后 rollback + 归还。"""
+    if _pool is None:
+        raise RuntimeError("pool not initialized — call init_pool() at startup")
+    conn = _pool.getconn()
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+        _pool.putconn(conn)
 
 
 def register_types(conn: Any) -> type | None:

@@ -9,10 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/tokens.css">
-<link rel="stylesheet" href="/web/layout.css">
-<link rel="stylesheet" href="/web/card_detail.css">
-<link rel="stylesheet" href="/web/card_grid.css">
+<link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/layout.css">
+<link rel="stylesheet" href="/web/detail/style.css">
+<link rel="stylesheet" href="/web/shared/card_grid.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -330,7 +330,7 @@ function initCardGrid() {
         + '</div></span>';
     },
     onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
-    onContextMenu: function(c) { window.open('/web/card_detail.html?dbf=' + c.dbf_id, '_blank'); },
+    onContextMenu: function(c) { window.open('/web/detail/index.html?dbf=' + c.dbf_id, '_blank'); },
     scrollContainer: document.getElementById('images-scroll'),
   });
 }
@@ -456,7 +456,7 @@ function highlightCS(code) {
   }).join('\n');
 }
 </script>
-<script src="/web/card_grid.js"></script>
-<script src="/web/card_detail_component.js"></script>
+<script src="/web/shared/card_grid.js"></script>
+<script src="/web/detail/component.js"></script>
 </body>
 </html>

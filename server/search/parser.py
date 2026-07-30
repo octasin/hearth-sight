@@ -1,474 +1,313 @@
-"""Query string parser — recursive descent with error recovery.
+"""搜索查询语言 — 第一遍结构解析。
 
-Converts query strings like "费用:>5&类型:法术 火球" into an AST.
-Invalid units are dropped with warnings; the parser never crashes on user input.
+纯函数，不读文件、不查数据库。
+lark LALR 编译一次（模块级单例），逐单元解析 + 错误恢复。
 """
 
-from __future__ import annotations
-
 import re
-from dataclasses import dataclass, field
-from enum import Enum, auto
-from typing import TYPE_CHECKING
+import lark
 
-from .registry import FieldDef, Registry
+# ── 预处理 ───────────────────────────────────────────────────────────────────
 
-# ── AST nodes ─────────────────────────────────────────────────────────────────
+_SENTINEL = '\u00b6'  # ¶ — OR 哨兵
 
-
-@dataclass
-class TextNode:
-    """Full-text search fragment."""
-    value: str
-
-
-@dataclass
-class FieldNode:
-    """Structured field search: field_name:value."""
-    field: str          # canonical field name
-    value: str          # raw value string (before type-specific parsing)
-    negated: bool = False
-    tag_id: int | None = None
-    fd: "FieldDef | None" = None
-
-
-@dataclass
-class ScopeNode:
-    """Scoped search: field_name:「...」"""
-    field: str
-    or_groups: list[list[FieldNode | TextNode | ScopeNode]]
-    negated: bool = False
-    tag_id: int | None = None
-    fd: "FieldDef | None" = None
-
-
-@dataclass
-class Warning:
-    message: str
-    position: int
-
-
-@dataclass
-class QueryAST:
-    """Top-level AST: OR groups of AND-connected nodes."""
-    or_groups: list[list[FieldNode | TextNode | ScopeNode]] = field(default_factory=list)
-    warnings: list[Warning] = field(default_factory=list)
-
-
-# ── Token types ───────────────────────────────────────────────────────────────
-
-
-class TK(Enum):
-    SPACE = auto()
-    AMP = auto()
-    COLON = auto()       # : or ：
-    NOT = auto()         # ! or ！
-    SCOPE_OPEN = auto()  # 「
-    SCOPE_CLOSE = auto() # 」
-    BACKSLASH = auto()
-    TEXT = auto()
-    EOF = auto()
-
-
-@dataclass
-class Token:
-    kind: TK
-    value: str
-    pos: int
-
-
-# Characters that terminate a value token (outside quotes)
-_DELIMITERS = {' ', '&', '\u300c', '\u300d', '"', '\u201c', '\u201d', '\u201e', '\u00ab'}
-_QUOTE_CHARS = {'\u0022', '\u201c', '\u201d', '\u201e', '\u00ab'}
 _QUOTE_PAIRS = {
-    '\u0022': '\u0022',
-    '\u201c': '\u201d',
-    '\u201d': '\u201c',
-    '\u201e': '\u201d',
-    '\u00ab': '\u00bb',
+    '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
+    '\u201e': '\u201d', '\u00ab': '\u00bb',
 }
 
-# ── Lookup helpers ────────────────────────────────────────────────────────────
+
+def _spaces_to_sentinel(text: str) -> str:
+    """空格→¶。引号内原样保留；「」内递归处理（不跟踪嵌套深度）。"""
+    result, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+
+        # 引号内：原样保留到闭合
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            result.append(ch); i += 1
+            while i < n:
+                c = text[i]
+                result.append(c); i += 1
+                if c == close:
+                    break
+            continue
+
+        # 「」内：递归处理空格→¶
+        if ch == '\u300c':
+            result.append(ch); i += 1; inner_start = i
+            while i < n:
+                if text[i] == '\u300d':
+                    break
+                i += 1
+            inner_end = i
+            inner = text[inner_start:inner_end]
+            result.append(_spaces_to_sentinel(inner))
+            if inner_end < n:
+                result.append('\u300d')
+            i = inner_end + (1 if inner_end < n else 0)
+            continue
+
+        # 空格 → ¶
+        if ch == ' ':
+            result.append(_SENTINEL); i += 1
+            continue
+
+        result.append(ch); i += 1
+    return ''.join(result)
 
 
-def _find_field(name: str, registry: Registry) -> "FieldDef | None":
-    """Look up a field name across all sources."""
-    lower = name.lower()
-    fd = registry.card_fields.get(lower)
-    if fd:
-        return fd
-    fd = registry.special_fields.get(lower)
-    if fd:
-        return fd
-    # Set fields by name match
-    if lower in ("set_id",):
-        return FieldDef(name="set_id", type="number", source="set")  # type: ignore[call-arg]
-    if lower in ("系列", "set", "cardset"):
-        return FieldDef(name="系列", type="enum", source="set")  # type: ignore[call-arg]
-    if lower in ("is_standard",):
-        return FieldDef(name="is_standard", type="boolean", source="set")  # type: ignore[call-arg]
-    if lower in ("is_wild",):
-        return FieldDef(name="is_wild", type="boolean", source="set")  # type: ignore[call-arg]
-    return None
+def preprocess(query: str) -> str:
+    """预处理：排版空格清理 → 空格→¶。"""
+    query = re.sub(r'\s*&\s*', '&', query)
+    query = re.sub(r'\s*(:|：)\s*', r'\1', query)
+    query = re.sub(r'\s*(!|！)\s*', r'\1', query)
+    return _spaces_to_sentinel(query)
 
 
-# ── Tokenizer ─────────────────────────────────────────────────────────────────
+# ── 拆分：在顶层分隔符处切开 ─────────────────────────────────────────────────
 
+def _split_raw_query(query: str) -> list[list[str]]:
+    """拆分原始查询为 [[unit, ...], [unit, ...]]。
 
-def tokenize(query: str) -> list[Token]:
-    tokens: list[Token] = []
-    i = 0
-    n = len(query)
+    外层 = OR group（顶层空格），内层 = AND unit（顶层 &）。
+    引号和「」内部的分隔符不参与拆分。
+    """
+    if not query.strip():
+        return []
+
+    units = []
+    or_groups = []
+    buf = []
+    i, n = 0, len(query)
+
+    while i < n and query[i] == ' ':
+        i += 1
 
     while i < n:
         ch = query[i]
 
-        if ch == ' ':
-            j = i + 1
-            while j < n and query[j] == ' ':
-                j += 1
-            tokens.append(Token(TK.SPACE, query[i:j], i))
-            i = j
-            continue
-
-        if ch == '&':
-            tokens.append(Token(TK.AMP, '&', i))
-            i += 1
-            continue
-
-        if ch in ('\uff1a', ':'):
-            tokens.append(Token(TK.COLON, ch, i))
-            i += 1
-            continue
-
-        if ch in ('\uff01', '!'):
-            tokens.append(Token(TK.NOT, ch, i))
-            i += 1
-            continue
-
-        if ch == '\u300c':
-            tokens.append(Token(TK.SCOPE_OPEN, ch, i))
-            i += 1
-            continue
-
-        if ch == '\u300d':
-            tokens.append(Token(TK.SCOPE_CLOSE, ch, i))
-            i += 1
-            continue
-
-        if ch == '\\':
-            if i + 1 < n:
-                tokens.append(Token(TK.TEXT, query[i:i + 2], i))
-                i += 2
-            else:
-                tokens.append(Token(TK.TEXT, '\\', i))
+        # 引号：跳过整个 "..."
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            buf.append(ch); i += 1
+            while i < n:
+                buf.append(query[i])
+                if query[i] == close:
+                    i += 1
+                    break
                 i += 1
             continue
 
-        if ch in _QUOTE_CHARS:
-            close_ch = _QUOTE_PAIRS.get(ch, ch)
-            j = i + 1
-            while j < n:
-                if query[j] == close_ch and query[j - 1] != '\\':
-                    j += 1
+        # 「」：跳过整个 「...」
+        if ch == '\u300c':
+            buf.append(ch); i += 1
+            while i < n:
+                buf.append(query[i])
+                if query[i] == '\u300d':
+                    i += 1
                     break
-                j += 1
-            closed = (j <= n and j > i + 1 and query[j - 1] == close_ch)
-            inner = query[i + 1:j - 1] if closed else query[i + 1:j]
-            tokens.append(Token(TK.TEXT, inner, i))
-            i = j
+                i += 1
             continue
 
-        # Plain text — read until delimiter
-        j = i
-        while (j < n and query[j] not in _DELIMITERS
-               and query[j] not in ('\uff1a', ':', '\uff01', '!', '\u300c', '\u300d', '\\')
-               and query[j] not in _QUOTE_CHARS):
-            j += 1
-        if j == i:
-            j = i + 1
-        tokens.append(Token(TK.TEXT, query[i:j], i))
-        i = j
-
-    tokens.append(Token(TK.EOF, '', n))
-    return tokens
-
-
-# ── Parser ────────────────────────────────────────────────────────────────────
-
-
-class ParseContext:
-    def __init__(self, tokens: list[Token], registry: Registry):
-        self.tokens = tokens
-        self.registry = registry
-        self.pos = 0
-        self.warnings: list[Warning] = []
-
-    def peek(self) -> Token:
-        return self.tokens[self.pos]
-
-    def advance(self) -> Token:
-        t = self.tokens[self.pos]
-        self.pos += 1
-        return t
-
-    def warn(self, msg: str, pos: int) -> None:
-        self.warnings.append(Warning(msg, pos))
-
-
-def parse(query: str, registry: Registry) -> QueryAST:
-    """Parse a query string into an AST."""
-    tokens = tokenize(query)
-    ctx = ParseContext(tokens, registry)
-    or_groups = _parse_query(ctx)
-
-    # Warn about trailing garbage that _parse_query never reached
-    while ctx.peek().kind not in (TK.EOF, TK.SCOPE_CLOSE):
-        t = ctx.advance()
-        ctx.warn(f"无法解析的剩余文本 '{t.value}'，已忽略", t.pos)
-
-    return QueryAST(or_groups=or_groups, warnings=ctx.warnings)
-
-
-def _parse_query(ctx: ParseContext) -> list[list[FieldNode | TextNode | ScopeNode]]:
-    """query = or_group *(SP or_group)"""
-    groups: list[list[FieldNode | TextNode | ScopeNode]] = []
-    _skip_spaces(ctx)
-
-    group = _parse_or_group(ctx)
-    if group:
-        groups.append(group)
-
-    while ctx.peek().kind == TK.SPACE:
-        ctx.advance()
-        _skip_spaces(ctx)
-        if ctx.peek().kind == TK.EOF:
-            break
-        group = _parse_or_group(ctx)
-        if group:
-            groups.append(group)
-
-    return groups
-
-
-def _skip_spaces(ctx: ParseContext) -> None:
-    while ctx.peek().kind == TK.SPACE:
-        ctx.advance()
-
-
-def _parse_or_group(ctx: ParseContext) -> list[FieldNode | TextNode | ScopeNode]:
-    """or_group = and_unit *("&" and_unit)"""
-    units: list[FieldNode | TextNode | ScopeNode] = []
-
-    unit = _parse_and_unit(ctx)
-    if unit is not None:
-        units.append(unit)
-    elif ctx.peek().kind == TK.AMP:
-        amp = ctx.advance()
-        ctx.warn("孤立的 &，已忽略", amp.pos)
-        _skip_spaces(ctx)
-        unit = _parse_and_unit(ctx)
-        if unit is not None:
-            units.append(unit)
-
-    while ctx.peek().kind == TK.AMP:
-        amp = ctx.advance()
-        _skip_spaces(ctx)
-        unit = _parse_and_unit(ctx)
-        if unit is not None:
-            units.append(unit)
-        else:
-            ctx.warn("& 后无有效条件，已忽略", amp.pos)
-
-    return units
-
-
-def _parse_and_unit(ctx: ParseContext) -> FieldNode | TextNode | ScopeNode | None:
-    """and_unit = field_unit / text_unit"""
-    saved_pos = ctx.pos
-
-    result = _parse_field_unit(ctx)
-    if result is not None:
-        return result
-
-    ctx.pos = saved_pos
-    result = _parse_text_unit(ctx)
-    if result is not None:
-        return result
-
-    ctx.pos = saved_pos
-    if ctx.peek().kind not in (TK.EOF, TK.SPACE, TK.AMP):
-        t = ctx.advance()
-        ctx.warn(f"无法解析 '{t.value}'，已忽略", t.pos)
-        return None
-
-    return None
-
-
-def _parse_field_unit(ctx: ParseContext) -> FieldNode | ScopeNode | None:
-    """field_unit = field_name (":" / "：") ["!"] value
-                  / field_name (":" / "：") "「" or_group "」"
-    """
-    saved = ctx.pos
-    _skip_spaces(ctx)
-
-    if ctx.peek().kind != TK.TEXT:
-        ctx.pos = saved
-        return None
-
-    name_tok = ctx.advance()
-    field_name = name_tok.value
-
-    _skip_spaces(ctx)
-    if ctx.peek().kind not in (TK.COLON,):
-        ctx.pos = saved
-        return None
-
-    ctx.advance()  # consume COLON
-    _skip_spaces(ctx)
-
-    # Resolve field name — try tag_lookup first, then card/set/special
-    tag_id = ctx.registry.tag_lookup.get(field_name.lower())
-    fd = None
-    if tag_id is not None:
-        # Find FieldDef by name match first (name could be "职业" or "tag199"),
-        # fall back to first tag source FieldDef with matching tag_id
-        for f in ctx.registry.fields:
-            if f.name.lower() == field_name.lower() and f.tag_id == tag_id:
-                fd = f
-                break
-        if fd is None:
-            for f in ctx.registry.fields:
-                if f.tag_id == tag_id and f.source in ("tag", "tag_raw"):
-                    fd = f
-                    break
-    else:
-        fd = _find_field(field_name, ctx.registry)
-
-    if fd is None and tag_id is None:
-        ctx.pos = saved
-        return None
-
-    canonical = fd.name if fd else field_name
-    resolved_tag_id = tag_id or (fd.tag_id if fd else None)
-
-    # Check for NOT
-    negated = False
-    if ctx.peek().kind == TK.NOT:
-        ctx.advance()
-        _skip_spaces(ctx)
-        if ctx.peek().kind in (TK.SPACE, TK.AMP, TK.SCOPE_CLOSE, TK.EOF):
-            return FieldNode(field=canonical, value="", negated=False,
-                             tag_id=resolved_tag_id, fd=fd)
-        negated = True
-
-    # Check for scope 「
-    if ctx.peek().kind == TK.SCOPE_OPEN:
-        ctx.advance()
-        inner_groups = _parse_query(ctx)
-        if ctx.peek().kind == TK.SCOPE_CLOSE:
-            ctx.advance()
-            return ScopeNode(field=canonical, or_groups=inner_groups, negated=negated,
-                             tag_id=resolved_tag_id, fd=fd)
-        else:
-            ctx.warn("未闭合的「，已丢弃", ctx.peek().pos)
-            return None
-
-    value_node = _parse_value(ctx)
-    if value_node is None:
-        return FieldNode(field=canonical, value="", negated=negated,
-                         tag_id=resolved_tag_id, fd=fd)
-
-    return FieldNode(field=canonical, value=value_node, negated=negated,
-                     tag_id=resolved_tag_id, fd=fd)
-
-
-def _parse_text_unit(ctx: ParseContext) -> TextNode | None:
-    """text_unit = value — consumes tokens until SPACE, AMP, SCOPE_CLOSE, or EOF."""
-    _skip_spaces(ctx)
-
-    parts: list[str] = []
-    while ctx.peek().kind not in (TK.SPACE, TK.AMP, TK.SCOPE_CLOSE, TK.EOF, TK.SCOPE_OPEN):
-        t = ctx.advance()
-        parts.append(t.value)
-
-    if not parts:
-        return None
-
-    return TextNode(value="".join(parts))
-
-
-def _parse_value(ctx: ParseContext) -> str | None:
-    """Parse a field value: reads TEXT tokens until delimiter."""
-    _skip_spaces(ctx)
-
-    parts: list[str] = []
-    while ctx.peek().kind == TK.TEXT:
-        t = ctx.advance()
-        parts.append(t.value)
-
-    if not parts:
-        return None
-
-    return "".join(parts)
-
-
-# ── Number value parsing ──────────────────────────────────────────────────────
-
-
-def parse_number_value(value: str) -> tuple[str, dict] | None:
-    """Parse a number field value into (op, params).
-
-    Returns None for invalid number expressions.
-    Valid: n, >n, <n, >=n, <=n, n-m, n|m|..., null
-    n? means "= n OR tag absent"
-    """
-    if value == "null":
-        return ("is_null", {})
-    if value == "null?":
-        return ("is_null", {})
-
-    op_match = re.match(r"^(>=|<=|>|<)", value)
-    op_prefix = ""
-    rest = value
-    if op_match:
-        op_prefix = op_match.group(1)
-        rest = rest[len(op_prefix):]
-
-    parts = rest.split("|")
-    if not parts:
-        return None
-
-    conditions: list[tuple[str, int, int | None]] = []
-    has_nullable = False
-
-    for p in parts:
-        atom_nullable = "?" in p
-        if atom_nullable:
-            p = p.replace("?", "")
-            has_nullable = True
-
-        range_match = re.match(r"^(\d+)-(\d+)$", p)
-        if range_match:
-            a, b = int(range_match.group(1)), int(range_match.group(2))
-            conditions.append(("between", a, b))
+        # & → AND 分隔符
+        if ch == '&':
+            text = ''.join(buf).strip()
+            if text:
+                units.append(text)
+                buf = []
+            i += 1
+            while i < n and query[i] == ' ':
+                i += 1
             continue
 
-        if not re.match(r"^\d+$", p):
-            return None
+        # 空格 → OR 分隔符
+        if ch == ' ':
+            text = ''.join(buf).strip()
+            if text:
+                units.append(text)
+                buf = []
+            if units:
+                or_groups.append(units)
+                units = []
+            while i < n and query[i] == ' ':
+                i += 1
+            continue
 
-        val = int(p)
-        if op_prefix:
-            op_map = {">": "gt", "<": "lt", ">=": "gte", "<=": "lte"}
-            conditions.append((op_map[op_prefix], val, None))
-        else:
-            conditions.append(("eq", val, None))
+        buf.append(ch)
+        i += 1
 
-    if not conditions:
-        return None
+    text = ''.join(buf).strip()
+    if text:
+        units.append(text)
+    if units:
+        or_groups.append(units)
 
-    return ("compound", {
-        "conditions": conditions,
-        "nullable": has_nullable,
-        "op_prefix": op_prefix,
-    })
+    return or_groups
+
+
+# ── Lark 语法 ────────────────────────────────────────────────────────────────
+
+GRAMMAR = rf"""
+?start: query
+
+query:     or_group (_OR or_group)*
+or_group:  and_unit ("&" and_unit)*
+and_unit:  field_unit
+         | text_unit
+
+// field_unit: 字段名 : [可选前导] 值
+field_unit: CONTENT ":"  [CONTENT] _SCOPE_OPEN query _SCOPE_CLOSE  -> scope_field
+          | CONTENT "：" [CONTENT] _SCOPE_OPEN query _SCOPE_CLOSE -> scope_field
+          | CONTENT ":"  (CONTENT* | QUOTED)  -> plain_field
+          | CONTENT "：" (CONTENT* | QUOTED)  -> plain_field
+
+text_unit: (CONTENT | QUOTED)+ -> fulltext
+
+// 结构运算符
+_OR:          "{_SENTINEL}"
+_SCOPE_OPEN:  "\u300c"
+_SCOPE_CLOSE: "\u300d"
+
+// 终端
+QUOTED:  /"[^"]*"/
+CONTENT: /[^{_SENTINEL}&:\u300c\u300d\uff1a"]+/
+
+%ignore " "
+"""
+
+_STRUCT_TOKENS = {':', '\uff1a', '\u300c', '\u300d'}
+
+
+class _Transformer(lark.Transformer):
+    """lark parse tree → 结构 AST。"""
+
+    def query(self, items):
+        return {"or_groups": items}
+
+    def or_group(self, items):
+        return list(items)
+
+    def and_unit(self, items):
+        return items[0]
+
+    def fulltext(self, items):
+        return {"kind": "fulltext", "value": "".join(str(i) for i in items)}
+
+    def plain_field(self, items):
+        name = str(items[0])
+        value = "".join(
+            str(i) for i in items[1:]
+            if not (isinstance(i, lark.Token) and str(i) in _STRUCT_TOKENS)
+        )
+        return {"kind": "field", "field": name, "value": value}
+
+    def scope_field(self, items):
+        name = str(items[0])
+        inner = None
+        prefix_parts = []
+
+        for item in items[1:]:
+            if isinstance(item, dict) and "or_groups" in item:
+                inner = item
+            elif isinstance(item, str):
+                prefix_parts.append(item)
+
+        return {
+            "kind": "scope",
+            "field": name,
+            "prefix": "".join(prefix_parts),
+            "inner": inner,
+        }
+
+    def CONTENT(self, token):
+        return str(token)
+
+    def QUOTED(self, token):
+        return str(token)
+
+
+# ── 模块级单例 ───────────────────────────────────────────────────────────────
+
+_parser = lark.Lark(GRAMMAR, parser="lalr")
+_transformer = _Transformer()
+
+
+# ── 公共 API ─────────────────────────────────────────────────────────────────
+
+def parse_query(query: str) -> dict:
+    """解析查询字符串，逐单元独立处理。
+
+    返回:
+      {
+        "or_groups": [[unit, ...], [unit, ...]],
+        "warnings": [{"unit": str, "reason": str}, ...]
+      }
+
+    每个 unit: {"kind": "fulltext"|"field"|"scope", ...}
+    解析失败的 unit: {"kind": "error", "raw": str, "reason": str}
+    """
+    warnings = []
+    raw_groups = _split_raw_query(query)
+    result_groups = []
+
+    for group in raw_groups:
+        result_units = []
+        for raw_unit in group:
+            pp = preprocess(raw_unit)
+            try:
+                tree = _parser.parse(pp)
+                ast = _transformer.transform(tree)
+            except lark.UnexpectedInput as e:
+                result_units.append({
+                    "kind": "error",
+                    "raw": raw_unit,
+                    "reason": _describe_error(e),
+                })
+                warnings.append({"unit": raw_unit, "reason": _describe_error(e)})
+                continue
+            except Exception as e:
+                result_units.append({
+                    "kind": "error",
+                    "raw": raw_unit,
+                    "reason": str(e),
+                })
+                warnings.append({"unit": raw_unit, "reason": str(e)})
+                continue
+
+            # 展开单 unit 的 or_groups → 取平为当前 AND group
+            if "or_groups" in ast and len(ast["or_groups"]) == 1:
+                inner = ast["or_groups"][0]
+                if len(inner) == 1:
+                    result_units.append(inner[0])
+                else:
+                    result_units.extend(inner)
+            else:
+                result_units.append(ast)
+
+        result_groups.append(result_units)
+
+    return {"or_groups": result_groups, "warnings": warnings}
+
+
+def _describe_error(e: lark.UnexpectedInput) -> str:
+    """从 lark 异常提取人类可读的错误描述。"""
+    if isinstance(e, lark.UnexpectedToken):
+        token = e.token
+        if hasattr(token, 'type') and token.type == '$END':
+            return "缺少 」或引号未闭合"
+        if hasattr(token, 'type') and token.type == '_SCOPE_CLOSE':
+            return "多余的 」"
+        if hasattr(token, 'type') and token.type == '_SCOPE_OPEN':
+            return "无字段名时出现 「"
+        if str(token) == '&':
+            return "孤立的 &"
+        return f"意外语法结构"
+    if isinstance(e, lark.UnexpectedCharacters):
+        if e.char == '"':
+            return "引号未闭合"
+        return f"无法识别的字符"
+    if isinstance(e, lark.UnexpectedEOF):
+        return "缺少 」或引号未闭合"
+    return str(e)

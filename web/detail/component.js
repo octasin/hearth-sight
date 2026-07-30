@@ -23,31 +23,6 @@
 
   function txt(s) { return document.createTextNode(String(s ?? '')); }
 
-  // ── Identity display order + labels ──
-  var IDENTITY_ORDER = ['class', 'card_type', 'rarity', 'race', 'spell_school'];
-  var IDENTITY_NAMES = {
-    class: '职业', card_type: '类型', rarity: '稀有度',
-    race: '种族', spell_school: '法术派系', collectible: '可收藏',
-  };
-
-  // ── Stat display order + labels ──
-  var STAT_ORDER = ['cost', 'atk', 'health', 'durability', 'armor', 'tech_level'];
-  var STAT_NAMES = {
-    cost: '费用', atk: '攻击', health: '生命',
-    durability: '耐久', armor: '护甲', tech_level: '酒馆等级',
-  };
-
-  // ── Format identity label for display ──
-  function formatLabel(idInfo) {
-    if (idInfo == null || idInfo.value == null) return '—';
-    var label = idInfo.label;
-    if (label == null) return '[ ' + idInfo.value + ' ]';
-    if (Array.isArray(label)) {
-      return label.map(function (b) { return b.label || ('[ ' + b.bit + ' ]'); }).join(' ') || '—';
-    }
-    return label + ' [' + idInfo.value + ']';
-  }
-
   // ── Format tag value label ──
   function formatTagLabel(tag) {
     var vl = tag.value_label;
@@ -86,7 +61,7 @@
 
   function buildDOM(container, data, opts) {
     opts = opts || {};
-    var activeTab = opts.defaultTab || 'raw';
+    var activeTab = opts.defaultTab || 'display';
     var html = '';
 
     // ── Left: card image carousel — variant order: hero → bgs → normal ──
@@ -156,8 +131,91 @@
 
     // ── Right: tab bar + panes ──
     html += '<div class="card-detail-body">';
-    html += '<div class="detail-tabs"><span class="detail-tab' + (activeTab === 'raw' ? ' active' : '') + '" data-tab="raw">raw</span><span class="detail-tab' + (activeTab === 'text' ? ' active' : '') + '" data-tab="text">text</span></div>';
+    html += '<div class="detail-tabs"><span class="detail-tab' + (activeTab === 'display' ? ' active' : '') + '" data-tab="display">展示</span><span class="detail-tab' + (activeTab === 'raw' ? ' active' : '') + '" data-tab="raw">raw</span><span class="detail-tab' + (activeTab === 'text' ? ' active' : '') + '" data-tab="text">text</span><span class="detail-tab' + (activeTab === 'diff' ? ' active' : '') + '" data-tab="diff">版本差异</span></div>';
     html += '<div class="detail-tab-content">';
+
+    // ── Display pane ──
+    html += '<div class="cd-pane' + (activeTab === 'display' ? ' active' : '') + '" id="cd-pane-display">';
+    html += '<div class="display-sections">';
+
+    // ── Card name ──
+    var cardName = data.name || '';
+    html += '<div class="display-card-name">' + esc(cardName) + '</div>';
+
+    // ── Identity chips ──
+    if (data.identity && data.identity.length) {
+      html += '<div class="display-chips">';
+      data.identity.forEach(function (c) {
+        var style = '';
+        if (c.bg) style += 'background:' + c.bg + ';';
+        if (c.color) style += 'color:' + c.color + ';';
+        html += '<span class="display-chip" title="' + esc(c.category) + '" style="' + style + '">' + esc(c.label) + '</span>';
+      });
+      html += '</div>';
+    }
+
+    // ── BG races ──
+    if (data.bg_races) {
+      var bound = data.bg_races.bound || [];
+      var banned = data.bg_races.banned || [];
+      if (bound.length || banned.length) {
+        html += '<div class="display-bg-races">';
+        [["种族绑定", bound], ["禁用种族", banned]].forEach(function (pair) {
+          var label = pair[0], chips = pair[1];
+          if (!chips.length) return;
+          html += '<div class="bg-race-row">';
+          html += '<span class="bg-race-label">' + esc(label) + '</span>';
+          chips.forEach(function (c) {
+            var style = '';
+            if (c.bg) style += 'background:' + c.bg + ';';
+            if (c.color) style += 'color:' + c.color + ';';
+            html += '<span class="display-chip" style="' + style + '">' + esc(c.label) + '</span>';
+          });
+          html += '</div>';
+        });
+        html += '</div>';
+      }
+    }
+
+    // ── Keyword chips ──
+    if (data.keywords && data.keywords.length) {
+      var typeClass = {'具有':'kw-has','引用':'kw-ref','具有+引用':'kw-both'};
+      var typeLabel = {'具有':'自身拥有该关键字','引用':'文本中引用该关键字','具有+引用':'自身拥有且文本中引用'};
+      html += '<div class="display-keywords">';
+      data.keywords.forEach(function (kw) {
+        html += '<span class="keyword-chip ' + (typeClass[kw.type] || '') + '" title="' + esc(kw.type) + ' — ' + esc(typeLabel[kw.type] || '') + '">' + esc(kw.name) + '</span>';
+      });
+      html += '</div>';
+    }
+
+    // ── Stats ──
+    if (data.stats && data.stats.length) {
+      html += '<div class="display-stats-row">';
+      data.stats.forEach(function (s) {
+        var bgStyle = s.bg ? 'background:' + s.bg + ';' : '';
+        var valStyle = s.color ? 'color:' + s.color + ';' : '';
+        var lblStyle = s.label_color ? 'color:' + s.label_color + ';' : '';
+        var subHtml = s.sublabel ? '<span class="display-stat-sublabel" style="' + lblStyle + '">' + esc(s.sublabel) + '</span>' : '';
+        html += '<div class="display-stat" style="' + bgStyle + '">' +
+          '<span class="display-stat-value" style="' + valStyle + '">' + esc(s.value) + '</span>' +
+          '<span class="display-stat-label" style="' + lblStyle + '">' + esc(s.label) + '</span>' + subHtml + '</div>';
+      });
+      html += '</div>';
+    }
+
+    // ── Card text ──
+    if (data.card_text && data.card_text.html_text) {
+      html += '<div class="display-text-body">' + (data.card_text.html_text || '') + '</div>';
+    }
+
+    // ── Flavor text ──
+    var flavor = data.asset_data && data.asset_data.m_flavortext;
+    if (flavor) {
+      html += '<div class="display-flavor">' + esc(flavor) + '</div>';
+    }
+
+    html += '</div>'; // end display-sections
+    html += '</div>'; // end display pane
 
     // ── Raw pane (accordion) ──
     html += '<div class="cd-pane' + (activeTab === 'raw' ? ' active' : '') + '" id="cd-pane-raw">';
@@ -241,7 +299,7 @@
     html += '<div class="text-fields">';
     if (data.card_text) {
       var ct = data.card_text;
-      html += '<a class="text-field text-field-link" href="/web/card_text.html?btype=' + ct.text_builder_type + '" target="_blank">';
+      html += '<a class="text-field text-field-link" href="/web/editors/card_text.html?btype=' + ct.text_builder_type + '" target="_blank">';
       html += '<div class="text-field-label">text_builder_type</div>';
       html += '<div class="text-field-value">' + ct.text_builder_type + (ct.text_builder_name ? ' <span class="builder-type-name">' + esc(ct.text_builder_name) + '</span>' : '') + '</div>';
       html += '</a>';
@@ -271,12 +329,30 @@
     html += '</div>'; // end text-fields
     html += '</div>'; // end text pane
 
+    // ── Diff pane ──
+    html += '<div class="cd-pane' + (activeTab === 'diff' ? ' active' : '') + '" id="cd-pane-diff">';
+    html += '<div class="diff-controls">';
+    html += '<div class="diff-version-selector">';
+    html += '<select class="diff-select" id="diff-select-from"><option>---</option></select>';
+    html += '<span class="diff-arrow-label">→</span>';
+    html += '<select class="diff-select" id="diff-select-to"><option>---</option></select>';
+    html += '<button class="diff-compare-btn" id="diff-compare-btn">对比</button>';
+    html += '</div>';
+    html += '<span class="diff-status" id="diff-status"></span>';
+    html += '</div>';
+    html += '<div class="diff-results" id="diff-results"></div>';
+    html += '</div>'; // end diff pane
+
     html += '</div>'; // end detail-tab-content
     html += '</div>'; // end card-detail-body
     html += '</div>'; // end card-detail-row
 
     var info = data.dbf_id + ' · ' + (data.guid || '') + ' · ' + (data.name || '');
-    var subheaderHTML = '<div class="card-subheader">' + esc(info) + '</div>';
+    var subheaderHTML = (
+      '<div class="card-subheader">' +
+      '<div class="card-subinfo">' + esc(info) + '</div>' +
+      '</div>'
+    );
     container.innerHTML = '<div class="card-detail" style="height:100%;">' + subheaderHTML + html + '</div>';
 
     // Update drawer title
@@ -316,23 +392,201 @@
         container.querySelectorAll('.cd-pane').forEach(function (p) { p.classList.remove('active'); });
         var pane = container.querySelector('#cd-pane-' + tabName);
         if (pane) pane.classList.add('active');
+
+        // Load version list when switching to diff tab (once)
+        if (tabName === 'diff') {
+          loadDiffVersions(container, data.dbf_id);
+        }
       });
     });
+
+    // Wire up diff compare button
+    var compareBtn = container.querySelector('#diff-compare-btn');
+    if (compareBtn) {
+      compareBtn.addEventListener('click', function () {
+        fetchDiff(container, data.dbf_id);
+      });
+    }
 
     // Wire up tag row clicks → open tag editor in new window
     container.querySelectorAll('.tag-row').forEach(function (row) {
       row.addEventListener('click', function () {
-        window.open('/web/tag_editor.html#' + this.dataset.tagId, '_blank');
+        window.open('/web/tags/editor.html#' + this.dataset.tagId, '_blank');
       });
       row.addEventListener('contextmenu', function (e) {
         e.preventDefault();
         var tval = this.querySelector('.tval');
         if (tval) {
-          window.open('/web/card_detail.html?dbf=' + encodeURIComponent(tval.textContent.trim()), '_blank');
+          window.open('/web/detail/index.html?dbf=' + encodeURIComponent(tval.textContent.trim()), '_blank');
         }
       });
     });
   }
+
+  // ── Diff tab helpers ──
+
+  function loadDiffVersions(container, dbfId) {
+    var fromSel = container.querySelector('#diff-select-from');
+    var toSel = container.querySelector('#diff-select-to');
+    var status = container.querySelector('#diff-status');
+
+    // Already loaded?
+    if (fromSel && fromSel.options.length > 1) return;
+
+    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/versions')
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        var versions = data.versions;
+        if (!versions || !versions.length) {
+          if (fromSel) fromSel.innerHTML = '<option>无数据</option>';
+          if (toSel) toSel.innerHTML = '<option>无数据</option>';
+          return;
+        }
+
+        var opts = versions.map(function (v) {
+          return '<option value="' + v.version_id + '">v' + v.version_id + ' · ' + esc(v.version_name) + '</option>';
+        }).join('');
+
+        if (fromSel) fromSel.innerHTML = opts;
+        if (toSel) toSel.innerHTML = opts;
+
+        // Default: to = latest, from = previous
+        if (toSel && toSel.options.length > 0) toSel.selectedIndex = 0;
+        if (fromSel && fromSel.options.length > 1) fromSel.selectedIndex = 1;
+
+        // Auto-compare on first load
+        fetchDiff(container, dbfId);
+      })
+      .catch(function (e) {
+        if (status) { status.textContent = '加载版本列表失败: ' + e.message; status.classList.add('error'); }
+      });
+  }
+
+  function fetchDiff(container, dbfId) {
+    var fromSel = container.querySelector('#diff-select-from');
+    var toSel = container.querySelector('#diff-select-to');
+    var status = container.querySelector('#diff-status');
+    var results = container.querySelector('#diff-results');
+    var btn = container.querySelector('#diff-compare-btn');
+
+    var fromId = fromSel ? fromSel.value : '';
+    var toId = toSel ? toSel.value : '';
+
+    if (!fromId || !toId) {
+      if (status) { status.textContent = '请选择两个版本'; status.classList.add('error'); }
+      return;
+    }
+
+    if (status) { status.textContent = '加载中...'; status.classList.remove('error'); }
+    if (btn) btn.disabled = true;
+    if (results) results.innerHTML = '';
+
+    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/diff?from=' + encodeURIComponent(fromId) + '&to=' + encodeURIComponent(toId))
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        if (btn) btn.disabled = false;
+        if (status) { status.textContent = data.has_changes ? '' : '无变更'; status.classList.remove('error'); }
+        renderDiffResults(container, data);
+      })
+      .catch(function (e) {
+        if (btn) btn.disabled = false;
+        if (status) { status.textContent = '加载失败: ' + e.message; status.classList.add('error'); }
+        if (results) results.innerHTML = '';
+      });
+  }
+
+  function renderDiffResults(container, data) {
+    var results = container.querySelector('#diff-results');
+    if (!results) return;
+
+    function fmtValue(d) {
+      var v = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
+      return esc(v);
+    }
+
+    function renderEntry(d, extraCols) {
+      extraCols = extraCols || '';
+      if (d.changed) {
+        var oldStr = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
+        var newStr = (d.new_label != null) ? d.new_label : (d.new_value != null ? String(d.new_value) : '—');
+        return '<div class="diff-entry">' + extraCols +
+          '<span class="diff-entry-old">' + esc(oldStr) + '</span>' +
+          '<span class="diff-entry-arrow">→</span>' +
+          '<span class="diff-entry-new">' + esc(newStr) + '</span>' +
+          '</div>';
+      }
+      return '<div class="diff-entry diff-entry-same">' + extraCols +
+        '<span class="diff-entry-val">' + esc(String(d.new_value ?? d.old_value ?? '—')) + '</span>' +
+        '</div>';
+    }
+
+    function countChanged(list) {
+      return list.filter(function (d) { return d.changed; }).length;
+    }
+
+    var sections = [];
+
+    // Tags — always show
+    var tagChanged = countChanged(data.tags);
+    var tagRows = data.tags.map(function (d) {
+      var labelHtml = d.display_name ? '<span class="diff-entry-label">' + esc(d.display_name) + '</span>' : '';
+      var extra = '<span class="diff-entry-id">' + esc(d.tag_id) + '</span>' +
+        '<span class="diff-entry-name">' + esc(d.name) + '</span>' + labelHtml;
+      return renderEntry(d, extra);
+    }).join('');
+    sections.push(makeAccordionSection('Tags', '(' + tagChanged + '/' + data.tags.length + ')', tagRows, tagChanged > 0));
+
+    // Asset — always show
+    var assetChanged = countChanged(data.asset);
+    var assetRows = data.asset.map(function (d) {
+      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
+      return renderEntry(d, extra);
+    }).join('');
+    sections.push(makeAccordionSection('Asset', '(' + assetChanged + '/' + data.asset.length + ')', assetRows, false));
+
+    // Text — always show
+    var textChanged = countChanged(data.text);
+    var textRows = data.text.map(function (d) {
+      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>' +
+        (d.locale ? '<span class="diff-entry-locale">' + esc(d.locale) + '</span>' : '');
+      return renderEntry(d, extra);
+    }).join('');
+    sections.push(makeAccordionSection('Text', '(' + textChanged + '/' + data.text.length + ')', textRows, false));
+
+    // Set — always show
+    var setChanged = data.set.changed;
+    var setHtml = '<div class="diff-entry' + (setChanged ? '' : ' diff-entry-same') + '">' +
+      '<span class="diff-entry-field">set_id</span>';
+    if (setChanged) {
+      setHtml += '<span class="diff-entry-old">' + esc(String(data.set.old_set_id ?? '—') + (data.set.old_name ? ' (' + data.set.old_name + ')' : '')) + '</span>' +
+        '<span class="diff-entry-arrow">→</span>' +
+        '<span class="diff-entry-new">' + esc(String(data.set.new_set_id ?? '—') + (data.set.new_name ? ' (' + data.set.new_name + ')' : '')) + '</span>';
+    } else {
+      var setVal = data.set.new_set_id != null ? data.set.new_set_id : data.set.old_set_id;
+      var setName = data.set.new_name || data.set.old_name;
+      setHtml += '<span class="diff-entry-val">' + esc(String(setVal ?? '—') + (setName ? ' (' + setName + ')' : '')) + '</span>';
+    }
+    setHtml += '</div>';
+    sections.push(makeAccordionSection('Set', setChanged ? '(1/1)' : '(0/1)', setHtml, setChanged));
+
+    results.innerHTML = '<div class="accordion-sections">' + sections.join('') + '</div>';
+    setupAccordion(results);
+  }
+
+  function makeAccordionSection(title, count, bodyHtml, open) {
+    return '<div class="accordion-section' + (open ? ' open' : '') + '">' +
+      '<div class="accordion-header">' + esc(title) + ' <span class="accordion-count">' + esc(count) + '</span></div>' +
+      '<div class="accordion-body"><div class="accordion-body-inner">' + bodyHtml + '</div></div>' +
+      '</div>';
+  }
+
+  // ── End diff helpers ──
 
   function clear(container) {
     container.innerHTML = '';

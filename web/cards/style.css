@@ -1,0 +1,322 @@
+/* search.css — 搜索页面样式 */
+
+/* ── 页面布局 ─────────────────────────────────────────────────────────── */
+
+.search-main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+
+/* ── 搜索栏 ──────────────────────────────────────────────────────────── */
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition: border-color .15s, box-shadow .15s;
+}
+.search-bar:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.search-icon {
+  padding: 0 12px;
+  font-size: 16px;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.search-input {
+  flex: 1;
+  padding: 14px 12px 14px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: var(--color-text);
+}
+.search-input::placeholder {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+/* ── Chip 面板 ───────────────────────────────────────────────────────── */
+
+.chip-panel {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.chip-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip-row-num {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-subtle);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: background .1s;
+  margin-top: 2px;
+}
+.chip-row-num:hover {
+  background: var(--color-surface-hover);
+}
+
+.chip-row-add {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px dashed var(--color-border-subtle);
+  font-size: 16px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+  transition: opacity .15s, background .1s;
+  margin-top: 2px;
+}
+.chip-row:hover .chip-row-add {
+  opacity: 1;
+}
+.chip-row-add:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+}
+
+/* ── Chip 单体 ───────────────────────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  transition: background .1s, opacity .15s;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.chip:hover {
+  background: var(--color-surface-hover);
+}
+
+/* chip 类型配色 */
+.chip-kind-fulltext {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.chip-kind-field {
+  border-color: rgba(35,58,110,.3);
+  background: rgba(35,58,110,.06);
+}
+.chip-kind-scope {
+  border-color: rgba(35,58,110,.3);
+  background: rgba(35,58,110,.06);
+}
+.chip-kind-error {
+  border-color: var(--color-status-error);
+  background: rgba(224,85,85,.08);
+  color: var(--color-status-error);
+}
+
+/* chip 禁用态 */
+.chip.disabled {
+  opacity: .4;
+}
+
+/* chip 内部 */
+.chip-field {
+  font-weight: 500;
+  color: var(--color-accent);
+}
+.chip-kind-fulltext .chip-field {
+  color: var(--color-text-secondary);
+}
+.chip-kind-error .chip-field {
+  color: var(--color-status-error);
+}
+
+.chip-sep {
+  color: var(--color-text-muted);
+}
+
+.chip-value {
+  color: var(--color-text);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-kind-scope .chip-value::before { content: '「'; color: var(--color-text-muted); }
+.chip-kind-scope .chip-value::after  { content: '」'; color: var(--color-text-muted); }
+
+.chip-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .1s, color .1s;
+}
+.chip-delete:hover {
+  background: var(--color-status-error);
+  color: #fff;
+}
+
+/* error chip 的 raw 文本 */
+.chip-error-msg {
+  font-size: var(--text-xs);
+  color: var(--color-status-error);
+  margin-left: 4px;
+}
+
+/* ── AND 连接符 ──────────────────────────────────────────────────────── */
+
+.chip-and {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  padding: 0 2px;
+  user-select: none;
+}
+
+/* ── 空状态提示 ──────────────────────────────────────────────────────── */
+
+.empty-hint {
+  margin-top: 48px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.empty-hint-title {
+  font-size: var(--text-md);
+  margin-bottom: 16px;
+}
+.empty-hint-body {
+  font-size: var(--text-sm);
+  line-height: 2;
+}
+.empty-hint-body code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--color-surface-raised);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--color-border-subtle);
+}
+.empty-hint-examples {
+  margin-top: 20px;
+  font-size: var(--text-sm);
+}
+.empty-hint-examples a {
+  display: inline-block;
+  margin: 4px 6px;
+  color: var(--color-accent);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--color-accent);
+  transition: border-color .15s;
+}
+.empty-hint-examples a:hover {
+  border-bottom-style: solid;
+}
+
+/* ── 搜索按钮 ────────────────────────────────────────────────────────── */
+
+.search-btn {
+  flex-shrink: 0;
+  margin: 4px;
+  padding: 8px 20px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: var(--color-accent);
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background .15s;
+}
+.search-btn:hover {
+  background: #1a2d5a;
+}
+.search-btn:active {
+  background: #0f1e3d;
+}
+
+/* ── 卡图结果 ───────────────────────────────────────────────────────── */
+
+.card-grid {
+  margin-top: 32px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  min-height: 120px;
+}
+
+.card-placeholder {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  aspect-ratio: 3/4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.card-placeholder .name {
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+/* ── 状态指示 ────────────────────────────────────────────────────────── */
+
+.nav-status {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  margin-left: auto;
+}
+.nav-status.error {
+  color: var(--color-status-error);
+}

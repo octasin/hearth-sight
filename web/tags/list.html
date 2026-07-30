@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/tokens.css">
-<link rel="stylesheet" href="/web/layout.css">
+<link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/layout.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -329,11 +329,11 @@ function render(dir) {
   document.getElementById('tbody').querySelectorAll('tr').forEach(function(tr) {
     tr.addEventListener('click', function() {
       saveListState(tr.dataset.id);
-      location.href = '/web/tag_editor.html#' + tr.dataset.id;
+      location.href = '/web/tags/editor.html#' + tr.dataset.id;
     });
     tr.addEventListener('contextmenu', function(e) {
       e.preventDefault();
-      window.open('/web/tag_editor.html#' + tr.dataset.id, '_blank');
+      window.open('/web/tags/editor.html#' + tr.dataset.id, '_blank');
     });
   });
 

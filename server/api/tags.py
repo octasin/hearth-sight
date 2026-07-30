@@ -10,6 +10,7 @@ from typing import Any
 import psycopg2
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.infra.paths import paths
 from src.infra.pg import connect
 from src.server.infra.tag_registry import tag_registry as _tag_registry
 
@@ -17,9 +18,9 @@ router = APIRouter(prefix="/api")
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-_KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "knowledge" / "notes" / "tags" / "by_id"
-_CODE_REFS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "tag_code_refs.toml"
-_CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
+_KNOWLEDGE_DIR = paths.root() / "knowledge" / "notes" / "tags" / "by_id"
+_CODE_REFS_PATH = paths.root() / "artifacts" / "tag_code_refs.toml"
+_CARD_IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -358,7 +359,7 @@ def get_tag_cards(
         params: list[Any] = [tag_id]
 
         if value_filter:
-            from src.server.search.parser import parse_number_value
+            from src.server.search.number_value import parse_number_value
 
             and_groups = [g.strip() for g in value_filter.split("&")]
             for group in and_groups:
@@ -412,12 +413,13 @@ def get_tag_cards(
         cur.execute(f"""
             SELECT ct.dbf_id, ct.origin_value, ct.ref_value,
                    ct.is_power_keyword, ct.is_reference,
-                   (cr.m_name)."zhCN", cr.m_noteminiguid, cr.set_id,
+                   (cr.m_name)."zhCN", cr.m_noteminiguid, cs.set_id,
                    (ctx.plain_text)."zhCN",
                    (ctx.html_text)."zhCN" AS html_text,
                    hp.value AS hero_power_dbf_id
             FROM card_tag ct
             JOIN card_asset_data cr ON cr.m_id = ct.dbf_id AND cr.version_id = ct.version_id
+            LEFT JOIN card_set cs ON cs.dbf_id = ct.dbf_id AND cs.version_id = ct.version_id
             LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
             LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
               AND hp.version_id = ct.version_id AND hp.tag_id = 380

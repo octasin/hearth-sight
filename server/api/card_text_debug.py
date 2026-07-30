@@ -2,17 +2,17 @@
 
 import inspect
 import re
-from pathlib import Path
 
 from fastapi import APIRouter, Query
+from src.infra.paths import paths
 from src.infra.pg import connect
 from src.pipeline.card_text.renderer.builders import BUILDERS
 from src.pipeline.card_text.renderer.common import common_pipeline as _original_common_pipeline
 
 router = APIRouter(prefix="/api")
 
-_FULL_CS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "full_cs"
-_CARD_IMAGES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "artifacts" / "card_images" / "current"
+_FULL_CS_DIR = paths.root() / "artifacts" / "full_cs"
+_CARD_IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
 
 # ── Builder type metadata ──────────────────────────────────────────────────────
 
@@ -109,9 +109,10 @@ def list_cards(
 
         offset = (page - 1) * per_page
         cur.execute("""
-            SELECT ct.dbf_id, (cad.m_name)."zhCN" AS name, cad.set_id, hp.value AS hero_power_dbf_id
+            SELECT ct.dbf_id, (cad.m_name)."zhCN" AS name, cs.set_id, hp.value AS hero_power_dbf_id
             FROM card_text ct
             JOIN card_asset_data cad ON cad.m_id = ct.dbf_id AND cad.version_id = ct.version_id
+            LEFT JOIN card_set cs ON cs.dbf_id = ct.dbf_id AND cs.version_id = ct.version_id
             LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id
               AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
             LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id

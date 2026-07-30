@@ -3,17 +3,17 @@
 import re
 import tomllib
 from functools import cached_property
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from src.infra.paths import paths
 from src.server.infra.toml_store import TomlStore
 
 router = APIRouter(prefix="/api")
 
-_TAG_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "tag_registry.toml"
-_CARD_ASSET_REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "card_asset_registry.toml"
+_TAG_REGISTRY_PATH = paths.root() / "config" / "tag_registry.toml"
+_CARD_ASSET_REGISTRY_PATH = paths.root() / "config" / "card_asset_registry.toml"
 
 
 # ── Registry ──
