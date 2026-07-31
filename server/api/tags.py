@@ -359,39 +359,40 @@ def get_tag_cards(
         params: list[Any] = [tag_id]
 
         if value_filter:
-            from src.server.search.number_value import parse_number_value
+            from src.server.search.parser import parse_number_value
 
             and_groups = [g.strip() for g in value_filter.split("&")]
             for group in and_groups:
-                parsed = parse_number_value(group)
-                if parsed is None:
+                atoms = parse_number_value(group)
+                if atoms is None:
                     continue
-                op, p = parsed
-                if op == "compound":
-                    sub_parts = []
-                    for cond in p["conditions"]:
-                        cond_op = cond[0]
-                        if cond_op == "eq":
-                            sub_parts.append("ct.origin_value = %s")
-                            params.append(cond[1])
-                        elif cond_op == "gte":
-                            sub_parts.append("ct.origin_value >= %s")
-                            params.append(cond[1])
-                        elif cond_op == "lte":
-                            sub_parts.append("ct.origin_value <= %s")
-                            params.append(cond[1])
-                        elif cond_op == "gt":
-                            sub_parts.append("ct.origin_value > %s")
-                            params.append(cond[1])
-                        elif cond_op == "lt":
-                            sub_parts.append("ct.origin_value < %s")
-                            params.append(cond[1])
-                        elif cond_op == "between":
-                            sub_parts.append("ct.origin_value BETWEEN %s AND %s")
-                            params.append(cond[1])
-                            params.append(cond[2])
-                    if sub_parts:
-                        where_parts.append("(" + " OR ".join(sub_parts) + ")")
+                sub_parts: list[str] = []
+                for atom in atoms:
+                    if atom["op"] == "in":
+                        for v in atom["values"]:
+                            if v is None:
+                                sub_parts.append("ct.origin_value IS NULL")
+                            else:
+                                sub_parts.append("ct.origin_value = %s")
+                                params.append(v)
+                    elif atom["op"] == "gt":
+                        sub_parts.append("ct.origin_value > %s")
+                        params.append(atom["value"])
+                    elif atom["op"] == "gte":
+                        sub_parts.append("ct.origin_value >= %s")
+                        params.append(atom["value"])
+                    elif atom["op"] == "lt":
+                        sub_parts.append("ct.origin_value < %s")
+                        params.append(atom["value"])
+                    elif atom["op"] == "lte":
+                        sub_parts.append("ct.origin_value <= %s")
+                        params.append(atom["value"])
+                    elif atom["op"] == "between":
+                        sub_parts.append("ct.origin_value BETWEEN %s AND %s")
+                        params.append(atom["low"])
+                        params.append(atom["high"])
+                if sub_parts:
+                    where_parts.append("(" + " OR ".join(sub_parts) + ")")
 
         # Scope filter
         if scope == "main":

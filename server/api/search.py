@@ -1,58 +1,404 @@
-"""搜索 API — 查询解析 + 卡牌搜索。"""
+"""搜索 API — 接收前端切好的字符串分组 → 解析 → SQL → 查库 → 返回结果。"""
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 
-from src.server.search.parser import parse_query
+from src.server.infra.card_asset_registry import card_asset_registry
+from src.server.infra.tag_registry import tag_registry
+from src.server.search.parser import parse
+from src.server.search.sql_builder import build_where
+from src.infra.pg import connect
 
 router = APIRouter(prefix="/api")
 
+# ── 常量 ───────────────────────────────────────────────────────────────────
 
-@router.get("/search/parse")
-def search_parse(q: str = Query(default="", description="查询表达式")):
-    """解析查询字符串，返回结构化 AST。
+_QUOTE_PAIRS = {
+    '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
+    '\u201e': '\u201d', '\u00ab': '\u00bb',
+}
 
-    逐单元独立解析，坏单元标记 error 而非整体失败。
+
+# ── 辅助：输入格式归一化 ──────────────────────────────────────────────────
+
+
+def _normalize_input(or_groups: list) -> tuple[list[list[str]], list[list[bool]]]:
+    """归一化输入 → (texts, enabled_flags)。
+
+    支持两种格式：
+    - string[][] → 全部 enabled
+    - [{"text": str, "enabled": bool}][][] → 按 enabled 拆分
     """
-    if not q.strip():
-        return {"or_groups": [], "warnings": []}
-    return parse_query(q)
+    texts: list[list[str]] = []
+    enabled: list[list[bool]] = []
+
+    for group in or_groups:
+        group_texts: list[str] = []
+        group_enabled: list[bool] = []
+        for unit in group:
+            if isinstance(unit, dict):
+                group_texts.append(unit.get("text", ""))
+                group_enabled.append(unit.get("enabled", True))
+            else:
+                group_texts.append(str(unit))
+                group_enabled.append(True)
+        texts.append(group_texts)
+        enabled.append(group_enabled)
+
+    return texts, enabled
+
+
+# ── 分类：原始字符串 → 结构化 unit（前端 chip 渲染用）───────────────────
+
+
+def _find_colon(text: str) -> int:
+    """找到顶层冒号位置（跳过引号和「」内部）。未找到返回 -1。"""
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in (':', '\uff1a'):
+            return i
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            i += 1
+            while i < n and text[i] != close:
+                i += 1
+            i += 1
+            continue
+        if ch == '\u300c':
+            i += 1
+            while i < n and text[i] != '\u300d':
+                i += 1
+            if i < n:
+                i += 1
+            continue
+        i += 1
+    return -1
+
+
+def _split_inner(text: str) -> list[list[str]]:
+    """在 scope 内部按 & 和空格切分。"""
+    groups: list[list[str]] = []
+    current: list[str] = []
+    buf: list[str] = []
+    i, n = 0, len(text)
+
+    while i < n:
+        ch = text[i]
+
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            buf.append(ch); i += 1
+            while i < n:
+                buf.append(text[i])
+                if text[i] == close:
+                    i += 1; break
+                i += 1
+            continue
+
+        if ch == '&':
+            t = ''.join(buf).strip()
+            if t: current.append(t)
+            buf = []; i += 1
+            continue
+
+        if ch == ' ':
+            t = ''.join(buf).strip()
+            if t: current.append(t)
+            if current:
+                groups.append(current)
+                current = []
+            buf = []; i += 1
+            while i < n and text[i] == ' ':
+                i += 1
+            continue
+
+        buf.append(ch); i += 1
+
+    t = ''.join(buf).strip()
+    if t: current.append(t)
+    if current: groups.append(current)
+    return groups
+
+
+def _classify(raw: str) -> dict:
+    """将原始字符串分类为 fulltext / field / scope / error。"""
+    colon_at = _find_colon(raw)
+    if colon_at < 0:
+        return {"kind": "fulltext", "value": raw}
+
+    field = raw[:colon_at].strip()
+    rest = raw[colon_at + 1:]
+
+    if not field:
+        return {"kind": "error", "raw": raw, "reason": "缺少字段名"}
+
+    scope_idx = rest.find('\u300c')
+    if scope_idx >= 0:
+        prefix = rest[:scope_idx]
+        close_idx = rest.find('\u300d', scope_idx + 1)
+        if close_idx < 0:
+            return {"kind": "error", "raw": raw, "reason": "「未闭合"}
+        inner = rest[scope_idx + 1:close_idx]
+        if '\u300c' in inner:
+            return {"kind": "error", "raw": raw, "reason": "嵌套的「"}
+        return {
+            "kind": "scope",
+            "field": field,
+            "prefix": prefix,
+            "inner": {"or_groups": _split_inner(inner)},
+        }
+
+    return {"kind": "field", "field": field, "value": rest}
+
+
+# ── 字段名查表（前端 chip 渲染用）────────────────────────────────────────
+
+
+def _lookup_field(name: str) -> str | None:
+    """按优先级查字段名：tag → card_asset → (set / special / composite 待接入)。"""
+    if tag_registry.find_tag(name) is not None:
+        return "tag"
+    if card_asset_registry.find_field(name) is not None:
+        return "card_asset"
+    return None
+
+
+# ── 解析 + 验证 ─────────────────────────────────────────────────────────
+
+
+def _process_groups(raw_groups: list[list[str]]) -> dict:
+    """分类 → 验证 → 返回 {groups, diagnostics, rejected_at}。"""
+    warnings: list[dict] = []
+    groups: list[list[dict]] = []
+    rejected_at: dict[str, bool] = {}
+    applied = 0
+    rejected = 0
+
+    for gi, raw_group in enumerate(raw_groups):
+        parsed_units: list[dict] = []
+        for ui, raw in enumerate(raw_group):
+            unit = _classify(raw)
+            key = f"{gi},{ui}"
+
+            if unit["kind"] == "error":
+                warnings.append({
+                    "group_idx": gi, "unit_idx": ui,
+                    "reason": unit.get("reason", "解析错误"),
+                })
+                rejected_at[key] = True
+                rejected += 1
+                parsed_units.append(unit)
+                continue
+
+            if unit["kind"] == "fulltext":
+                parsed_units.append(unit)
+                applied += 1
+                continue
+
+            if unit["kind"] == "field":
+                field_name = unit.get("field", "")
+                if _lookup_field(field_name) is None:
+                    warnings.append({
+                        "group_idx": gi, "unit_idx": ui,
+                        "reason": f"未知字段: {field_name}",
+                    })
+                    rejected_at[key] = True
+                    rejected += 1
+                else:
+                    applied += 1
+                parsed_units.append(unit)
+                continue
+
+            if unit["kind"] == "scope":
+                field_name = unit.get("field", "")
+                if _lookup_field(field_name) is None:
+                    warnings.append({
+                        "group_idx": gi, "unit_idx": ui,
+                        "reason": f"未知字段: {field_name}",
+                    })
+                    rejected_at[key] = True
+                    rejected += 1
+                    parsed_units.append(unit)
+                    continue
+
+                # 递归验证 inner
+                inner = unit.get("inner") or {}
+                inner_raw = inner.get("or_groups", [])
+                inner_result = _process_groups(inner_raw)
+                if inner_result["rejected"] > 0:
+                    warnings.append({
+                        "group_idx": gi, "unit_idx": ui,
+                        "reason": "作用域内含无效条件",
+                    })
+                    rejected_at[key] = True
+                    rejected += 1
+                else:
+                    applied += 1
+                parsed_units.append(unit)
+                continue
+
+            # 未知 kind
+            warnings.append({
+                "group_idx": gi, "unit_idx": ui,
+                "reason": f"无法识别的单元类型: {unit.get('kind', '')}",
+            })
+            rejected_at[key] = True
+            rejected += 1
+            parsed_units.append(unit)
+
+        groups.append(parsed_units)
+
+    return {
+        "groups": groups,
+        "diagnostics": {"applied": applied, "rejected": rejected, "warnings": warnings},
+        "rejected_at": rejected_at,
+    }
+
+
+# ── API ─────────────────────────────────────────────────────────────────
+
+
+@router.post("/search/parse")
+async def search_parse(request: Request):
+    """解析 + 验证搜索输入，不查库。
+
+    Request:
+      {"or_groups": [["费用:>5"], ["火球"]]}
+      或
+      {"or_groups": [[{"text": "费用:>5", "enabled": true}]]}
+
+    Response:
+      {"applied": N, "rejected": K, "warnings": [...], "rejected_at": {...}}
+    """
+    body = await request.json()
+    raw = body.get("or_groups", [])
+
+    texts, enabled = _normalize_input(raw)
+
+    # 解析全部（含 disabled）以产出完整 diagnostics
+    all_conditions, diagnostics = parse(texts)
+
+    # 构建 rejected_at（从 diagnostics.warnings 提取）
+    rejected_at: dict[str, bool] = {}
+    for w in diagnostics["warnings"]:
+        rejected_at[f"{w['group_idx']},{w['unit_idx']}"] = True
+
+    return {
+        "applied": diagnostics["applied"],
+        "rejected": diagnostics["rejected"],
+        "warnings": diagnostics["warnings"],
+        "rejected_at": rejected_at,
+    }
 
 
 @router.post("/cards/search")
 async def cards_search(request: Request):
-    """接收前端解析好的 AST，返回卡牌列表。
+    """搜索卡牌：解析 → SQL → 查库 → 返回。
 
-    当前为骨架阶段，返回 mock 数据。
-    后续接入第二遍值解析 + SQL builder。
+    Request:
+      {"or_groups": [["费用:>5", "种族:鱼人"], ["火球"]], "offset": 0, "limit": 50}
+      或
+      {"or_groups": [[{"text": "费用:>5", "enabled": true}]], "offset": 0, "limit": 50}
+
+    Response:
+      {"cards": [{"dbf_id": int, "name": str, "cost": int|null, "card_type": str|null, ...}],
+       "total": N,
+       "diagnostics": {...}}
     """
     body = await request.json()
-    or_groups = body.get("or_groups", [])
+    raw = body.get("or_groups", [])
 
-    # 统计条件（仅用于 mock 响应）
-    total_units = sum(len(g) for g in or_groups)
-    enabled_units = sum(
-        1 for g in or_groups for u in g
-        if u.get("kind") != "error"
-    )
+    texts, enabled_flags = _normalize_input(raw)
 
-    # Mock 卡牌数据
-    if enabled_units == 0:
-        return {"cards": [], "total": 0}
+    # 仅取 enabled 的 unit 构建查询
+    enabled_texts: list[list[str]] = []
+    for gi, group in enumerate(texts):
+        enabled_group: list[str] = []
+        for ui, text in enumerate(group):
+            if enabled_flags[gi][ui]:
+                enabled_group.append(text)
+        if enabled_group:
+            enabled_texts.append(enabled_group)
 
-    mock_cards = [
-        {"dbf_id": 1084,  "name": "炎爆术",    "cost": 10, "card_type": "法术"},
-        {"dbf_id": 521,   "name": "火球术",    "cost": 4,  "card_type": "法术"},
-        {"dbf_id": 40496, "name": "寒冰箭",    "cost": 2,  "card_type": "法术"},
-        {"dbf_id": 559,   "name": "吉安娜",    "cost": 0,  "card_type": "英雄"},
-        {"dbf_id": 1066,  "name": "奥术智慧",  "cost": 3,  "card_type": "法术"},
-        {"dbf_id": 39117, "name": "幸运币",    "cost": 0,  "card_type": "法术"},
-        {"dbf_id": 526,   "name": "暴风雪",    "cost": 6,  "card_type": "法术"},
-        {"dbf_id": 315,   "name": "变形术",    "cost": 4,  "card_type": "法术"},
+    # 解析全部以产出 diagnostics
+    _, diagnostics = parse(texts)
+
+    # 无有效条件 → 返回空
+    if not enabled_texts:
+        return {"cards": [], "total": 0, "diagnostics": diagnostics}
+
+    # 解析 enabled texts 用于查询
+    query_conditions, _ = parse(enabled_texts)
+
+    # 获取当前版本
+    conn = connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        version_id = cur.fetchone()[0]
+    finally:
+        conn.close()
+
+    # 构建 SQL
+    where, joins, params = build_where(query_conditions, version_id)
+    join_sql = "\n".join(joins)
+
+    sql = f"""
+        SELECT cr.m_id, (cr.m_name)."zhCN" AS name,
+               (SELECT ct.value FROM card_tag ct
+                WHERE ct.version_id = cr.version_id AND ct.dbf_id = cr.m_id
+                  AND ct.tag_id = 48) AS cost,
+               (SELECT ct.value FROM card_tag ct
+                WHERE ct.version_id = cr.version_id AND ct.dbf_id = cr.m_id
+                  AND ct.tag_id = 202) AS card_type_id
+        FROM card_asset_data cr
+        {join_sql}
+        WHERE {where}
+        ORDER BY cr.m_id
+        LIMIT %(limit)s OFFSET %(offset)s
+    """
+
+    limit = body.get("limit", 50)
+    offset = body.get("offset", 0)
+    params["limit"] = limit
+    params["offset"] = offset
+
+    # 卡牌类型名映射
+    from src.server.infra.tag_enum import tag_enum
+    type_map = {v[0]: k for k, v in tag_enum.values("s_cardTypeNames").items()}
+
+    conn = connect()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+
+        # 总数
+        count_sql = f"""
+            SELECT COUNT(*)
+            FROM card_asset_data cr
+            {join_sql}
+            WHERE {where}
+        """
+        count_params = {k: v for k, v in params.items()
+                        if k not in ("limit", "offset")}
+        cur.execute(count_sql, count_params)
+        total = cur.fetchone()[0]
+    finally:
+        conn.close()
+
+    cards = [
+        {
+            "dbf_id": r[0],
+            "name": r[1],
+            "cost": r[2],
+            "card_type": type_map.get(r[3], "") if r[3] is not None else "",
+        }
+        for r in rows
     ]
 
     return {
-        "cards": mock_cards,
-        "total": len(mock_cards),
-        "units": total_units,
-        "enabled": enabled_units,
+        "cards": cards,
+        "total": total,
+        "diagnostics": diagnostics,
     }

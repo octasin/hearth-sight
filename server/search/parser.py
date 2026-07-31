@@ -1,313 +1,792 @@
-"""搜索查询语言 — 第一遍结构解析。
+"""Search query parser — raw strings → structured Conditions.
 
-纯函数，不读文件、不查数据库。
-lark LALR 编译一次（模块级单例），逐单元解析 + 错误恢复。
+Pure functions: input `list[list[str]]` (OR groups of AND units),
+output `(Groups, diagnostics)`. Never crashes on invalid input —
+rejected units produce warnings and are excluded from output.
 """
 
+from __future__ import annotations
+
 import re
-import lark
+from dataclasses import dataclass
+from typing import Any, Literal, TypeAlias
 
-# ── 预处理 ───────────────────────────────────────────────────────────────────
+from src.server.infra.card_asset_registry import card_asset_registry as _car
+from src.server.infra.composite_registry import composite_registry as _cr
+from src.server.infra.special_field_registry import special_field_registry as _sfr
+from src.server.infra.tag_registry import tag_registry as _tr
+from src.server.search.condition import (
+    CardAssetNumberCondition,
+    CardAssetStringCondition,
+    CompositeLabelCondition,
+    Condition,
+    FulltextCondition,
+    Groups,
+    LabelAtom,
+    NumberAtom,
+    SpecialClassesCondition,
+    SpecialKeywordsCondition,
+    SpecialRaceCondition,
+    SpecialRefKeywordsCondition,
+    SpecialSetCondition,
+    SpecialStandardCondition,
+    SpecialWildCondition,
+    StringAtom,
+    TagBitfieldCondition,
+    TagBooleanCondition,
+    TagEnumCondition,
+    TagNumberCondition,
+)
 
-_SENTINEL = '\u00b6'  # ¶ — OR 哨兵
+NumberAtomOp: TypeAlias = Literal["in", "gt", "gte", "lt", "lte", "between"]
+
+
+@dataclass
+class _ScopeMarker:
+    inner: list[list[Condition]]
+
+
+# 内部使用的 unit 类型：Condition 或 scope 展开标记
+_Unit: TypeAlias = Condition | _ScopeMarker
+
+# ── 引号对 ────────────────────────────────────────────────────────────
 
 _QUOTE_PAIRS = {
     '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
     '\u201e': '\u201d', '\u00ab': '\u00bb',
 }
 
+# ── 顶层入口 ──────────────────────────────────────────────────────────
 
-def _spaces_to_sentinel(text: str) -> str:
-    """空格→¶。引号内原样保留；「」内递归处理（不跟踪嵌套深度）。"""
-    result, i, n = [], 0, len(text)
+
+def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
+    """解析原始搜索字符串分组 → (Groups, diagnostics)。
+
+    or_groups: 外层 OR，内层 AND。每个元素是原始字符串如 "费用:>5"。
+    返回的 Groups 中，解析失败的 unit 被跳过，对应 warning 写入 diagnostics。
+    """
+    raw_groups: list[list[_Unit]] = []
+    warnings: list[dict] = []
+    applied = 0
+    rejected = 0
+
+    for gi, group in enumerate(or_groups):
+        group_conds: list[_Unit] = []
+        for ui, raw in enumerate(group):
+            try:
+                cond = _parse_unit(raw)
+            except Exception as e:
+                cond = None
+                warnings.append({
+                    "group_idx": gi, "unit_idx": ui,
+                    "reason": f"解析异常: {e}",
+                })
+            if cond is not None:
+                group_conds.append(cond)
+                applied += 1
+            else:
+                warnings.append({
+                    "group_idx": gi, "unit_idx": ui,
+                    "reason": f"无法解析: {raw}",
+                })
+                rejected += 1
+        if group_conds:
+            raw_groups.append(group_conds)
+
+    # 展开 scope 标记
+    conditions = _expand_scopes(raw_groups)
+
+    return conditions, {
+        "applied": applied,
+        "rejected": rejected,
+        "warnings": warnings,
+    }
+
+
+# ── Unit 解析 ─────────────────────────────────────────────────────────
+
+
+def _parse_unit(raw: str) -> _Unit | None:
+    """单条原始字符串 → Condition。无法解析返回 None。"""
+    colon_at = _find_colon(raw)
+    if colon_at < 0:
+        return _build_fulltext(raw)
+
+    field_name = raw[:colon_at].strip()
+    rest = raw[colon_at + 1:]
+
+    if not field_name:
+        return None
+
+    # 提取 locale 后缀: 名称.enUS → field=名称, locale=enUS
+    locale: str | None = None
+    dot_idx = field_name.rfind(".")
+    if dot_idx > 0:
+        suffix = field_name[dot_idx + 1:].lower()
+        if suffix in _KNOWN_LOCALES:
+            locale = suffix
+            field_name = field_name[:dot_idx]
+
+    # scope: 字段:「...」
+    scope_idx = rest.find('\u300c')
+    if scope_idx >= 0:
+        return _build_scope(field_name, rest, scope_idx, locale)
+
+    return _build_field(field_name, rest, locale)
+
+
+# ── 冒号查找 ──────────────────────────────────────────────────────────
+
+
+def _find_colon(text: str) -> int:
+    """找到顶层冒号位置（跳过引号和「」内部）。未找到返回 -1。"""
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in (':', '\uff1a'):
+            return i
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            i += 1
+            while i < n and text[i] != close:
+                i += 1
+            i += 1
+            continue
+        if ch == '\u300c':
+            i += 1
+            while i < n and text[i] != '\u300d':
+                i += 1
+            if i < n:
+                i += 1
+            continue
+        i += 1
+    return -1
+
+
+# ── Scope ─────────────────────────────────────────────────────────────
+
+
+def _split_inner(text: str) -> list[list[str]]:
+    """在 scope 内部按空格和 & 切分为 OR/AND 分组。"""
+    groups: list[list[str]] = []
+    current: list[str] = []
+    buf: list[str] = []
+    i, n = 0, len(text)
+
     while i < n:
         ch = text[i]
 
-        # 引号内：原样保留到闭合
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            result.append(ch); i += 1
-            while i < n:
-                c = text[i]
-                result.append(c); i += 1
-                if c == close:
-                    break
-            continue
-
-        # 「」内：递归处理空格→¶
-        if ch == '\u300c':
-            result.append(ch); i += 1; inner_start = i
-            while i < n:
-                if text[i] == '\u300d':
-                    break
-                i += 1
-            inner_end = i
-            inner = text[inner_start:inner_end]
-            result.append(_spaces_to_sentinel(inner))
-            if inner_end < n:
-                result.append('\u300d')
-            i = inner_end + (1 if inner_end < n else 0)
-            continue
-
-        # 空格 → ¶
-        if ch == ' ':
-            result.append(_SENTINEL); i += 1
-            continue
-
-        result.append(ch); i += 1
-    return ''.join(result)
-
-
-def preprocess(query: str) -> str:
-    """预处理：排版空格清理 → 空格→¶。"""
-    query = re.sub(r'\s*&\s*', '&', query)
-    query = re.sub(r'\s*(:|：)\s*', r'\1', query)
-    query = re.sub(r'\s*(!|！)\s*', r'\1', query)
-    return _spaces_to_sentinel(query)
-
-
-# ── 拆分：在顶层分隔符处切开 ─────────────────────────────────────────────────
-
-def _split_raw_query(query: str) -> list[list[str]]:
-    """拆分原始查询为 [[unit, ...], [unit, ...]]。
-
-    外层 = OR group（顶层空格），内层 = AND unit（顶层 &）。
-    引号和「」内部的分隔符不参与拆分。
-    """
-    if not query.strip():
-        return []
-
-    units = []
-    or_groups = []
-    buf = []
-    i, n = 0, len(query)
-
-    while i < n and query[i] == ' ':
-        i += 1
-
-    while i < n:
-        ch = query[i]
-
-        # 引号：跳过整个 "..."
         if ch in _QUOTE_PAIRS:
             close = _QUOTE_PAIRS[ch]
             buf.append(ch); i += 1
             while i < n:
-                buf.append(query[i])
-                if query[i] == close:
-                    i += 1
-                    break
+                buf.append(text[i])
+                if text[i] == close:
+                    i += 1; break
                 i += 1
             continue
 
-        # 「」：跳过整个 「...」
-        if ch == '\u300c':
-            buf.append(ch); i += 1
-            while i < n:
-                buf.append(query[i])
-                if query[i] == '\u300d':
-                    i += 1
-                    break
-                i += 1
-            continue
-
-        # & → AND 分隔符
         if ch == '&':
-            text = ''.join(buf).strip()
-            if text:
-                units.append(text)
-                buf = []
-            i += 1
-            while i < n and query[i] == ' ':
-                i += 1
+            t = ''.join(buf).strip()
+            if t: current.append(t)
+            buf = []; i += 1
             continue
 
-        # 空格 → OR 分隔符
         if ch == ' ':
-            text = ''.join(buf).strip()
-            if text:
-                units.append(text)
-                buf = []
-            if units:
-                or_groups.append(units)
-                units = []
-            while i < n and query[i] == ' ':
+            t = ''.join(buf).strip()
+            if t: current.append(t)
+            if current:
+                groups.append(current)
+                current = []
+            buf = []; i += 1
+            while i < n and text[i] == ' ':
                 i += 1
             continue
 
-        buf.append(ch)
-        i += 1
+        buf.append(ch); i += 1
 
-    text = ''.join(buf).strip()
-    if text:
-        units.append(text)
-    if units:
-        or_groups.append(units)
-
-    return or_groups
+    t = ''.join(buf).strip()
+    if t: current.append(t)
+    if current: groups.append(current)
+    return groups
 
 
-# ── Lark 语法 ────────────────────────────────────────────────────────────────
+def _build_scope(field_name: str, rest: str, scope_idx: int,
+                 locale: str | None) -> _ScopeMarker | None:
+    """解析「」scope → 内部单元带上字段名递归解析。
 
-GRAMMAR = rf"""
-?start: query
-
-query:     or_group (_OR or_group)*
-or_group:  and_unit ("&" and_unit)*
-and_unit:  field_unit
-         | text_unit
-
-// field_unit: 字段名 : [可选前导] 值
-field_unit: CONTENT ":"  [CONTENT] _SCOPE_OPEN query _SCOPE_CLOSE  -> scope_field
-          | CONTENT "：" [CONTENT] _SCOPE_OPEN query _SCOPE_CLOSE -> scope_field
-          | CONTENT ":"  (CONTENT* | QUOTED)  -> plain_field
-          | CONTENT "：" (CONTENT* | QUOTED)  -> plain_field
-
-text_unit: (CONTENT | QUOTED)+ -> fulltext
-
-// 结构运算符
-_OR:          "{_SENTINEL}"
-_SCOPE_OPEN:  "\u300c"
-_SCOPE_CLOSE: "\u300d"
-
-// 终端
-QUOTED:  /"[^"]*"/
-CONTENT: /[^{_SENTINEL}&:\u300c\u300d\uff1a"]+/
-
-%ignore " "
-"""
-
-_STRUCT_TOKENS = {':', '\uff1a', '\u300c', '\u300d'}
-
-
-class _Transformer(lark.Transformer):
-    """lark parse tree → 结构 AST。"""
-
-    def query(self, items):
-        return {"or_groups": items}
-
-    def or_group(self, items):
-        return list(items)
-
-    def and_unit(self, items):
-        return items[0]
-
-    def fulltext(self, items):
-        return {"kind": "fulltext", "value": "".join(str(i) for i in items)}
-
-    def plain_field(self, items):
-        name = str(items[0])
-        value = "".join(
-            str(i) for i in items[1:]
-            if not (isinstance(i, lark.Token) and str(i) in _STRUCT_TOKENS)
-        )
-        return {"kind": "field", "field": name, "value": value}
-
-    def scope_field(self, items):
-        name = str(items[0])
-        inner = None
-        prefix_parts = []
-
-        for item in items[1:]:
-            if isinstance(item, dict) and "or_groups" in item:
-                inner = item
-            elif isinstance(item, str):
-                prefix_parts.append(item)
-
-        return {
-            "kind": "scope",
-            "field": name,
-            "prefix": "".join(prefix_parts),
-            "inner": inner,
-        }
-
-    def CONTENT(self, token):
-        return str(token)
-
-    def QUOTED(self, token):
-        return str(token)
-
-
-# ── 模块级单例 ───────────────────────────────────────────────────────────────
-
-_parser = lark.Lark(GRAMMAR, parser="lalr")
-_transformer = _Transformer()
-
-
-# ── 公共 API ─────────────────────────────────────────────────────────────────
-
-def parse_query(query: str) -> dict:
-    """解析查询字符串，逐单元独立处理。
-
-    返回:
-      {
-        "or_groups": [[unit, ...], [unit, ...]],
-        "warnings": [{"unit": str, "reason": str}, ...]
-      }
-
-    每个 unit: {"kind": "fulltext"|"field"|"scope", ...}
-    解析失败的 unit: {"kind": "error", "raw": str, "reason": str}
+    返回特殊标记，由 parse() 展开。
     """
-    warnings = []
-    raw_groups = _split_raw_query(query)
-    result_groups = []
+    prefix = rest[:scope_idx]
+    close_idx = rest.find('\u300d', scope_idx + 1)
+    if close_idx < 0:
+        return None
+    inner = rest[scope_idx + 1:close_idx]
+    if '\u300c' in inner:
+        return None  # 禁止嵌套
 
-    for group in raw_groups:
-        result_units = []
-        for raw_unit in group:
-            pp = preprocess(raw_unit)
-            try:
-                tree = _parser.parse(pp)
-                ast = _transformer.transform(tree)
-            except lark.UnexpectedInput as e:
-                result_units.append({
-                    "kind": "error",
-                    "raw": raw_unit,
-                    "reason": _describe_error(e),
-                })
-                warnings.append({"unit": raw_unit, "reason": _describe_error(e)})
-                continue
-            except Exception as e:
-                result_units.append({
-                    "kind": "error",
-                    "raw": raw_unit,
-                    "reason": str(e),
-                })
-                warnings.append({"unit": raw_unit, "reason": str(e)})
-                continue
+    inner_groups = _split_inner(inner)
+    if not inner_groups:
+        return None
 
-            # 展开单 unit 的 or_groups → 取平为当前 AND group
-            if "or_groups" in ast and len(ast["or_groups"]) == 1:
-                inner = ast["or_groups"][0]
-                if len(inner) == 1:
-                    result_units.append(inner[0])
-                else:
-                    result_units.extend(inner)
+    # 给每个 unit 加上字段名前缀，然后解析
+    negated = prefix.strip() in ('!', '\uff01')
+    locale_suffix = f".{locale}" if locale else ""
+    inner_conditions: list[list[Condition]] = []
+    for group in inner_groups:
+        conds: list[Condition] = []
+        for unit in group:
+            combined = f"{field_name}{locale_suffix}:{unit}"
+            parsed = _parse_unit(combined)
+            if parsed is not None and not isinstance(parsed, _ScopeMarker):
+                cond = parsed
+                if negated:
+                    cond = _negate_condition(cond)
+                conds.append(cond)
+        if conds:
+            inner_conditions.append(conds)
+
+    if not inner_conditions:
+        return None
+
+    # 返回展开标记
+    return _ScopeMarker(inner=inner_conditions)
+
+
+# ── 字段解析 ──────────────────────────────────────────────────────────
+
+
+def _build_field(field_name: str, value: str,
+                 locale: str | None) -> Condition | None:
+    """field:value → Condition。"""
+    resolved = _resolve_field(field_name)
+    if resolved is None:
+        return None
+    return _build_condition(resolved, value, locale)
+
+
+def _build_fulltext(value: str) -> FulltextCondition:
+    return {"type": "fulltext", "value": value}
+
+
+# ── 字段名 → 类型解析 ─────────────────────────────────────────────────
+
+
+class _FieldResolved:
+    """字段名 → 搜索 type + 上下文信息的解析结果。"""
+
+    def __init__(
+        self,
+        cond_type: str,
+        *,
+        tag_id: int | None = None,
+        db_column: str | None = None,
+        composite_label: str | None = None,
+        sources: list[dict[str, Any]] | None = None,
+        field_key: str | None = None,
+    ):
+        self.cond_type = cond_type
+        self.tag_id = tag_id
+        self.db_column = db_column
+        self.composite_label = composite_label
+        self.sources = sources
+        self.field_key = field_key
+
+
+def _resolve_field(name: str) -> _FieldResolved | None:
+    """按优先级解析字段名 → _FieldResolved。
+
+    顺序: tag_raw(tag{id}) → tag → card_asset → composite → special
+    """
+    lower = name.lower()
+
+    # 0. tag{id} → tag_raw.number
+    m = re.match(r'^tag(\d+)$', lower)
+    if m:
+        return _FieldResolved("tag_raw.number", tag_id=int(m.group(1)))
+
+    # 1. tag_registry
+    tag_id = _tr.find_tag(name)
+    if tag_id is not None:
+        tag_meta = _tr.data["tags"].get(str(tag_id), {})
+        tag_type = tag_meta.get("type", "unknown")
+
+        # type → search condition type
+        if tag_type == "bool":
+            return _FieldResolved("tag.boolean", tag_id=tag_id)
+        elif tag_type == "enum":
+            return _FieldResolved("tag.enum", tag_id=tag_id)
+        elif tag_type == "bitfield":
+            return _FieldResolved("tag.bitfield", tag_id=tag_id)
+        else:
+            # scalar, card_id, deck_id, subset_id, tag_id, unknown
+            return _FieldResolved("tag.number", tag_id=tag_id)
+
+    # 2. card_asset_registry
+    # 先尝试裸列名（大小写不敏感匹配 PG 列名）
+    bare_col = _find_bare_column(name)
+    if bare_col is not None:
+        field_meta = _car.data["fields"][bare_col]
+        asset_type = field_meta.get("type", "string")
+        return _FieldResolved(
+            _asset_cond_type(asset_type),
+            db_column=bare_col,
+        )
+
+    field_name = _car.find_field(name)
+    if field_name is not None:
+        field_meta = _car.data["fields"].get(field_name, {})
+        asset_type = field_meta.get("type", "string")
+        return _FieldResolved(
+            _asset_cond_type(asset_type),
+            db_column=field_name,
+        )
+
+    # 3. composite_registry
+    for f in _cr.data.get("fields", []):
+        if f.get("label", "").lower() == lower:
+            return _FieldResolved(
+                "composite.label",
+                composite_label=f["label"],
+                sources=f.get("sources", []),
+            )
+
+    # 4. special_field_registry
+    for field_key, finfo in _sfr.data.get("fields", {}).items():
+        if finfo.get("label", "").lower() == lower:
+            return _resolve_special(field_key, finfo)
+        for alias in finfo.get("aliases", []):
+            if alias.lower() == lower:
+                return _resolve_special(field_key, finfo)
+
+    return None
+
+
+def _find_bare_column(name: str) -> str | None:
+    """大小写不敏感匹配 card_asset_data 裸列名。未找到返回 None。"""
+    lower = name.lower()
+    for col in _car.data.get("fields", {}):
+        if col.lower() == lower:
+            return col
+    return None
+
+
+def _asset_cond_type(asset_type: str) -> str:
+    """card_asset type → Condition type。"""
+    if asset_type == "locale_string":
+        return "card_asset.locale_string"
+    elif asset_type == "number":
+        return "card_asset.number"
+    else:
+        return "card_asset.string"
+
+
+def _resolve_special(field_key: str, _finfo: dict) -> _FieldResolved:
+    """special field → Condition type 映射。"""
+    if field_key in ("classes", "race", "keywords", "ref_keywords", "set"):
+        return _FieldResolved(f"special.{field_key}", field_key=field_key)
+    elif field_key in ("standard", "wild"):
+        return _FieldResolved(f"special.{field_key}", field_key=field_key)
+    elif field_key == "plain_text":
+        return _FieldResolved("special.plain_text", field_key=field_key)
+    # fallback
+    return _FieldResolved(f"special.{field_key}", field_key=field_key)
+
+
+# ── 条件构建 ──────────────────────────────────────────────────────────
+
+
+def _build_condition(
+    resolved: _FieldResolved, raw_value: str, locale: str | None,
+) -> Condition | None:
+    """_FieldResolved + raw value → Condition dict。"""
+    ct = resolved.cond_type
+
+    # number 类型
+    if ct in ("tag.number", "tag_raw.number", "card_asset.number"):
+        atoms = parse_number_value(raw_value)
+        if atoms is None:
+            return None
+        values = (tuple(atoms),)
+        if ct == "card_asset.number":
+            assert resolved.db_column is not None
+            return CardAssetNumberCondition(  # type: ignore[typeddict-item]
+                type=ct, db_column=resolved.db_column, values=values)
+        assert resolved.tag_id is not None
+        return TagNumberCondition(  # type: ignore[typeddict-item]
+            type=ct, tag_id=resolved.tag_id, values=values)
+
+    # boolean 类型
+    if ct in ("tag.boolean", "special.standard", "special.wild"):
+        bool_val = _parse_boolean_value(raw_value)
+        if bool_val is None:
+            return None
+        if ct == "tag.boolean":
+            assert resolved.tag_id is not None
+            return TagBooleanCondition(  # type: ignore[typeddict-item]
+                type=ct, tag_id=resolved.tag_id, value=bool_val)
+        if ct == "special.standard":
+            return SpecialStandardCondition(  # type: ignore[typeddict-item]
+                type=ct, value=bool_val)
+        return SpecialWildCondition(  # type: ignore[typeddict-item]
+            type=ct, value=bool_val)
+
+    # label 类型 (enum / bitfield / special.classes / special.race / etc.)
+    if ct in ("tag.enum", "tag.bitfield", "special.classes", "special.race",
+              "special.keywords", "special.ref_keywords", "special.set",
+              "composite.label"):
+        atoms = _parse_label_value(raw_value)
+        if atoms is None:
+            return None
+        values = (tuple(atoms),)
+
+        if ct == "tag.enum":
+            assert resolved.tag_id is not None
+            return TagEnumCondition(  # type: ignore[typeddict-item]
+                type=ct, tag_id=resolved.tag_id, values=values)
+        if ct == "tag.bitfield":
+            assert resolved.tag_id is not None
+            return TagBitfieldCondition(  # type: ignore[typeddict-item]
+                type=ct, tag_id=resolved.tag_id, values=values)
+        if ct == "composite.label":
+            assert resolved.composite_label is not None
+            assert resolved.sources is not None
+            return CompositeLabelCondition(  # type: ignore[typeddict-item]
+                type=ct, composite=resolved.composite_label,
+                values=values, sources=resolved.sources)
+        # special label
+        return _build_special_label(ct, values, resolved.field_key)
+
+    # string 类型
+    if ct in ("card_asset.string", "card_asset.locale_string",
+              "special.plain_text"):
+        atoms = _parse_string_value(raw_value)
+        if atoms is None:
+            return None
+        values = (tuple(atoms),)
+
+        if ct == "card_asset.string":
+            assert resolved.db_column is not None
+            return CardAssetStringCondition(  # type: ignore[typeddict-item]
+                type=ct, db_column=resolved.db_column, values=values)
+        if ct == "card_asset.locale_string":
+            assert resolved.db_column is not None
+            result: dict[str, Any] = {
+                "type": ct, "db_column": resolved.db_column, "values": values,
+            }
+            if locale is not None:
+                result["locale"] = locale
+            return result  # type: ignore[return-value]
+        result = {"type": ct, "values": values}
+        if locale is not None:
+            result["locale"] = locale
+        return result  # type: ignore[return-value]
+
+    return None
+
+
+def _build_special_label(
+    ct: str, values: tuple[tuple[LabelAtom, ...], ...], _field_key: str | None,
+) -> Condition:
+    """special label 类型条件构建。"""
+    if ct == "special.classes":
+        return SpecialClassesCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.race":
+        return SpecialRaceCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.keywords":
+        return SpecialKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.ref_keywords":
+        return SpecialRefKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.set":
+        return SpecialSetCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    # fallback
+    return SpecialKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+
+
+# ── 右值解析──────────────────────────────────────────────────────────
+
+
+def parse_number_value(raw: str) -> list[NumberAtom] | None:
+    """解析数值右值 → NumberAtom 列表。
+
+    支持: n, !n, n|m|..., >n, >=n, <n, <=n, n~m, null,
+          以及 ! 前缀变体。
+    """
+    if not raw:
+        return None
+
+    # 顶层 ! 取反
+    negated = False
+    s = raw
+    if s.startswith('!') or s.startswith('\uff01'):
+        negated = True
+        s = s[1:]
+
+    if not s:
+        return None
+
+    # null
+    if s.lower() == "null":
+        return [NumberAtom(op="in", negated=negated, values=[None])]
+
+    # 比较运算符 > >= < <=
+    m = re.match(r'^(>=|<=|>|<)(.+)$', s)
+    if m:
+        _OP_MAP: dict[str, NumberAtomOp] = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
+        op = _OP_MAP[m.group(1)]
+        rest = m.group(2)
+        if not rest or not re.match(r'^\d+$', rest):
+            return None
+        return [NumberAtom(op=op, negated=negated, value=int(rest))]
+
+    # | 分割多值
+    parts = s.split("|")
+    atoms: list[NumberAtom] = []
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+
+        # null in multi-value
+        if p.lower() == "null":
+            atoms.append(NumberAtom(op="in", negated=negated, values=[None]))
+            continue
+
+        # ~ 范围
+        range_m = re.match(r'^(\d+)~(\d+)$', p)
+        if range_m:
+            atoms.append(NumberAtom(
+                op="between", negated=negated,
+                low=int(range_m.group(1)), high=int(range_m.group(2)),
+            ))
+            continue
+
+        # 比较运算符 > >= < <=
+        comp_m = re.match(r'^(>=|<=|>|<)(\d+)$', p)
+        if comp_m:
+            _op_map: dict[str, NumberAtomOp] = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
+            atoms.append(NumberAtom(
+                op=_op_map[comp_m.group(1)], negated=negated,
+                value=int(comp_m.group(2)),
+            ))
+            continue
+
+        # 纯数字
+        if re.match(r'^\d+$', p):
+            atoms.append(NumberAtom(op="in", negated=negated, values=[int(p)]))
+            continue
+
+        return None
+
+    if not atoms:
+        return None
+
+    # 合并 in atoms 的 values
+    return _merge_in_atoms(atoms, negated)
+
+
+def _merge_in_atoms(atoms: list[NumberAtom], default_negated: bool) -> list[NumberAtom]:
+    """合并同一 negated 状态的 in atoms 到单个 atom。"""
+    merged: list[NumberAtom] = []
+    in_vals: list[int | None] = []
+    in_neg: bool | None = None
+
+    def flush_in() -> None:
+        if in_vals or in_neg is not None:
+            merged.append(NumberAtom(
+                op="in",
+                negated=in_neg if in_neg is not None else default_negated,
+                values=list(in_vals),
+            ))
+
+    for a in atoms:
+        if a["op"] == "in":
+            if in_neg is None:
+                in_neg = a["negated"]
+            if a["negated"] == in_neg:
+                in_vals.extend(a["values"])
             else:
-                result_units.append(ast)
+                flush_in()
+                in_vals = list(a["values"])
+                in_neg = a["negated"]
+        else:
+            flush_in()
+            in_vals = []
+            in_neg = None
+            merged.append(a)
 
-        result_groups.append(result_units)
+    flush_in()
+    return merged
 
-    return {"or_groups": result_groups, "warnings": warnings}
+
+def _parse_label_value(raw: str) -> list[LabelAtom] | None:
+    """解析标签右值 → LabelAtom 列表。
+
+    支持: 标签名, !标签名, 标签|标签, !标签|标签
+    """
+    if not raw:
+        return None
+
+    negated = False
+    s = raw
+    if s.startswith('!') or s.startswith('\uff01'):
+        negated = True
+        s = s[1:]
+
+    if not s:
+        return None
+
+    labels = [lbl.strip() for lbl in s.split("|") if lbl.strip()]
+    if not labels:
+        return None
+
+    return [LabelAtom(negated=negated, labels=labels)]
 
 
-def _describe_error(e: lark.UnexpectedInput) -> str:
-    """从 lark 异常提取人类可读的错误描述。"""
-    if isinstance(e, lark.UnexpectedToken):
-        token = e.token
-        if hasattr(token, 'type') and token.type == '$END':
-            return "缺少 」或引号未闭合"
-        if hasattr(token, 'type') and token.type == '_SCOPE_CLOSE':
-            return "多余的 」"
-        if hasattr(token, 'type') and token.type == '_SCOPE_OPEN':
-            return "无字段名时出现 「"
-        if str(token) == '&':
-            return "孤立的 &"
-        return f"意外语法结构"
-    if isinstance(e, lark.UnexpectedCharacters):
-        if e.char == '"':
-            return "引号未闭合"
-        return f"无法识别的字符"
-    if isinstance(e, lark.UnexpectedEOF):
-        return "缺少 」或引号未闭合"
-    return str(e)
+def _parse_string_value(raw: str) -> list[StringAtom] | None:
+    """解析字符串右值 → StringAtom 列表。
+
+    支持: value (substring), !value, =value (exact), !=value,
+          /regex/ (regex), !/regex/
+    """
+    if not raw:
+        return None
+
+    negated = False
+    s = raw
+    if s.startswith('!') or s.startswith('\uff01'):
+        negated = True
+        s = s[1:]
+
+    if not s:
+        return None
+
+    # regex: /pattern/
+    if s.startswith('/'):
+        if s.endswith('/') and len(s) > 2:
+            pattern = s[1:-1]
+            try:
+                re.compile(pattern)
+            except re.error:
+                return None
+            return [StringAtom(format="regex", negated=negated, value=pattern)]
+        return None  # malformed regex attempt
+
+    # exact: =value
+    if s.startswith('='):
+        return [StringAtom(format="exact", negated=negated, value=s[1:])]
+
+    # substring (default)
+    return [StringAtom(format="substring", negated=negated, value=s)]
+
+
+def _parse_boolean_value(raw: str) -> bool | None:
+    """解析布尔右值 → bool。"""
+    v = raw.strip().lower()
+    if v in ("true", "1"):
+        return True
+    if v in ("false", "0"):
+        return False
+    return None
+
+
+# ── 已知 locale ───────────────────────────────────────────────────────
+
+_KNOWN_LOCALES = {
+    "zhcn", "enus", "dede", "eses", "frfr", "itit", "jajp",
+    "koko", "plpl", "ptbr", "ruru", "thth", "zhcn", "zhtw",
+}
+
+# ── Scope 展开 ────────────────────────────────────────────────────────
+
+
+def _expand_scopes(groups: list[list[_Unit]]) -> list[list[Condition]]:
+    """展开 scope 标记。
+
+    scope 内 OR → 复制外层 group；scope 内 AND → 合并到当前 group。
+    多个 scope 先分解第一个，再递归处理展开结果。
+    """
+    for gi, group in enumerate(groups):
+        for ci, unit in enumerate(group):
+            if isinstance(unit, _ScopeMarker):
+                inner: list[list[Condition]] = unit.inner
+                prefix = group[:ci]
+                suffix = group[ci + 1:]
+                result: list[list[_Unit]] = []
+                for inner_group in inner:
+                    result.append(prefix + inner_group + suffix)
+                # 替换当前 group，递归展开剩余 scope
+                new_groups: list[list[_Unit]] = (
+                    groups[:gi] + result + groups[gi + 1:]
+                )
+                return _expand_scopes(new_groups)
+    # 所有 scope 已展开，cast 为 Condition only
+    return groups  # type: ignore[return-value]
+
+
+def _negate_condition(cond: Condition) -> Condition:
+    """翻转条件中所有 atom 的 negated 位。"""
+    c = dict(cond)
+    ctype = c.get("type", "")
+    vals = c.get("values")
+    if vals is None:
+        return cond
+
+    negate_fn = _NEGATE_DISPATCH.get(ctype)
+    if negate_fn:
+        c["values"] = negate_fn(vals)
+    return c  # type: ignore[return-value]
+
+
+def _negate_label_vals(vals: tuple) -> tuple[tuple[LabelAtom, ...], ...]:
+    return tuple(
+        tuple(LabelAtom(negated=not a["negated"], labels=list(a["labels"]))
+              for a in atom_group)
+        for atom_group in vals
+    )
+
+
+def _negate_number_vals(vals: tuple) -> tuple[tuple[NumberAtom, ...], ...]:
+    return tuple(
+        tuple(_negate_number_atom(a) for a in atom_group)
+        for atom_group in vals
+    )
+
+
+def _negate_number_atom(a: NumberAtom) -> NumberAtom:
+    """翻转单个 NumberAtom 的 negated 位。"""
+    op: NumberAtomOp = a["op"]
+    negated = not a["negated"]
+    if op == "in":
+        return NumberAtom(op=op, negated=negated, values=list(a.get("values", [])))
+    elif op == "between":
+        return NumberAtom(op=op, negated=negated, low=a.get("low", 0), high=a.get("high", 0))
+    else:
+        return NumberAtom(op=op, negated=negated, value=a.get("value", 0))
+
+
+def _negate_string_vals(vals: tuple) -> tuple[tuple[StringAtom, ...], ...]:
+    return tuple(
+        tuple(StringAtom(
+            negated=not a["negated"], format=a["format"], value=a["value"],
+        ) for a in atom_group)
+        for atom_group in vals
+    )
+
+
+_NEGATE_DISPATCH: dict[str, Any] = {
+    "tag.number": _negate_number_vals,
+    "tag_raw.number": _negate_number_vals,
+    "card_asset.number": _negate_number_vals,
+    "tag.enum": _negate_label_vals,
+    "tag.bitfield": _negate_label_vals,
+    "special.classes": _negate_label_vals,
+    "special.race": _negate_label_vals,
+    "special.keywords": _negate_label_vals,
+    "special.ref_keywords": _negate_label_vals,
+    "special.set": _negate_label_vals,
+    "composite.label": _negate_label_vals,
+    "card_asset.string": _negate_string_vals,
+    "card_asset.locale_string": _negate_string_vals,
+    "special.plain_text": _negate_string_vals,
+}
