@@ -108,22 +108,17 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
 
 def _parse_unit(raw: str) -> _Unit | None:
     """单条原始字符串 → Condition。无法解析返回 None。"""
-    # 0. 反跳: <-tag_name
-    if raw.startswith('<-') or raw.startswith('\u2190'):
-        tag_name = raw[2:].lstrip() if raw[1] == '-' else raw[1:].lstrip()
-        if not tag_name:
-            return None
-        tag_id = _resolve_tag_for_hop(tag_name)
-        if tag_id is None:
-            return None
-        from src.server.search.condition import BackwardHopCondition
-        return BackwardHopCondition(type="special.backward_hop", tag_id=tag_id)
-
-    # 1. 正跳: tag_name->condition
+    # 0. hop 跳转: tag->条件（正跳）或 条件<-tag（反跳）
     arrow = _find_arrow(raw)
-    if arrow >= 0:
-        tag_name = raw[:arrow].strip()
-        rest = raw[arrow + 2:]  # skip ->
+    if arrow is not None:
+        pos, direction = arrow
+        if direction == "forward":
+            tag_name = raw[:pos].strip()
+            rest = raw[pos + 2:]
+        else:  # backward: 条件<-tag
+            rest = raw[:pos].strip()
+            tag_name = raw[pos + 2:].strip()
+
         if not tag_name or not rest:
             return None
         tag_id = _resolve_tag_for_hop(tag_name)
@@ -132,10 +127,10 @@ def _parse_unit(raw: str) -> _Unit | None:
         inner = _parse_unit(rest)
         if inner is None or isinstance(inner, _ScopeMarker):
             return None
-        inner["resolve"] = [{"tag_id": tag_id, "direction": "forward"}]
+        inner["resolve"] = [{"tag_id": tag_id, "direction": direction}]
         return inner
 
-    # 2. 普通 field:value / fulltext
+    # 1. 普通 field:value / fulltext
     colon_at = _find_colon(raw)
     if colon_at < 0:
         return _build_fulltext(raw)
@@ -166,13 +161,15 @@ def _parse_unit(raw: str) -> _Unit | None:
 # ── Hop 语法: <- / -> ──────────────────────────────────────────────────
 
 
-def _find_arrow(text: str) -> int:
-    """找到顶层 `->` 的位置（跳过引号和「」内部）。未找到返回 -1。"""
+def _find_arrow(text: str) -> tuple[int, str] | None:
+    """找到顶层 `->` 或 `<-` 的位置与方向。跳过引号和「」内部。"""
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
         if ch == '-' and i + 1 < n and text[i + 1] == '>':
-            return i
+            return (i, "forward")
+        if ch == '<' and i + 1 < n and text[i + 1] == '-':
+            return (i, "backward")
         if ch in _QUOTE_PAIRS:
             close = _QUOTE_PAIRS[ch]
             i += 1
@@ -188,7 +185,7 @@ def _find_arrow(text: str) -> int:
                 i += 1
             continue
         i += 1
-    return -1
+    return None
 
 
 def _resolve_tag_for_hop(name: str) -> int | None:
