@@ -124,7 +124,8 @@ def _parse_unit(raw: str) -> _Unit | None:
         inner = _parse_unit(rest)
         if inner is None or isinstance(inner, _ScopeMarker):
             return None
-        inner["resolve"] = [{"tag_id": tag_id, "direction": direction}]
+        existing = inner.get("resolve", [])
+        inner["resolve"] = [{"tag_id": tag_id, "direction": direction}] + existing
         return inner
 
     # 1. 普通 field:value / fulltext
