@@ -544,7 +544,7 @@ def test_forward_hop():
 
 
 def test_backward_hop():
-    groups, diag = parse([["费用：2<-英雄技能牌"]])
+    groups, diag = parse([["英雄技能牌<-费用：2"]])
     assert diag["applied"] == 1
     c = groups[0][0]
     assert c["type"] == "tag.number"
