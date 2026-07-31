@@ -73,9 +73,11 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
     for gi, group in enumerate(or_groups):
         group_conds: list[_Unit] = []
         for ui, raw in enumerate(group):
+            errored = False
             try:
                 cond = _parse_unit(raw)
             except Exception as e:
+                errored = True
                 cond = None
                 warnings.append({
                     "group_idx": gi, "unit_idx": ui,
@@ -85,10 +87,11 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
                 group_conds.append(cond)
                 applied += 1
             else:
-                warnings.append({
-                    "group_idx": gi, "unit_idx": ui,
-                    "reason": f"无法解析: {raw}",
-                })
+                if not errored:
+                    warnings.append({
+                        "group_idx": gi, "unit_idx": ui,
+                        "reason": f"无法解析: {raw}",
+                    })
                 rejected += 1
         if group_conds:
             raw_groups.append(group_conds)
@@ -120,7 +123,7 @@ def _parse_unit(raw: str) -> _Unit | None:
             return None
         tag_id = _resolve_tag_for_hop(tag_name)
         if tag_id is None:
-            return None
+            raise ValueError(f"跳转标签未找到: {tag_name}")
         inner = _parse_unit(rest)
         if inner is None or isinstance(inner, _ScopeMarker):
             return None
