@@ -108,16 +108,13 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
 
 def _parse_unit(raw: str) -> _Unit | None:
     """单条原始字符串 → Condition。无法解析返回 None。"""
-    # 0. hop 跳转: tag->条件（正跳）或 条件<-tag（反跳）
+    # 0. hop 跳转: tag->条件（正跳）或 tag<-条件（反跳）
+    #    箭头两边都是 左=tag名 右=条件，方向决定 resolve direction
     arrow = _find_arrow(raw)
     if arrow is not None:
         pos, direction = arrow
-        if direction == "forward":
-            tag_name = raw[:pos].strip()
-            rest = raw[pos + 2:]
-        else:  # backward: 条件<-tag
-            rest = raw[:pos].strip()
-            tag_name = raw[pos + 2:].strip()
+        tag_name = raw[:pos].strip()
+        rest = raw[pos + 2:].strip()
 
         if not tag_name or not rest:
             return None
