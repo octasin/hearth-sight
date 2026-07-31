@@ -242,8 +242,17 @@
 
       renderCell: function(card) {
         var imgUrl = '/images/current/' + card.dbf_id + '.webp';
-        return '<img src="' + imgUrl + '" alt="' + esc(card.name)
-          + '" loading="lazy" style="width:100%;display:block">';
+        var name = esc(card.name);
+        var dbf = esc(card.dbf_id);
+        return '<div class="card-cell-image">'
+          + '<img src="' + imgUrl + '" alt="' + name
+          + '" loading="lazy"'
+          + ' onerror="var s=this.style;s.display=\'none\';var n=this.nextElementSibling;if(n)n.style.display=\'\'">'
+          + '<div class="no-img" style="display:none"><div class="no-img-inner">'
+          + '<div class="no-img-id">#' + dbf + '</div>'
+          + '<div class="no-img-name">' + name + '</div>'
+          + '</div></div>'
+          + '</div>';
       },
 
       badges: function() {
