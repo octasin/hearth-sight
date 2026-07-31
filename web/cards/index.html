@@ -11,44 +11,64 @@
 <link rel="stylesheet" href="/web/shared/tokens.css">
 <link rel="stylesheet" href="/web/shared/layout.css">
 <link rel="stylesheet" href="/web/cards/style.css">
+<link rel="stylesheet" href="/web/shared/card_grid.css">
+<link rel="stylesheet" href="/web/detail/style.css">
+<style>
+  @font-face {
+    font-family: 'Belwe Bold';
+    src: url('https://hs.res.netease.com/pc/zt/20241016190615/assets/Belwe_Bold_2ac8b634.woff') format('woff');
+    font-weight: normal; font-style: normal;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+</style>
 </head>
 <body>
-<nav class="top-nav">
-  <a href="/" class="nav-home">炉石卡查</a>
-  <span class="nav-breadcrumb">· 卡牌浏览器</span>
+<header class="topbar">
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
+  <span class="topbar-spacer"></span>
+  <span class="topbar-title">卡牌浏览器</span>
   <span id="parse-status" class="nav-status"></span>
-</nav>
+</header>
 
 <main class="search-main">
-  <!-- 搜索栏 -->
-  <div class="search-bar">
-    <span class="search-icon">&#128269;</span>
-    <input
-      id="search-input"
-      class="search-input"
-      type="text"
-      placeholder="费用:>5&类型:法术 职业:「法师 牧师」"
-      autocomplete="off"
-      autofocus
-    >
-    <button id="search-btn" class="search-btn" title="搜索">搜索</button>
-  </div>
-
-  <!-- Chip 面板 -->
-  <div id="chip-panel" class="chip-panel"></div>
-
-  <!-- 空状态 -->
-  <div id="empty-hint" class="empty-hint">
-    <div class="empty-hint-title">输入查询语法，实时查看解析结果</div>
-    <div class="empty-hint-body">
-      <div>空格 = OR　　<code>&amp;</code> = AND　　<code>:</code> 限定字段　　<code>!</code> 取反</div>
-      <div><code>「」</code> 字段作用域　　<code>"..."</code> 引号包裹</div>
+  <!-- 搜索区域（滚动时固定） -->
+  <div class="search-header">
+    <div class="search-bar">
+      <span class="search-icon">&#128269;</span>
+      <input
+        id="search-input"
+        class="search-input"
+        type="text"
+        placeholder="费用:>5&类型:法术 职业:「法师 牧师」"
+        autocomplete="off"
+        autofocus
+      >
+      <button id="search-btn" class="search-btn" title="搜索">搜索</button>
     </div>
-    <div class="empty-hint-examples">
-      <span>试试：</span>
-      <a href="?q=火球 寒冰">火球 寒冰</a>
-      <a href="?q=费用:>5&类型:法术">费用:>5&类型:法术</a>
-      <a href="?q=职业:「法师 牧师」">职业:「法师 牧师」</a>
+
+    <!-- Chip 面板 -->
+    <div id="chip-panel" class="chip-panel"></div>
+
+    <!-- 空状态 -->
+    <div id="empty-hint" class="empty-hint">
+      <div class="empty-hint-title">输入查询语法，实时查看解析结果</div>
+      <div class="empty-hint-body">
+        <div>空格 = OR　　<code>&amp;</code> = AND　　<code>:</code> 限定字段　　<code>!</code> 取反</div>
+        <div><code>「」</code> 字段作用域　　<code>"..."</code> 引号包裹</div>
+      </div>
+      <div class="empty-hint-examples">
+        <span>试试：</span>
+        <a href="?q=火球 寒冰">火球 寒冰</a>
+        <a href="?q=费用:>5&类型:法术">费用:>5&类型:法术</a>
+        <a href="?q=职业:「法师 牧师」">职业:「法师 牧师」</a>
+      </div>
     </div>
   </div>
 
@@ -56,6 +76,18 @@
   <div id="card-grid" class="card-grid"></div>
 </main>
 
+<script src="/web/shared/card_grid.js"></script>
+<script src="/web/detail/component.js"></script>
 <script src="/web/cards/app.js"></script>
+
+<!-- 卡牌详情 Drawer -->
+<div id="card-drawer" class="card-drawer drawer">
+  <div class="card-drawer-mask" onclick="window._closeDrawer && window._closeDrawer()"></div>
+  <div class="card-drawer-panel">
+    <button class="card-drawer-close" onclick="window._closeDrawer && window._closeDrawer()">&times;</button>
+    <div class="card-drawer-content" id="card-drawer-content"></div>
+  </div>
+</div>
+
 </body>
 </html>
