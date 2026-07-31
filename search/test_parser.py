@@ -544,11 +544,17 @@ def test_forward_hop():
 
 
 def test_backward_hop():
-    groups, diag = parse([["<-英雄技能牌"]])
+    groups, diag = parse([["费用：2<-英雄技能牌"]])
     assert diag["applied"] == 1
     c = groups[0][0]
-    assert c["type"] == "special.backward_hop"
-    assert c["tag_id"] == 380
+    assert c["type"] == "tag.number"
+    assert c["tag_id"] == 48
+    assert c["resolve"] == [{"tag_id": 380, "direction": "backward"}]
+
+
+def test_hop_backward_no_condition_is_illegal():
+    groups, diag = parse([["<-英雄技能牌"]])
+    assert diag["rejected"] == 1
 
 
 def test_hop_unknown_tag():
