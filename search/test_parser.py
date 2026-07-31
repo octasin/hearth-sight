@@ -529,3 +529,42 @@ def test_boolean_value_invalid():
 
 def test_boolean_value_empty():
     assert _parse_boolean_value("") is None
+
+
+# ── Hop syntax: -> / <- ─────────────────────────────────────────────────
+
+
+def test_forward_hop():
+    groups, diag = parse([["英雄技能牌->费用：2"]])
+    assert diag["applied"] == 1
+    c = groups[0][0]
+    assert c["type"] == "tag.number"
+    assert c["tag_id"] == 48
+    assert c["resolve"] == [{"tag_id": 380, "direction": "forward"}]
+
+
+def test_backward_hop():
+    groups, diag = parse([["<-英雄技能牌"]])
+    assert diag["applied"] == 1
+    c = groups[0][0]
+    assert c["type"] == "special.backward_hop"
+    assert c["tag_id"] == 380
+
+
+def test_hop_unknown_tag():
+    groups, diag = parse([["不存在标签->费用：2"]])
+    assert diag["rejected"] == 1
+
+
+def test_hop_arrow_inside_quotes_ignored():
+    # -> inside quotes is not parsed as hop
+    groups, diag = parse([['"->"']])
+    assert diag["applied"] == 1
+    assert groups[0][0]["type"] == "fulltext"
+
+
+def test_hop_arrow_inside_quotes_is_fulltext():
+    # -> inside quotes is not parsed as hop
+    groups, diag = parse([['"英雄技能牌->费用：2"']])
+    assert diag["applied"] == 1
+    assert groups[0][0]["type"] == "fulltext"
