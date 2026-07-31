@@ -1,8 +1,91 @@
-# search — 卡牌搜索查询语言
+# search — 卡牌搜索
 
-单文本输入框完成复杂的卡牌筛选。空格=OR, `&`=AND, `:` 限定字段, `!` 取反, `「」` 字段作用域。简单搜索（`火球`）直接工作；高级语法按需发现，无需查手册。
+单文本输入框完成复杂的卡牌筛选。空格=OR，`&`=AND，`:` 限定字段，`!` 取反，`「」` 字段作用域。简单搜索（`火球`）直接工作；高级语法按需发现。
 
-> 旧版 Lua 工具的迷你查询语言 + JSONB 实现 → 移植到新窄表架构。语法保持不变，SQL 翻译层从 JSONB 深层取值改为窄表 JOIN。
+## 架构
+
+前端只做 `&` / 空格切割 + `""` 和 `「」` 边界保护，产出 `string[][]`。后端负责分类、字段验证、值解析、SQL 生成、查库。
+
+两条 API，各司其职：
+
+| 端点 | 职责 | 输入 | 输出 |
+|------|------|------|------|
+| `POST /api/search/parse` | 解析验证 | `or_groups: string[][]` | diagnostics + rejected_at |
+| `GET /api/cards` | 结构化查库 | tag/tag_raw/card/special/composite 参数 + offset/limit | `{cards, total}` |
+
+```
+输入框 → splitByTopLevel() → 前端 chip 渲染
+    │
+    ├─ 搜索按钮 → POST /api/search/parse → chip 标红
+    │
+    └─ parse 无误 → 构造结构化参数 → GET /api/cards → CardGrid 渲染
+```
+
+`/api/search/parse` 不查数据库、不返回卡牌。`/api/cards` 不关心用户输入文本怎么来的，只收已解析好的结构化条件。两者独立推进。
+
+### 模块划分
+
+```
+search/
+├── parser.py       # 纯函数：string[][] → 分类 + 字段验证 + 值解析
+├── sql_builder.py  # 纯函数：结构化条件 → 参数化 SQL
+└── number_value.py # 纯函数：数值字符串 → (op, params)
+
+server/infra/       # 左值字段注册表（TomlStore 单例，Live 查询，无快照）
+├── tag_registry.py           # tag 字段（费用、tag199、…）
+├── card_asset_registry.py    # card_asset_data 列（名称、dbf_id、…）
+├── composite_registry.py     # 合成字段（职业、种族、酒馆·种族绑定、…）
+└── special_field_registry.py # set 字段 + card_text 字段（系列、描述、…）
+```
+
+infra 层只回答"名字 → type + 定位信息"，search 层回答"结构化条件 → SQL"。两层不混。
+
+## 相关 spec
+
+| 文件 | 内容 |
+|------|------|
+| `condition.md` | parser/sql_builder 接口协议 — Condition 数据结构 |
+| `sql_builder.md` | 结构化条件 → 参数化 SQL 规则 |
+| `spec.old.md` | 旧版 spec（归档参考） |
+
+---
+
+## API 协议
+
+### `POST /api/search/parse`
+
+```json
+// Request — 每个 unit 带 enabled 状态；灰掉的 chip 也发送，参与验证但不参与 cards 查询
+{
+  "or_groups": [
+    [{"text": "费用:>5", "enabled": true}, {"text": "类型:法术", "enabled": false}],
+    [{"text": "火球", "enabled": true}]
+  ]
+}
+
+// Response — 解析成功，无条件错误
+{"applied": 3, "rejected": 0, "warnings": [], "rejected_at": {}}
+
+// Response — 有条件被拒绝
+{"applied": 2, "rejected": 1, "warnings": [{"group_idx": 0, "unit_idx": 1, "reason": "未闭合的「"}], "rejected_at": {"0,1": true}}
+```
+
+- parse 验证全部 unit（含 `enabled: false`），前端从自己的 request 数据知道哪个 unit 是灰的
+- `rejected_at` 的 key 是 `"gi,ui"` 格式（group index, unit index）。前端用已有 chip 位置直接标红，不依赖后端返回 groups 结构
+- cards 查询只使用 `enabled: true` 的 unit
+
+### `GET /api/cards`
+
+结构化参数 + 分页。具体参数格式待定（取决于 SQL builder 的产出结构）。
+
+```json
+// Response
+{"cards": [...], "total": 247}
+```
+
+`cards` 元素字段由搜索结果卡片单元格的需求驱动——至少包含 `dbf_id`、`name`，可能加上费用/类型/职业/稀有度用于 badge 渲染。最终字段集待定。
+
+---
 
 ## 查询语法
 
@@ -25,64 +108,15 @@ text_unit   = value
 | `!` / `！` | NOT（仅用于 `:` 后值前） | `类型:!法术` → 类型不为法术 |
 | `「」` | 字段作用域 | `职业:「法师 牧师」` → 职业:法师 OR 职业:牧师 |
 
-- `!` 在无字段限定时永远是字面标点，不当 NOT 解析。`!火球` 搜索文本包含 `"!火球"` 的卡牌
+- `!` 在无字段限定时永远是字面标点，不当 NOT 解析
 - 冒号仅在前缀匹配已知字段名时才当分隔符——否则整段降级为全文搜索
-
-### 值格式
-
-**数值**（type=number）：
-
-| 格式 | 示例 | 含义 |
-|------|------|------|
-| `n` | `费用:3` | = n |
-| `>n` | `费用:>5` | > n |
-| `<n` | `费用:<3` | < n |
-| `>=n` / `<=n` | `费用:>=5` | ≥ / ≤ |
-| `n-m` | `费用:1-3` | BETWEEN n AND m |
-| `n\|m\|...` | `费用:0\|3\|7` | = n OR m OR ... |
-| `null` | `费用:null` | tag 不存在 |
-| `n?` | `费用:0?` | = n OR tag 不存在 |
-
-`n?` 是一个原子表达式——`0?` 意为"value = 0 或该 tag 在卡牌上不存在"（炉石 tag 缺失即等价于默认值，通常为 0）。`100?` 同理——"value = 100 或 tag 不存在"。`?` 只贴数字，不能贴操作符——`>5?` 非法。想表达">5 或不存在"时写 `>5|null`。
-
-**枚举**（type=enum）：值与枚举标签精确匹配（不区分大小写）。输入值不匹配任何已知标签 → 报 warning。
-
-```
-稀有度:传说
-法术派系:火焰
-类型:!英雄
-```
-
-**布尔**（type=boolean）：
-
-```
-可收藏:true
-is_standard:false
-```
-
-**字符串**（type=string）：
-
-| 格式 | 示例 | 含义 |
-|------|------|------|
-| `substring` | `描述:战吼` | ILIKE %战吼% |
-| `=value` | `名称:=火球术` | 精确等于 |
-| `^value` | `名称:^炎` | 前缀匹配 |
-| `/regex/` | `描述:/\\$\\d+/` | 正则匹配 |
-
-**全文搜索**（无字段限定）：同时搜索名称（zhCN+enUS）、描述文本（plain_text zhCN+enUS）、GUID。纯数字输入额外触发 dbf_id 精确匹配。
-
-```
-火球           → 名称/描述/GUID 含"火球"
-12345          → 同上 + dbf_id = 12345
-```
+- `「」` 仅出现在字段名后、冒号后右值的最外层，不嵌套。内部 `「」` 视语法非法
 
 ### 引号与转义
 
-- **`"..."` / `"..."` / `"..."` / `"..."`** — 字面文本。内部空格、`&`、`:`、`|` 失去语法含义
-- **`「」`** — 字段作用域。内部保留完整语法，所有条件共享冒号前的字段名
-- **`\`** — 转义紧跟的一个字符
-
-`「」` 在卡牌正文中零出现，输入法可直接打出。
+- `"..."` / `"..."` / `"..."` / `"..."` — 字面文本。内部空格、`&`、`:`、`|` 失去语法含义
+- `「」` — 字段作用域。内部保留完整语法，所有条件共享冒号前的字段名
+- `\` — 转义紧跟的一个字符
 
 ### 错误恢复
 
@@ -97,265 +131,210 @@ is_standard:false
 
 ---
 
-## 字段注册表
+## 左值解析
 
-字段名按优先级查找：Tag 名称 + 别名（来自 `tag_registry.toml` 的 `tags.<id>.name` + `tags.<id>.aliases`）/ Card 字段 / 别名 / Set 字段 / 特殊字段。大小写不敏感。
+### Lookup 顺序
 
-### 字段来源 → 数据表映射
+```
+输入字符串（大小写不敏感）
+  → 1. tag_registry          → 命中 → tag_id + type
+  → 2. card_asset_registry   → 命中 → field_name + type
+  → 3. composite_registry    → 命中 → label + type + sources
+  → 4. special_field_registry → 命中 → field_key + type
+  → 都没命中 → unknown → warning，该 unit 标记 rejected
+```
 
-新版架构从窄表获取数据，不再走 JSONB：
+每步命中后不再继续。每个 registry 是 TomlStore 单例，parser 每次请求实时查询，不使用预建快照或中间对象。
 
-| 来源 | 旧查询路径 | 新表 / 列 | 说明 |
-|------|-----------|-----------|------|
-| `tag` | `cr.data->'tags'->>'N'::int` | `card_tag` JOIN `WHERE tag_id = N` | 所有 tag 字段走此表 |
-| `card` (多语言) | `cr.data->'CARD'->'m_name'->>'zhCN'` | `card_raw` locale_text 列 | 名称、短名、描述原文 — `(cr.name)."zhCN"` 等 |
-| `card_text` | `ct_zh.plain_text` | `card_text` locale_text 列 | 渲染后描述文本 — `(ct.plain_text)."zhCN"` 等 |
-| `set` | `cr.data->>'set_id'::int` | `card_raw.set_id` 列 | 直接取列 |
-| `special` (dbfid) | `cr.dbf_id` | `card_raw.dbf_id` 列 | 直接取列 |
-| `special` (guid) | `cr.data->'CARD'->>'m_noteMiniGuid'` | `card_raw.guid` 列 | 直接取列 |
+### 1. tag_registry
 
-### Tag 字段
+来自 `config/tag_registry.toml`。可匹配 `tags.<id>.name` 和 `tags.<id>.aliases`。同时自动注册 `tag{id}` 形式指向 `source="tag_raw"`——跳过枚举翻译和合成展开，始终走数值比较。
 
-**正常路径**（`职业:法师`、`费用:>5`）：走 `tag_lookup` → 名字匹配 FieldDef → dispatch 到对应类型的 SQL 生成器。合成字段（职业、种族）自动展开——`职业:法师` 永远同时查 tag199 + tag476，不存在"只查 tag199 的职业"路径。
-
-**裸 tag 路径**（`tag199:3`、`tag476:>0`）：`tag{id}` 是 `source="tag_raw"` 的独立 FieldDef，不参与枚举翻译或合成展开，始终走数值比较。用于调试、原始值对比、查询不会被合成逻辑覆盖的 tag。
-
-主名来自 `tags.<id>.name`，别名来自 `tags.<id>.aliases`（管道自动组合 `[game_tag_name.lower(), game_tag_name.upper()]`，人可增删）。`tag{id}` 不在 aliases 中——搜索器内建为裸数值路径（`source="tag_raw"`），跳过枚举翻译和合成展开。类型推导（从 tag_registry 的 tag type 映射到搜索 type）：
-
-| tag_registry type | 搜索 type | 解析方式 |
+| tag_registry type | 搜索 type | RHS 解析 |
 |-------------------|----------|---------|
 | `scalar` | `number` | 数值比较 |
 | `bool` | `boolean` | true/false |
 | `enum` | `enum` | 枚举标签匹配 |
 | `bitfield` | `bitfield` | bit 位检测 |
-| `card_id` / `deck_id` / `subset_id` / `tag_id` | `number` | 数值比较（引用 ID） |
-| `unknown` | `number` | 退化到数值比较 |
+| `card_id` / `deck_id` / `subset_id` / `tag_id` | `number` | 数值比较 |
+| `unknown` | `number` | 数值比较 |
 
-合成字段在后端 sql_builder 硬编码展开。当前有两个：
+### 2. card_asset_registry
 
-**职业**（tag 199 + tag 476 bitmask）。多职业卡不在 tag 199 上重复记录，而是用 tag 476 的 bitmask 编码每一位对应一个职业（bit 0 = 职业 1, bit 1 = 职业 2, ...）。单职业卡只有 tag 199。
+来自 `config/card_asset_registry.toml`。可匹配 `fields.<field_name>.name` 和 `fields.<field_name>.aliases`。同时 `field_name` 本身（如 `m_ID`、`m_textInHand`）自动作为裸列名注册——直接映射到 `card_asset_data.<field_name.lower()>`，跳过 name/aliases 翻译。
+
+| asset type | 搜索 type | RHS 解析 |
+|-----------|----------|---------|
+| `locale_string` | `locale_string` | 字符串匹配，默认跨 zhCN+enUS |
+| `string` | `string` | 字符串匹配 |
+| `number` | `number` | 数值比较 |
+
+### 3. composite_registry
+
+来自 `config/composites.toml`。独立字段源——定义由多个底层 tag 组成的合成字段。命中后返回 `label` + `type` + `sources` 列表，SQL builder 按 sources 展开为多条条件。
+
+```toml
+[[fields]]
+label = "酒馆·种族绑定"
+type = "label_set"
+sources = [
+    { source = "tag", id = 1591, name = "野兽" },
+    { source = "tag", id = 1592, name = "鱼人" },
+    ...
+]
+
+[[fields]]
+label = "酒馆·禁用种族"
+type = "enum_set"
+enum_ref = "s_raceNames"
+sources = [
+    { source = "tag", id = 2703 },
+    { source = "tag", id = 3131 },
+    ...
+]
+```
+
+| composite type | 搜索 type | RHS 解析 |
+|---------------|----------|---------|
+| `enum_set` | `enum_set` | 枚举标签匹配，按 sources 取并集 |
+| `label_set` | `label_set` | 标签名匹配，按 sources 取并集 |
+
+### 4. special_field_registry
+
+来自 `config/special_fields.toml`。兜底注册——需要单独代码处理、无法用简单 tag 查表或 composite sources 描述的字段。
+
+搜索层按下表消费：
+
+| field_key | 搜索 type | 计算方式 |
+|-----------|----------|---------|
+| `classes` | `enum_set` | tag 199 (enum) + tag 476 (bitmask 展开) + 中立排除 |
+| `race` | `enum_set` | tag 200 (enum) + race 布尔 tag 展开 |
+| `keywords` | `enum_set` | tag is_power_keyword |
+| `ref_keywords` | `enum_set` | tag is_reference |
+| `set` | `enum_set` | set_registry 表查询 |
+| `standard` | `boolean` | set_id IN standard_set_ids |
+| `wild` | `boolean` | set_id IN wild_set_ids |
+| `plain_text` | `locale_string` | 渲染后描述文本（`card_text.plain_text`），别名 `描述`、`text` |
+
+### locale 下标
+
+`locale_string` 类型字段支持 `.locale` 后缀指定单一 locale：`名称.enUS`、`text.thth`。默认（无后缀）跨 zhCN + enUS 双 locale 匹配。
+
+locale 代码大小写不敏感，但必须匹配 PG `locale_text` 复合类型中的有效 locale 名。
+
+### 跳转（待定）
+
+复合字段的链式跳转（如 `英雄->费用`、`法术派系->法术->费用`）尚未确定语法。
+
+---
+
+## 右值解析
+
+按左值 lookup 确定的搜索 type 分派：
+
+### number
+
+适用于 `number`（tag scalar/card_id/deck_id/…、card_asset number）。
+
+`!` 前缀标记取反，`|` 合并离散值（含 null），`~` 表示范围，`<` / `>` / `<=` / `>=` 表示比较。
+
+| 格式 | 示例 | 含义 |
+|------|------|------|
+| `n` | `费用:3` | = n |
+| `!n` | `费用:!3` | != n |
+| `n\|m\|...` | `费用:0\|3\|7` | IN (n, m, …) |
+| `!n\|m\|...` | `费用:!0\|3\|7` | NOT IN (n, m, …) |
+| `>n` / `>=n` | `费用:>5` | > / ≥ n |
+| `!>n` / `!>=n` | `费用:!>5` | ≤ / < n（数学等价） |
+| `<n` / `<=n` | `费用:<3` | < / ≤ n |
+| `!<n` / `!<=n` | `费用:!<3` | ≥ / > n（数学等价） |
+| `n~m` | `费用:1~3` | BETWEEN n AND m |
+| `!n~m` | `费用:!1~3` | NOT BETWEEN n AND m |
+| `null` | `费用:null` | tag 不存在 |
+| `!null` | `费用:!null` | tag 存在 |
+| `n\|null` | `费用:0\|null` | = 0 OR tag 不存在 |
+
+### label
+
+适用于 `enum`、`bitfield`、`enum_set`、`label_set`。四者 RHS 语法相同，仅 SQL builder 计算方式不同。
 
 ```
-职业:法师    → (tag199 = «法师_id») OR ((tag476 >> («法师_id» - 1)) & 1 = 1)
-职业:中立    → tag199 = «中立_id» AND (tag476 IS NULL OR tag476 = 0)
-职业:!法师   → NOT (tag199 = «法师_id» OR ((tag476 >> («法师_id» - 1)) & 1 = 1))
+[!]标签名[|标签名...]
 ```
 
-当用户查的枚举值是"中立"时额外排除 tag 476 非空的卡（纯中立，不含多职业）。其他枚举值不排除多职业。
-
-**种族**（tag 200 + isRaceTags）。多种族卡用独立的布尔 tag 标记（如 tag 1440 代表"也是野猪人"），这些 tag 通过在 `tag_registry.toml` 中带 `race_id` 字段识别。
+- `!` 作用在整个 `|` 合并的标签组上（`negated: true`），不逐个修饰
+- `|` 是语法糖，合并标签名到同一 atom 的 `labels` 数组
+- 标签名不区分大小写，与枚举值精确匹配
+- 标签名 → 数值的翻译由 SQL builder 负责（查各自 registry 的枚举映射）
 
 ```
-种族:野猪人  → (tag200 = «野猪人_id») OR (tag«野猪人_tag_id» = 1)
+稀有度:传说
+类型:!英雄
+法术派系:火焰|冰霜
+职业:「！牧师 ！法师&！战士」
 ```
 
-### Card 原始字段
+### boolean
 
-| 字段名 | 类型 | 数据表 | 说明 |
-|--------|------|--------|------|
-| m_name | string（多 locale） | `card_raw.name` locale_text 列 | 卡牌名称 |
-| m_textInHand | string（多 locale） | `card_text.raw_text` locale_text 列 | 原始模板文本 |
-| m_flavorText | string（多 locale） | `card_raw.flavor_text` locale_text 列 | 趣味描述 |
-| m_howToGetCard | string（多 locale） | `card_raw.how_to_get` locale_text 列 | 获取方式 |
-| m_artistName | string | `card_raw.artist_name` 列 | 画师署名（单字符串，非多语言） |
+适用于 `boolean`（tag bool、special boolean）。
 
-### 别名
-
-| 别名 | 指向 |
+| 格式 | 含义 |
 |------|------|
-| 名称 / name | `(card_raw.name)."zhCN"` + `(card_raw.name)."enUS"` |
-| 描述 / text | `(card_text.plain_text)."zhCN"` + `(card_text.plain_text)."enUS"` |
-| 模板 / raw_text | `(card_text.raw_text)."zhCN"` + `(card_text.raw_text)."enUS"` |
-| 艺术家 / artist | `card_raw.artist_name` |
+| `true` / `1` | 为真 |
+| `false` / `0` | 为假 |
 
-### Set 字段
+### string
 
-| 字段名 | 类型 | 数据源 |
-|--------|------|--------|
-| set_id | number | `card_set.set_id` |
-| 系列 / set / cardset | enum | `set_registry 表` → `card_set.set_id` |
-| is_standard | boolean | `set_registry 表` → `card_set.set_id` IN set_ids |
-| is_wild | boolean | `set_registry 表` → `card_set.set_id` IN set_ids |
-
-### 特殊字段
-
-| 字段名 | 类型 | 数据源 |
-|--------|------|--------|
-| dbfid / dbf_id / id | number | `card_asset_data.m_id` |
-| guid | string | `card_asset_data.m_noteminiguid` |
-
-### 查找表
-
-`field_registry` 启动时从 `tag_registry.toml` + `set_registry 表` 构建以下不可变查找结构。解析和 SQL 翻译全程只用这些表，不查文件、不查数据库。
-
-| 查找表 | 类型 | 来源 | 用途 |
-|--------|------|------|------|
-| `tag_lookup` | `dict[str, int]` | `tags.<id>.name` + `tags.<id>.aliases` | `"费用"` → 48, `"cost"` → 48 |
-| `enum_labels` | `dict[int, dict[str, int]]` | `metadata.<key>.values`（取并集 `{**fallback, **values}`，反转 key/value） | `{199: {"法师": 3, "牧师": 5, ...}, 200: {"野兽": 20, ...}, ...}` |
-| `race_tag_map` | `dict[int, int]` | `tags.<id>.race_id` | `{93: 1440}` — race_id → isRaceTag 的 tag_id，种族合成字段展开用 |
-| `set_lookup` | `dict[str, int]` | `set_registry 表` `[set.<id>].name` → id | `"酒馆战棋"` → 1453 |
-| `set_standard_ids` | `list[int]` | `set_registry 表` `[set.<id>].is_standard = true` | `is_standard:true` → `set_id IN (...)` |
-| `set_wild_ids` | `list[int]` | `set_registry 表` `[set.<id>].is_wild = true` | `is_wild:true` → `set_id IN (...)` |
-| `card_fields` | `dict[str, FieldDef]` | 硬编码 | `"名称"` → FieldDef(source=card, path=name), `"描述"` → FieldDef(source=card_text) |
-| `special_fields` | `dict[str, FieldDef]` | 硬编码 | `"dbfid"` → FieldDef(source=special), `"guid"` → FieldDef(source=special) |
-
-> `enum_labels` 的 key 是 tag_id（不是 metadata key 名），因为搜索解析时已经通过 `tag_lookup` 拿到了 tag_id，直接用 tag_id 查值更直接。
-
-合成字段的展开信息（`synthetic.mode`、`synthetic.multi_tag`）挂在对应 tag 的 `FieldDef` 上，不单独建表。
-
-### 完整翻译链路
+适用于 `string`、`locale_string`。两者右值解析相同，差异在 SQL builder。
 
 ```
-用户输入: "职业:法师&费用:>5"
-    │
-    ▼ tag_lookup
-"职业" → tag_id=199, "费用" → tag_id=48
-    │
-    ▼ enum_labels[199]
-"法师" → 3
-    │
-    ▼ parser → AST
-FieldNode(field="职业", tag_id=199, value=3)
-FieldNode(field="费用", tag_id=48, op=">", value=5)
-    │
-    ▼ sql_builder（纯函数）
-WHERE (t199.value = 3 OR ((t476 >> 2) & 1 = 1))  ← 合成字段自动展开
-  AND t48.value > 5
+["!"] [=] value
+["!"] "/" regex "/"
 ```
+
+`!` 前缀标记取反。无 `|` 合并——每个 atom 一个值。`=` 前缀标记精确匹配，缺省为子串匹配。
+
+| 格式 | 示例 | 含义 |
+|------|------|------|
+| `substring` | `描述:战吼` | ILIKE %战吼% |
+| `!substring` | `描述:!战吼` | NOT ILIKE %战吼% |
+| `exact` | `名称:=火球术` | = |
+| `!exact` | `名称:!=火球术` | != |
+| `regex` | `描述:/\$\\d+/` | ~ |
+| `!regex` | `描述:!/\$\\d+/` | !~ |
+
+### 全文搜索（无字段限定）
+
+同时搜索名称（zhCN+enUS）、描述文本（plain_text zhCN+enUS）、GUID。纯数字输入额外触发 dbf_id 精确匹配。
 
 ---
 
 ## SQL 翻译
 
-查询 AST → 参数化 SQL WHERE。所有用户值通过 psycopg2 `%(name)s` 绑定，杜绝注入。base table 始终为 `card_asset_data cr`。
-
-JOIN 策略：
-
-| 表 | JOIN 类型 | 原因 |
-|----|----------|------|
-| `card_text` | LEFT | 展示列，部分卡可能无渲染文本 |
-| `card_tag` | EXISTS / NOT EXISTS 子查询 | 正向过滤（`费用:>5`）、null（`费用:null`）、n?（`费用:0?`）统一用 EXISTS 模式，FROM 子句不出现 card_tag |
-
-locale 维度已从行变为列（`locale_text` composite type），不再需要按 locale 做多次 JOIN。card 多语言字段直接在 `card_asset_data` 上通过 `(cr.m_name)."zhCN"` / `(cr.m_name)."enUS"` 访问。
-
-### Base query shape
-
-```sql
-SELECT cr.m_id AS dbf_id, ...
-FROM card_asset_data cr
-LEFT JOIN card_text ct ON cr.version_id = ct.version_id AND cr.m_id = ct.dbf_id
-WHERE cr.version_id = %(version_id)s
-  AND ...
-```
-
-
-### 字段类型 → SQL 规则
-
-所有 tag 字段统一用 `EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N AND t.value <op> <param>)` 模式，合成字段附加额外子句（如职业同时检查 tag 199 + tag 476 bitmask）。
-
-| 值格式 | SQL 模式 |
-|--------|---------|
-| number / enum | `EXISTS ... t.value = %(p)s` |
-| number + op (`>`, `<`, `>=`, `<=`) | `EXISTS ... t.value <op> %(p)s` |
-| `n-m` | `EXISTS ... t.value BETWEEN %(p1)s AND %(p2)s` |
-| `n|m|...` | `EXISTS ... t.value IN (%(p1)s, %(p2)s, ...)` |
-| boolean `true` | `EXISTS ... t.value = 1` |
-| boolean `false` | `EXISTS ... t.value = 0` 或 `NOT EXISTS`（视语义） |
-| `null` | `NOT EXISTS (SELECT 1 FROM card_tag t WHERE ... AND t.tag_id = N)` |
-| `n?` | `(EXISTS ... t.value = n) OR NOT EXISTS (... t.tag_id = N)` |
-
-card_raw locale_text 字段（如 `name`）和 card_text 字段跨中英文双 locale 匹配（子串 ILIKE、精确 =、前缀 ILIKE）。set / special 字段直接取 `card_raw` 列（`cr.set_id`、`cr.dbf_id`、`cr.guid`）。
-
-全文搜索同时查 `(cr.name)."zhCN"`、`(cr.name)."enUS"`、`(ct.plain_text)."zhCN"`、`(ct.plain_text)."enUS"`、`cr.guid`（ILIKE），纯数字输入额外加 `cr.dbf_id` 精确匹配。
-
-### JOIN 检测
-
-解析 AST 后判断需要哪些 JOIN：
-
-| 条件 | 需要的 JOIN |
-|------|-----------|
-| 包含 tag source 字段 | `card_tag`（按 tag_id，可能多个 JOIN） |
-| 包含 card source 字段 | 无需额外 JOIN（locale_text 列已在 `card_raw` 上，`artist_name` 也在 `card_raw`） |
-| 包含 card_text source 字段 | `card_text`（单表，无需 locale 过滤） |
-| 全文搜索 | `card_text`（名称查 `card_raw` locale_text 列，描述查 `card_text` locale_text 列） |
-| 仅 set / special 字段 | 无需额外 JOIN（`card_raw` 自身列） |
-
----
-
-## API
-
-### `GET /api/search/fields`
-
-返回可搜索字段列表，供前端自动补全。响应来自 `tag_registry.toml` + card schema + set_registry 表，运行时动态生成。
-
-```json
-{
-  "fields": [
-    {"name": "费用", "aliases": ["cost", "COST"], "type": "number", "source": "tag", "tag_id": 48},
-    {"name": "职业", "aliases": ["class", "CLASS"], "type": "enum", "source": "tag", "tag_id": 199, "values": {"12": "中立", "3": "法师", ...}},
-    {"name": "可收藏", "aliases": ["collectible"], "type": "boolean", "source": "tag", "tag_id": 321},
-    {"name": "m_name", "aliases": ["名称", "name"], "type": "string", "source": "card"},
-    {"name": "描述", "aliases": ["text"], "type": "string", "source": "card_text"},
-    {"name": "set_id", "aliases": [], "type": "number", "source": "set"},
-    {"name": "系列", "aliases": ["set", "cardset"], "type": "enum", "source": "set", "values": {"3": "经典", "17": "核心", ...}},
-    {"name": "is_standard", "aliases": [], "type": "boolean", "source": "set"},
-    {"name": "is_wild", "aliases": [], "type": "boolean", "source": "set"},
-    {"name": "dbfid", "aliases": ["dbf_id", "id"], "type": "number", "source": "special"}
-  ]
-}
-```
-
-无需认证，无分页。
-
-### `GET /api/cards?q=`
-
-`q` 参数传入查询表达式。为空时返回当前版本全部卡牌。
-
-```
-GET /api/cards?q=费用:>5&类型:法术&职业:法师
-```
-
-旧的 `search` 参数保留但标记 deprecated。同时传 `q` 和 `search` 时 `q` 优先生效。
-
-### 模块划分
-
-整个翻译链路无状态——不读文件、不查数据库、不依赖全局可变状态。
-
-| 模块 | 职责 |
-|------|------|
-| `registry.py` | `build_registry(tag_def_path, set_def_path)` — 启动时读取 `tag_registry.toml` + `set_registry 表`，构建不可变 `Registry`（含 `tag_lookup`、`enum_labels`、`race_tag_map`、`set_lookup`、`set_*_ids`、`card_fields`、`special_fields`、`fields`）。请求处理中只读不写 |
-| `parser.py` | `parse(q, registry)` — 纯函数。tokenize → 字段解析（用 `registry.tag_lookup`）→ 枚举值翻译（用 `registry.enum_labels`）→ 系列名翻译（用 `registry.set_lookup`） |
-| `sql_builder.py` | `build_where(ast, registry)` — 纯函数。AST → 参数化 SQL WHERE。合成字段展开查 `registry.race_tag_map` / `registry.set_*_ids` |
-
-**每请求**：`parse()` + `build_where()`，纯函数调，同输入永远同输出。
-
-### 测试策略
-
-`Registry` 是纯数据——测试时直接构造，不需要 mock。覆盖三层：
-
-1. **Tokenizer** — 特殊字符、引号、「」、空格、`&` 的分割正确性
-2. **Parser** — 字段解析、值格式解析、非法输入的错误恢复（含枚举值翻译、系列名翻译）
-3. **SQL builder** — 每种字段类型的 SQL 生成、参数化、JOIN 检测、合成字段展开
+结构化条件 → 参数化 SQL。详见 `sql_builder.md`。所有用户值通过 psycopg2 `%(name)s` 绑定。base table 为 `card_asset_data cr`，tag 条件走 EXISTS 子查询。
 
 ---
 
 ## 前端行为
 
-### 自动补全
-
-- 输入字段名片段 → 弹出匹配字段列表（名称 + 别名 + 类型标注）
-- 输入 `字段名:` → 枚举字段弹出值列表，数值字段提示格式
-- 数据来自 `GET /api/search/fields`
-
 ### Chip 模式
-
-输入确认后条件拆解为可视化 chip：
 
 - 同行 chip = AND（`&`），行间 = OR（空格）
 - 点击 chip → 切换启用/禁用。禁用的 chip 不参与 API 请求
 - 点击 × → 删除
-- 输入框左侧数字 = 当前编辑目标行，左右箭头切换行，点击数字下拉选行
+- 后端返回的 `rejected_at` 用于标红错误 chip
+- 前端持有 `_lastGroups`（原始 `string[][]`），自己渲染 chip，不依赖后端返回 groups 结构
+
+### 两条 API 调用时序
+
+1. 用户输入 → `splitByTopLevel()` → 前端渲染 chip（纯本地）
+2. 用户点搜索 → `POST /api/search/parse` → chip 标红 + warnings 展示
+3. parse 无误 → 构造结构化参数 → `GET /api/cards` → CardGrid 渲染
+
+### CardGrid 对接
+
+CardGrid 是数据无关的瀑布流组件。合同：`opts.fetch(offset, pageSize)` → `{cards: [], total: N}`。搜索条件由闭包捕获传入，不经过 CardGrid。
 
 ### URL 同步
 
-搜索状态编码到 `?q=`，可分享、可书签、浏览器前进/后退。chip 变更 → 重序列化为 `q=` → URL 同步。禁用的 chip 不参与序列化。
+搜索状态编码到 `?q=`，可分享、可书签、浏览器前进/后退。chip 变更 → 重序列化 → URL 同步。禁用的 chip 不参与序列化。
