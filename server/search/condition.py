@@ -156,11 +156,19 @@ class SpecialPlainTextCondition(TypedDict):
     resolve: NotRequired[list[dict[str, Any]]]
 
 
+class BackwardHopCondition(TypedDict):
+    """反跳：<-tag_name → 找到 tag 值指向当前卡的卡牌。"""
+    type: Literal["special.backward_hop"]
+    tag_id: int
+    resolve: NotRequired[list[dict[str, Any]]]
+
+
 # ── 顶层 ─────────────────────────────────────────────────────────────
 
 
 Condition: TypeAlias = (
-        FulltextCondition
+        BackwardHopCondition
+        | FulltextCondition
         | TagNumberCondition
         | TagEnumCondition
         | TagBitfieldCondition

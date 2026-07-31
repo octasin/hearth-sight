@@ -108,6 +108,34 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
 
 def _parse_unit(raw: str) -> _Unit | None:
     """单条原始字符串 → Condition。无法解析返回 None。"""
+    # 0. 反跳: <-tag_name
+    if raw.startswith('<-') or raw.startswith('\u2190'):
+        tag_name = raw[2:].lstrip() if raw[1] == '-' else raw[1:].lstrip()
+        if not tag_name:
+            return None
+        tag_id = _resolve_tag_for_hop(tag_name)
+        if tag_id is None:
+            return None
+        from src.server.search.condition import BackwardHopCondition
+        return BackwardHopCondition(type="special.backward_hop", tag_id=tag_id)
+
+    # 1. 正跳: tag_name->condition
+    arrow = _find_arrow(raw)
+    if arrow >= 0:
+        tag_name = raw[:arrow].strip()
+        rest = raw[arrow + 2:]  # skip ->
+        if not tag_name or not rest:
+            return None
+        tag_id = _resolve_tag_for_hop(tag_name)
+        if tag_id is None:
+            return None
+        inner = _parse_unit(rest)
+        if inner is None or isinstance(inner, _ScopeMarker):
+            return None
+        inner["resolve"] = [{"tag_id": tag_id, "direction": "forward"}]
+        return inner
+
+    # 2. 普通 field:value / fulltext
     colon_at = _find_colon(raw)
     if colon_at < 0:
         return _build_fulltext(raw)
@@ -133,6 +161,42 @@ def _parse_unit(raw: str) -> _Unit | None:
         return _build_scope(field_name, rest, scope_idx, locale)
 
     return _build_field(field_name, rest, locale)
+
+
+# ── Hop 语法: <- / -> ──────────────────────────────────────────────────
+
+
+def _find_arrow(text: str) -> int:
+    """找到顶层 `->` 的位置（跳过引号和「」内部）。未找到返回 -1。"""
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '-' and i + 1 < n and text[i + 1] == '>':
+            return i
+        if ch in _QUOTE_PAIRS:
+            close = _QUOTE_PAIRS[ch]
+            i += 1
+            while i < n and text[i] != close:
+                i += 1
+            i += 1
+            continue
+        if ch == '\u300c':
+            i += 1
+            while i < n and text[i] != '\u300d':
+                i += 1
+            if i < n:
+                i += 1
+            continue
+        i += 1
+    return -1
+
+
+def _resolve_tag_for_hop(name: str) -> int | None:
+    """按名字查找 tag_id（用于 hop 跳转）。查 tag_registry 的 name / aliases。
+
+    返回 tag_id 或 None（未找到）。
+    """
+    return _tr.find_tag(name)
 
 
 # ── 冒号查找 ──────────────────────────────────────────────────────────

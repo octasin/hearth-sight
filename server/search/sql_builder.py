@@ -28,6 +28,7 @@ from src.server.infra.set_registry import set_registry as _sr
 from src.server.infra.tag_enum import tag_enum as _te
 from src.server.infra.tag_registry import tag_registry as _tr
 from src.server.search.condition import (
+    BackwardHopCondition,
     CardAssetLocaleStringCondition,
     CardAssetNumberCondition,
     CardAssetStringCondition,
@@ -747,6 +748,22 @@ def _build_special_standard(
 ) -> tuple[str, set[str]]:
     """标模式卡牌。"""
     return _set_exists(cond["value"], "is_standard", params)
+
+
+@register("special.backward_hop")
+def _build_backward_hop(
+    cond: BackwardHopCondition, _params: Params, ref: Ref,
+) -> tuple[str, set[str]]:
+    """反跳：找到 tag 值指向当前卡的卡牌。"""
+    tag_id = cond["tag_id"]
+    alias = f"t{tag_id}"
+    exists = (
+        f"EXISTS (SELECT 1 FROM card_tag {alias} "
+        f"WHERE cr.version_id = {alias}.version_id "
+        f"AND {alias}.value = {ref.alias}.{ref.column} "
+        f"AND {alias}.tag_id = {tag_id})"
+    )
+    return exists, set()
 
 
 @register("special.wild")
