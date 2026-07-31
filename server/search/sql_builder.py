@@ -431,7 +431,7 @@ def _build_card_asset_locale_string(
 ) -> tuple[str, set[str]]:
     """直读 card_asset_data locale_string 列的字符串匹配。"""
     locale = cond.get("locale")
-    locales = ["zhCN", "enUS"] if locale is None else [locale]
+    locales = ["zhCN", "enUS"] if locale is None else [_locale_col(locale)]
     col_prefix = f"cr.{cond['db_column']}"
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
@@ -763,7 +763,7 @@ def _build_special_plain_text(
 ) -> tuple[str, set[str]]:
     """描述文本匹配。同 card_asset.locale_string，读 ct.plain_text。需要 JOIN card_text。"""
     locale = cond.get("locale")
-    locales = ["zhCN", "enUS"] if locale is None else [locale]
+    locales = ["zhCN", "enUS"] if locale is None else [_locale_col(locale)]
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
@@ -778,6 +778,19 @@ def _build_special_plain_text(
             group_sqls.append(locale_sql)
         atom_sqls.append(_join_and(group_sqls))
     return _join_or(atom_sqls), {"card_text"}
+
+
+_LOCALE_NORMALIZE = {
+    "zhcn": "zhCN", "enus": "enUS", "dede": "deDE", "eses": "esES",
+    "frfr": "frFR", "itit": "itIT", "jajp": "jaJP", "koko": "koKR",
+    "plpl": "plPL", "ptbr": "ptBR", "ruru": "ruRU", "thth": "thTH",
+    "zhtw": "zhTW",
+}
+
+
+def _locale_col(loc: str) -> str:
+    """normalize parser 的 locale 后缀 → PG locale_text 列名。"""
+    return _LOCALE_NORMALIZE.get(loc.lower(), loc)
 
 
 # ── 辅助 ────────────────────────────────────────────────────────────
