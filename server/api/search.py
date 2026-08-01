@@ -1,5 +1,7 @@
 """搜索 API — 接收前端切好的字符串分组 → 解析 → SQL → 查库 → 返回结果。"""
 
+import tomllib
+
 from fastapi import APIRouter, Request
 
 from src.server.infra.card_asset_registry import card_asset_registry
@@ -8,6 +10,7 @@ from src.server.infra.tag_registry import tag_registry
 from src.server.search.parser import parse
 from src.server.search.sql_builder import build_where
 from src.infra.pg import connect
+from src.infra.paths import paths
 
 router = APIRouter(prefix="/api")
 
@@ -44,6 +47,21 @@ def _unwrap_toml_condition(cond: dict) -> dict:
 def _unwrap_view_conditions(view_conditions: list[list[dict]]) -> list[list[dict]]:
     """批量转换 view conditions 中的 TOML 展平格式。"""
     return [[_unwrap_toml_condition(dict(c)) for c in g] for g in view_conditions]
+
+# ── 表格视图配置 ────────────────────────────────────────────────────────────
+
+def _load_table_view_config(view_id: str) -> list[dict]:
+    """加载 table_views/{view_id}.toml，返回列配置列表（保持文件顺序）。"""
+    path = paths.root() / "config" / "table_views" / f"{view_id}.toml"
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    columns: list[dict] = []
+    for key, cfg in data.get("columns", {}).items():
+        entry = {"key": key}
+        entry.update(cfg)
+        columns.append(entry)
+    return columns
+
 
 # ── 常量 ───────────────────────────────────────────────────────────────────
 
@@ -412,7 +430,69 @@ async def cards_search(request: Request):
     finally:
         conn.close()
 
-    # 构建 SQL
+    # ── 表格视图 ──
+    table_view_name = view.get("table_view", None) if view else None
+    if table_view_name and body.get("format") != "grid":
+        where, joins, params = build_where(query_conditions, version_id)
+        join_sql = "\n".join(joins)
+
+        limit = body.get("limit", 50)
+        offset = body.get("offset", 0)
+        params["limit"] = limit
+        params["offset"] = offset
+
+        # 只查 dbf_id
+        id_sql = f"""
+            SELECT cr.m_id
+            FROM card_asset_data cr
+            {join_sql}
+            WHERE {where}
+            ORDER BY cr.m_id
+            LIMIT %(limit)s OFFSET %(offset)s
+        """
+
+        conn = connect()
+        try:
+            cur = conn.cursor()
+            cur.execute(id_sql, params)
+            dbf_ids = [r[0] for r in cur.fetchall()]
+
+            count_sql = f"""
+                SELECT COUNT(*)
+                FROM card_asset_data cr
+                {join_sql}
+                WHERE {where}
+            """
+            count_params = {k: v for k, v in params.items()
+                            if k not in ("limit", "offset")}
+            cur.execute(count_sql, count_params)
+            total = cur.fetchone()[0]
+        finally:
+            conn.close()
+
+        # 查表格函数
+        rows: list[dict] = []
+        if dbf_ids:
+            table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
+            conn = connect()
+            try:
+                cur = conn.cursor()
+                cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
+                columns = [desc[0] for desc in cur.description]
+                rows = [dict(zip(columns, row)) for row in cur.fetchall()]
+            finally:
+                conn.close()
+
+        return {
+            "table": {
+                "columns": _load_table_view_config(view_id),
+                "rows": rows,
+            },
+            "total": total,
+            "diagnostics": diagnostics,
+        }
+
+    # ── 瀑布流模式 ──
     where, joins, params = build_where(query_conditions, version_id)
     join_sql = "\n".join(joins)
 

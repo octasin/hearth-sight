@@ -13,6 +13,31 @@
 }
 .topbar-toggle:hover { color: #fff; }
 
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-mode-toggle {
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s;
+}
+.search-mode-toggle:hover {
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+
 .topbar-title-sep {
   color: rgba(255,255,255,.3);
   font-size: var(--text-sm);
@@ -92,6 +117,58 @@
   font-weight: 500;
 }
 
+/* ── 表格视图 ──────────────────────────────────────────────────────────── */
+
+.card-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+}
+.card-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 39;
+}
+.card-table th {
+  background: var(--color-surface-nav);
+  color: var(--color-text-inverse);
+  padding: 8px 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  border-right: 1px solid rgba(255,255,255,.1);
+}
+.card-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.card-table tbody tr:hover {
+  background: var(--color-surface-hover);
+}
+
+.table-load-more {
+  text-align: center;
+  padding: 20px;
+}
+.table-load-more button {
+  padding: 8px 32px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background .15s;
+}
+.table-load-more button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
 /* ── 主区域 ──────────────────────────────────────────────────────────── */
 
 .search-main {
@@ -120,6 +197,7 @@
 /* ── 搜索栏 ──────────────────────────────────────────────────────────── */
 
 .search-bar {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 0;
@@ -142,7 +220,7 @@
 
 .search-input {
   flex: 1;
-  padding: 14px 12px 14px 0;
+  padding: 14px 8px 14px 0;
   border: none;
   outline: none;
   background: transparent;

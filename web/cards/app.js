@@ -17,12 +17,18 @@
   var sidebarMask= document.getElementById('sidebar-mask');
   var toggleBtn  = document.getElementById('sidebar-toggle');
   var titleEl    = document.getElementById('topbar-view-title');
+  var modeToggle = document.getElementById('view-mode-toggle');
 
   var _lastGroups  = null;
   var _gridCtrl    = null;
   var _lastQuery   = null;
   var _activeView  = null;
   var _viewLabel   = null;  // 当前视图的 label（用于 topbar 标题）
+  var _isTable      = false; // 当前视图是否走表格模式
+  var _viewHasTable = false; // 当前视图是否支持表格
+  var _tableOffset = 0;
+  var _tableTotal  = 0;
+  var _tableLoading = false;
 
   var QUOTES = {
     '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
@@ -47,6 +53,7 @@
 
   function renderSidebar(categories) {
     var html = '';
+    var viewMap = {};
     for (var ci = 0; ci < categories.length; ci++) {
       var cat = categories[ci];
       html += '<div class="view-sidebar-section">';
@@ -54,6 +61,7 @@
       var views = cat.views || [];
       for (var vi = 0; vi < views.length; vi++) {
         var v = views[vi];
+        viewMap[v.id] = v;
         html += '<a class="view-sidebar-item" data-view-id="' + esc(v.id)
           + '" title="' + esc(v.description || v.label) + '">'
           + esc(v.label) + '</a>';
@@ -61,6 +69,7 @@
       html += '</div>';
     }
     sidebar.innerHTML = html;
+    sidebar._viewMap = viewMap;
 
     // 点击事件
     sidebar.querySelectorAll('.view-sidebar-item').forEach(function(el) {
@@ -73,13 +82,25 @@
   function selectView(viewId, pushState) {
     _activeView = viewId;
 
-    // 找到 view label
+    // 找到 view label + 判断是否表格模式
     var label = viewId;
     sidebar.querySelectorAll('.view-sidebar-item').forEach(function(el) {
       var active = el.dataset.viewId === viewId;
       el.classList.toggle('active', active);
       if (active) label = el.textContent;
     });
+
+    var vcfg = sidebar._viewMap && sidebar._viewMap[viewId];
+    var hasTable = !!(vcfg && vcfg.table_view);
+    _viewHasTable = hasTable;
+    _isTable = hasTable;
+    if (hasTable) {
+      modeToggle.style.display = '';
+      modeToggle.textContent = '卡图';
+    } else {
+      modeToggle.style.display = 'none';
+    }
+
     _viewLabel = label;
     titleEl.textContent = '卡牌浏览器 / ' + label;
 
@@ -292,8 +313,18 @@
     status.textContent = '搜索中…';
     status.className = 'nav-status';
 
+    // ── 表格模式 ──
+    if (_isTable) {
+      if (_gridCtrl) { _gridCtrl.clear(); _gridCtrl = null; }
+      cardGrid.innerHTML = '';
+      _tableOffset = 0;
+      loadTablePage();
+      return;
+    }
+
     // 初始化 CardGrid
     if (_gridCtrl) { _gridCtrl.clear(); _gridCtrl = null; }
+    cardGrid.style.display = '';
     cardGrid.innerHTML = '';
 
     _gridCtrl = CardGrid.render(cardGrid, {
@@ -310,6 +341,7 @@
       fetch: function(offset, pageSize) {
         var body = { offset: offset, limit: pageSize };
         if (_activeView) body.view = _activeView;
+        if (_viewHasTable) body.format = 'grid';
         if (groups.length) body.or_groups = groups;
         return fetch('/api/cards/search', {
           method: 'POST',
@@ -365,6 +397,139 @@
     });
   }
 
+  // ═══════════════════════════════════════════════════════════════════
+  // 表格渲染
+  // ═══════════════════════════════════════════════════════════════════
+
+  function loadTablePage() {
+    if (_tableLoading) return;
+    if (_tableOffset >= _tableTotal && _tableOffset > 0) return;
+    _tableLoading = true;
+
+    var groups = getEnabledGroups();
+    var body = { offset: _tableOffset, limit: 50 };
+    if (_activeView) body.view = _activeView;
+    if (groups.length) body.or_groups = groups;
+
+    fetch('/api/cards/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function(data) {
+      var tableData = data.table;
+      if (!tableData) {
+        status.textContent = '表格数据加载失败';
+        status.className = 'nav-status error';
+        _tableLoading = false;
+        return;
+      }
+
+      _tableTotal = data.total || 0;
+
+      if (_tableOffset === 0) {
+        cardGrid.style.display = 'block';
+        cardGrid.innerHTML = renderTable(tableData.columns, tableData.rows);
+        _updateSticky();
+        _setupTableScroll();
+      } else {
+        appendTableRows(tableData.rows);
+      }
+
+      _tableOffset += tableData.rows.length;
+
+      var diag = data.diagnostics || {};
+      status.textContent = _tableTotal + ' 张卡牌 · 已加载 ' + _tableOffset;
+      status.className = 'nav-status' + (diag.rejected > 0 ? ' warn' : '');
+      _tableLoading = false;
+    }).catch(function(err) {
+      status.textContent = '加载失败: ' + err.message;
+      status.className = 'nav-status error';
+      _tableLoading = false;
+    });
+  }
+
+  function renderTable(columns, rows) {
+    var h = '<table class="card-table"><thead><tr>';
+    for (var i = 0; i < columns.length; i++) {
+      var col = columns[i];
+      var style = '';
+      if (col.width) style += 'width:' + col.width + ';';
+      if (col.align) style += 'text-align:' + col.align + ';';
+      h += '<th style="' + style + '">' + esc(col.label || col.key) + '</th>';
+    }
+    h += '</tr></thead><tbody>';
+    for (var j = 0; j < rows.length; j++) {
+      h += _renderTableRow(columns, rows[j]);
+    }
+    h += '</tbody></table>';
+    return h;
+  }
+
+  function appendTableRows(rows) {
+    var tbody = cardGrid.querySelector('.card-table tbody');
+    if (!tbody) return;
+    var h = '';
+    for (var j = 0; j < rows.length; j++) {
+      h += _renderTableRow(null, rows[j]);
+    }
+    tbody.insertAdjacentHTML('beforeend', h);
+    _updateSticky();
+  }
+
+  function _updateSticky() {
+    var thead = document.querySelector('.card-table thead');
+    if (!thead) return;
+    var sh = document.querySelector('.search-header');
+    var shH = sh ? sh.offsetHeight : 0;
+    thead.style.top = (40 + shH) + 'px';
+  }
+
+  function _setupTableScroll() {
+    var ticking = false;
+    function onScroll() {
+      if (_tableOffset >= _tableTotal) {
+        window.removeEventListener('scroll', onScroll);
+        return;
+      }
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function() {
+        ticking = false;
+        var tbody = cardGrid.querySelector('.card-table tbody');
+        if (!tbody) return;
+        var lastRow = tbody.lastElementChild;
+        if (!lastRow) return;
+        var rect = lastRow.getBoundingClientRect();
+        if (rect.bottom < window.innerHeight + 400) {
+          loadTablePage();
+        }
+      });
+    }
+    window.addEventListener('scroll', onScroll);
+  }
+
+  function _renderTableRow(columns, row) {
+    var h = '<tr>';
+    // 按当前表格的列顺序渲染
+    var cols = columns || [];
+    if (!cols.length) {
+      for (var k in row) {
+        var v = row[k];
+        h += '<td>' + esc(v != null ? String(v) : '') + '</td>';
+      }
+    } else {
+      for (var i = 0; i < cols.length; i++) {
+        var val = row[cols[i].key];
+        h += '<td>' + esc(val != null ? String(val) : '') + '</td>';
+      }
+    }
+    h += '</tr>';
+    return h;
+  }
+
   function renderBackendWarnings(warnings) {
     var old = panel.querySelector('.backend-warnings');
     if (old) old.remove();
@@ -412,6 +577,22 @@
   }
   var q0 = readURL();
   if (q0) { input.value = q0; doParse(); }
+
+  // 视图模式切换
+  modeToggle.addEventListener('click', function() {
+    _isTable = !_isTable;
+    modeToggle.textContent = _isTable ? '卡图' : '表格';
+    // 重置并重新查询
+    if (_gridCtrl) { _gridCtrl.clear(); _gridCtrl = null; }
+    _tableOffset = 0;
+    _tableTotal = 0;
+    _tableLoading = false;
+    cardGrid.style.display = '';
+    cardGrid.innerHTML = '';
+    doSearch();
+  });
+
+  window.addEventListener('resize', _updateSticky);
 
   // 初始化侧栏
   loadSidebar();

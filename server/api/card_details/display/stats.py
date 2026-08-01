@@ -94,43 +94,6 @@ def _is_bg_quest_or_reward(card: CardRecord) -> bool:
 
 
 @stat_rule
-def cost(card: CardRecord) -> dict | None:
-    if card.is_bg_minion:
-        return None
-    return {"label": "费用", "value": card.get_tag(GameTag.COST), "ab": (-0.0417, -0.1241)}
-
-
-@stat_rule
-def atk(card: CardRecord) -> dict | None:
-    if card.get_tag(GameTag.CARD_TYPE) not in (CardType.WEAPON, CardType.MINION, CardType.MERCENARY) and card.get_tag(
-            GameTag.ATK) <= 0:
-        return None
-    return {"label": "攻击力", "value": card.get_tag(GameTag.ATK), "ab": (0.1730, 0.0871)}
-
-
-@stat_rule
-def health(card: CardRecord) -> dict | None:
-    if card.get_tag(GameTag.CARD_TYPE) not in (CardType.HERO, CardType.MINION, CardType.WEAPON, CardType.LOCATION,
-                                               CardType.MERCENARY) and card.get_tag(GameTag.HEALTH) <= 0:
-        return None
-    return {"label": "生命值", "value": card.get_tag(GameTag.HEALTH), "ab": (-0.1092, 0.0788)}
-
-
-@stat_rule
-def durability(card: CardRecord) -> dict | None:
-    if card.get_tag(GameTag.CARD_TYPE) != CardType.WEAPON and card.get_tag(GameTag.DURABILITY) <= 0:
-        return None
-    return {"label": "耐久度", "value": card.get_tag(GameTag.DURABILITY), "ab": (0.0653, 0.1251)}
-
-
-@stat_rule
-def armor(card: CardRecord) -> dict | None:
-    if card.get_tag(GameTag.CARD_TYPE) != CardType.HERO and card.get_tag(GameTag.ARMOR) <= 0:
-        return None
-    return {"label": "护甲", "value": card.get_tag(GameTag.ARMOR), "ab": (-0.0260, -0.0299)}
-
-
-@stat_rule
 def blood_rune(card: CardRecord) -> dict | None:
     v = card.get_tag(GameTag.DK_BLOOD)
     if v > 0:
@@ -160,6 +123,37 @@ def tech_level(card: CardRecord) -> dict | None:
     if v > 0:
         return {"label": "酒馆等级", "value": v, "ab": (0.0146, 0.1455)}
     return None
+
+
+@stat_rule
+def cost(card: CardRecord) -> dict | None:
+    if card.is_bg_minion:
+        return None
+    return {"label": "费用", "value": card.get_tag(GameTag.COST), "ab": (-0.0417, -0.1241)}
+
+
+@stat_rule
+def atk(card: CardRecord) -> dict | None:
+    if card.get_tag(GameTag.CARD_TYPE) not in (CardType.WEAPON, CardType.MINION, CardType.MERCENARY) and card.get_tag(
+            GameTag.ATK) <= 0:
+        return None
+    return {"label": "攻击力", "value": card.get_tag(GameTag.ATK), "ab": (0.1730, 0.0871)}
+
+
+@stat_rule
+def health(card: CardRecord) -> dict | None:
+    if card.get_tag(GameTag.CARD_TYPE) not in (CardType.HERO, CardType.MINION, CardType.WEAPON, CardType.LOCATION,
+                                               CardType.MERCENARY) and card.get_tag(GameTag.HEALTH) <= 0:
+        return None
+    return {"label": "生命值", "value": card.get_tag(GameTag.HEALTH), "ab": (-0.1092, 0.0788)}
+
+
+@stat_rule
+def armor(card: CardRecord) -> dict | None:
+    if card.get_tag(GameTag.CARD_TYPE) != CardType.HERO and card.get_tag(GameTag.ARMOR) <= 0:
+        return None
+    return {"label": "护甲", "value": card.get_tag(GameTag.ARMOR), "ab": (-0.0260, -0.0299)}
+
 
 
 @stat_rule
