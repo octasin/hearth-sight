@@ -3,12 +3,47 @@
 from fastapi import APIRouter, Request
 
 from src.server.infra.card_asset_registry import card_asset_registry
+from src.server.infra.card_views import card_views as _cv
 from src.server.infra.tag_registry import tag_registry
 from src.server.search.parser import parse
 from src.server.search.sql_builder import build_where
 from src.infra.pg import connect
 
 router = APIRouter(prefix="/api")
+
+
+# ── 辅助：TOML 展平格式 → parser 嵌套格式 ─────────────────────────────
+
+# atom 字段名集合（条件表中出现了这些字段说明 atom 已被展平）
+_ATOM_FIELDS = {"labels", "op", "format"}
+
+
+def _unwrap_toml_condition(cond: dict) -> dict:
+    """将 TOML 展平的条件转回 parser 的 values 嵌套格式。"""
+    atom_keys = _ATOM_FIELDS & set(cond.keys())
+    if not atom_keys:
+        return cond  # boolean condition, no values needed
+
+    atom = {k: cond.pop(k) for k in atom_keys}
+
+    # NumberAtom：抽 op 后还要连带抽 value / low / high
+    if "op" in atom_keys:
+        for k in ("value", "low", "high"):
+            if k in cond:
+                atom[k] = cond.pop(k)
+
+    # 公共 atom 字段
+    for k in ("negated",):
+        if k in cond:
+            atom[k] = cond.pop(k)
+
+    cond["values"] = ((atom,),)
+    return cond
+
+
+def _unwrap_view_conditions(view_conditions: list[list[dict]]) -> list[list[dict]]:
+    """批量转换 view conditions 中的 TOML 展平格式。"""
+    return [[_unwrap_toml_condition(dict(c)) for c in g] for g in view_conditions]
 
 # ── 常量 ───────────────────────────────────────────────────────────────────
 
@@ -299,6 +334,8 @@ async def cards_search(request: Request):
       {"or_groups": [["费用:>5", "种族:鱼人"], ["火球"]], "offset": 0, "limit": 50}
       或
       {"or_groups": [[{"text": "费用:>5", "enabled": true}]], "offset": 0, "limit": 50}
+      或
+      {"view": "standard", "offset": 0, "limit": 50}
 
     Response:
       {"cards": [{"dbf_id": int, "name": str, "cost": int|null, "card_type": str|null, ...}],
@@ -307,28 +344,64 @@ async def cards_search(request: Request):
     """
     body = await request.json()
     raw = body.get("or_groups", [])
+    view_id = body.get("view")
 
     texts, enabled_flags = _normalize_input(raw)
+    diagnostics = {"applied": 0, "rejected": 0, "warnings": []}
 
-    # 仅取 enabled 的 unit 构建查询
-    enabled_texts: list[list[str]] = []
-    for gi, group in enumerate(texts):
-        enabled_group: list[str] = []
-        for ui, text in enumerate(group):
-            if enabled_flags[gi][ui]:
-                enabled_group.append(text)
-        if enabled_group:
-            enabled_texts.append(enabled_group)
+    # ── view 背景条件 ──
+    view_conditions: list[list[dict]] | None = None
+    view_active = False
+    if view_id:
+        view_active = True
+        view = _cv.get(view_id)
+        if view is None:
+            return {"cards": [], "total": 0, "diagnostics": {"applied": 0, "rejected": 1, "warnings": [{"reason": f"未知视图: {view_id}"}]}}
+        view_groups = view.get("groups", [])
+        if view_groups:
+            view_conditions = [list(g["conditions"]) for g in view_groups]
+            view_conditions = _unwrap_view_conditions(view_conditions)
 
-    # 解析全部以产出 diagnostics
-    _, diagnostics = parse(texts)
+    # ── 搜索条件 ──
+    search_conditions: list[list[dict]] | None = None
+    if raw:
+        texts, enabled_flags = _normalize_input(raw)
+        enabled_texts: list[list[str]] = []
+        for gi, group in enumerate(texts):
+            enabled_group: list[str] = []
+            for ui, text in enumerate(group):
+                if enabled_flags[gi][ui]:
+                    enabled_group.append(text)
+            if enabled_group:
+                enabled_texts.append(enabled_group)
 
-    # 无有效条件 → 返回空
-    if not enabled_texts:
+        _, diagnostics = parse(texts)
+
+        if enabled_texts:
+            search_conditions, _ = parse(enabled_texts)
+
+    # ── 合并 view + search ──
+    vc = view_conditions  # None | list[list[dict]]
+    sc = search_conditions  # None | list[list[dict]]
+
+    if vc and sc:
+        query_conditions = []
+        for sg in sc:
+            query_conditions.append(list(vc[0]) + list(sg))
+        for vg in vc[1:]:
+            for sg in sc:
+                query_conditions.append(list(vg) + list(sg))
+        diagnostics = {"applied": sum(len(g) for g in query_conditions), "rejected": diagnostics.get("rejected", 0), "warnings": diagnostics.get("warnings", [])}
+    elif vc:
+        query_conditions = vc
+        diagnostics = {"applied": sum(len(g) for g in query_conditions), "rejected": 0, "warnings": []}
+    elif sc:
+        query_conditions = sc
+    elif view_active:
+        # view 激活但无过滤条件（如 all_cards）
+        query_conditions = []
+    else:
         return {"cards": [], "total": 0, "diagnostics": diagnostics}
-
-    # 解析 enabled texts 用于查询
-    query_conditions, _ = parse(enabled_texts)
 
     # 获取当前版本
     conn = connect()

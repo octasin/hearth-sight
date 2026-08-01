@@ -11,6 +11,7 @@ from .api.sets import router as sets_router
 from .api.card_text_debug import router as card_text_debug_router
 from .api.card_asset_registry import router as card_asset_registry_router
 from .api.search import router as search_router
+from .api.views import router as views_router
 
 
 app = FastAPI(title="炉石卡查")
@@ -21,6 +22,7 @@ app.include_router(sets_router)
 app.include_router(card_text_debug_router)
 app.include_router(card_asset_registry_router)
 app.include_router(search_router)
+app.include_router(views_router)
 
 
 @app.on_event("startup")
@@ -40,6 +42,7 @@ def _startup() -> None:
     from src.server.infra.keyword_text import keyword_text
     from src.server.infra.tag_registry import tag_registry
     from src.server.infra.card_asset_registry import card_asset_registry
+    from src.server.infra.card_views import card_views
     from src.server.infra.composite_registry import composite_registry
     from src.server.infra.special_field_registry import special_field_registry
 
@@ -51,6 +54,7 @@ def _startup() -> None:
     card_asset_registry.load()
     composite_registry.load()
     special_field_registry.load()
+    card_views.load()
 
 
 # Static files

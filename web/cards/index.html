@@ -31,50 +31,58 @@
 </head>
 <body>
 <header class="topbar">
+  <button id="sidebar-toggle" class="topbar-toggle" title="视图菜单">&#9776;</button>
   <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
+  <span class="topbar-title-sep">/</span>
+  <span id="topbar-view-title" class="topbar-view-title">卡牌浏览器</span>
   <span class="topbar-spacer"></span>
-  <span class="topbar-title">卡牌浏览器</span>
   <span id="parse-status" class="nav-status"></span>
 </header>
 
+<!-- 侧栏抽屉 -->
+<div id="sidebar-overlay" class="sidebar-overlay">
+  <div class="sidebar-mask" id="sidebar-mask"></div>
+  <nav id="view-sidebar" class="view-sidebar"></nav>
+</div>
+
 <main class="search-main">
-  <!-- 搜索区域（滚动时固定） -->
-  <div class="search-header">
-    <div class="search-bar">
-      <span class="search-icon">&#128269;</span>
-      <input
-        id="search-input"
-        class="search-input"
-        type="text"
-        placeholder="费用:>5&类型:法术 职业:「法师 牧师」"
-        autocomplete="off"
-        autofocus
-      >
-      <button id="search-btn" class="search-btn" title="搜索">搜索</button>
+    <!-- 搜索区域（滚动时固定） -->
+    <div class="search-header">
+      <div class="search-bar">
+        <span class="search-icon">&#128269;</span>
+        <input
+          id="search-input"
+          class="search-input"
+          type="text"
+          placeholder="费用:>5&类型:法术 职业:「法师 牧师」"
+          autocomplete="off"
+          autofocus
+        >
+        <button id="search-btn" class="search-btn" title="搜索">搜索</button>
+      </div>
+
+      <!-- Chip 面板 -->
+      <div id="chip-panel" class="chip-panel"></div>
+
+      <!-- 空状态 -->
+      <div id="empty-hint" class="empty-hint">
+        <div class="empty-hint-title">输入查询语法，实时查看解析结果</div>
+        <div class="empty-hint-body">
+          <div>空格 = OR　　<code>&amp;</code> = AND　　<code>:</code> 限定字段　　<code>!</code> 取反</div>
+          <div><code>「」</code> 字段作用域　　<code>"..."</code> 引号包裹</div>
+        </div>
+        <div class="empty-hint-examples">
+          <span>试试：</span>
+          <a href="?q=火球 寒冰">火球 寒冰</a>
+          <a href="?q=费用:>5&类型:法术">费用:>5&类型:法术</a>
+          <a href="?q=职业:「法师 牧师」">职业:「法师 牧师」</a>
+        </div>
+      </div>
     </div>
 
-    <!-- Chip 面板 -->
-    <div id="chip-panel" class="chip-panel"></div>
-
-    <!-- 空状态 -->
-    <div id="empty-hint" class="empty-hint">
-      <div class="empty-hint-title">输入查询语法，实时查看解析结果</div>
-      <div class="empty-hint-body">
-        <div>空格 = OR　　<code>&amp;</code> = AND　　<code>:</code> 限定字段　　<code>!</code> 取反</div>
-        <div><code>「」</code> 字段作用域　　<code>"..."</code> 引号包裹</div>
-      </div>
-      <div class="empty-hint-examples">
-        <span>试试：</span>
-        <a href="?q=火球 寒冰">火球 寒冰</a>
-        <a href="?q=费用:>5&类型:法术">费用:>5&类型:法术</a>
-        <a href="?q=职业:「法师 牧师」">职业:「法师 牧师」</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- 卡图结果 -->
-  <div id="card-grid" class="card-grid"></div>
-</main>
+    <!-- 卡图结果 -->
+    <div id="card-grid" class="card-grid"></div>
+  </main>
 
 <script src="/web/shared/card_grid.js"></script>
 <script src="/web/detail/component.js"></script>

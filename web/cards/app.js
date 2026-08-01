@@ -1,6 +1,7 @@
 /* app.js — 搜索页面
    前端职责：切 & 和空格（保护 "" 和「」边界），发原始字符串给后端。
-   卡牌展示使用 CardGrid 瀑布流组件。 */
+   卡牌展示使用 CardGrid 瀑布流组件。
+   侧栏视图切换与搜索联动。 */
 
 (function() {
   'use strict';
@@ -11,15 +12,103 @@
   var status    = document.getElementById('parse-status');
   var searchBtn = document.getElementById('search-btn');
   var cardGrid  = document.getElementById('card-grid');
+  var sidebar    = document.getElementById('view-sidebar');
+  var sidebarOL  = document.getElementById('sidebar-overlay');
+  var sidebarMask= document.getElementById('sidebar-mask');
+  var toggleBtn  = document.getElementById('sidebar-toggle');
+  var titleEl    = document.getElementById('topbar-view-title');
 
-  var _lastGroups = null;   // [[str, str], [str]]
-  var _gridCtrl   = null;   // CardGrid controller
-  var _lastQuery  = null;   // last search params for reload
+  var _lastGroups  = null;
+  var _gridCtrl    = null;
+  var _lastQuery   = null;
+  var _activeView  = null;
+  var _viewLabel   = null;  // 当前视图的 label（用于 topbar 标题）
 
   var QUOTES = {
     '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
     '\u201e': '\u201d', '\u00ab': '\u00bb',
   };
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // 侧栏：加载视图树 + 点击跳转
+  // ═══════════════════════════════════════════════════════════════════════
+
+  function loadSidebar() {
+    fetch('/api/views')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        renderSidebar(data.categories || []);
+        // URL ?view= 恢复选中
+        var m = window.location.search.match(/[?&]view=([^&]*)/);
+        if (m) selectView(decodeURIComponent(m[1]), false);
+      });
+  }
+
+  function renderSidebar(categories) {
+    var html = '';
+    for (var ci = 0; ci < categories.length; ci++) {
+      var cat = categories[ci];
+      html += '<div class="view-sidebar-section">';
+      html += '<div class="view-sidebar-cat">' + esc(cat.label) + '</div>';
+      var views = cat.views || [];
+      for (var vi = 0; vi < views.length; vi++) {
+        var v = views[vi];
+        html += '<a class="view-sidebar-item" data-view-id="' + esc(v.id)
+          + '" title="' + esc(v.description || v.label) + '">'
+          + esc(v.label) + '</a>';
+      }
+      html += '</div>';
+    }
+    sidebar.innerHTML = html;
+
+    // 点击事件
+    sidebar.querySelectorAll('.view-sidebar-item').forEach(function(el) {
+      el.addEventListener('click', function() {
+        selectView(el.dataset.viewId, true);
+      });
+    });
+  }
+
+  function selectView(viewId, pushState) {
+    _activeView = viewId;
+
+    // 找到 view label
+    var label = viewId;
+    sidebar.querySelectorAll('.view-sidebar-item').forEach(function(el) {
+      var active = el.dataset.viewId === viewId;
+      el.classList.toggle('active', active);
+      if (active) label = el.textContent;
+    });
+    _viewLabel = label;
+    titleEl.textContent = '卡牌浏览器 / ' + label;
+
+    // 关闭抽屉
+    closeSidebar();
+
+    if (pushState) {
+      var url = '?view=' + encodeURIComponent(viewId);
+      if (window.history.pushState) window.history.pushState({view: viewId}, '', url);
+    }
+
+    doSearch();
+  }
+
+  // ── 抽屉开关 ──
+
+  function openSidebar() { sidebarOL.classList.add('open'); }
+  function closeSidebar() { sidebarOL.classList.remove('open'); }
+
+  toggleBtn.addEventListener('click', function() {
+    sidebarOL.classList.contains('open') ? closeSidebar() : openSidebar();
+  });
+  sidebarMask.addEventListener('click', closeSidebar);
+
+  function clearChips() {
+    _lastGroups = null;
+    panel.innerHTML = '';
+    var oldWarn = panel.querySelector('.backend-warnings');
+    if (oldWarn) oldWarn.remove();
+  }
 
   // ═══════════════════════════════════════════════════════════════════
   // 切割：& / 空格，保护 "" 和「」内部
@@ -187,12 +276,18 @@
 
   function doSearch() {
     var groups = getEnabledGroups();
-    if (!groups.length) {
-      cardGrid.innerHTML = '<div style="text-align:center;color:var(--color-text-muted);padding:40px">没有启用的搜索条件</div>';
+    var viewActive = !!_activeView;
+
+    // 既无搜索也无 view → 空状态
+    if (!viewActive && !groups.length) {
+      if (_gridCtrl) { _gridCtrl.clear(); _gridCtrl = null; }
+      cardGrid.innerHTML = '';
+      hint.style.display = '';
+      status.textContent = '';
       return;
     }
 
-    _lastQuery = { or_groups: groups };
+    hint.style.display = 'none';
     status.textContent = '搜索中…';
     status.className = 'nav-status';
 
@@ -212,14 +307,13 @@
       },
 
       fetch: function(offset, pageSize) {
+        var body = { offset: offset, limit: pageSize };
+        if (_activeView) body.view = _activeView;
+        if (groups.length) body.or_groups = groups;
         return fetch('/api/cards/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            or_groups: _lastQuery.or_groups,
-            offset: offset,
-            limit: pageSize,
-          }),
+          body: JSON.stringify(body),
         }).then(function(r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.json();
@@ -293,12 +387,33 @@
   });
   searchBtn.addEventListener('click', doSearch);
 
+  // 浏览器前进/后退
+  window.addEventListener('popstate', function(e) {
+    if (e.state && e.state.view) {
+      selectView(e.state.view, false);
+    } else {
+      _activeView = null;
+      _viewLabel = null;
+      titleEl.textContent = '卡牌浏览器';
+      sidebar.querySelectorAll('.view-sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+      input.value = '';
+      clearChips();
+      if (_gridCtrl) { _gridCtrl.clear(); _gridCtrl = null; }
+      cardGrid.innerHTML = '';
+      hint.style.display = '';
+      status.textContent = '';
+    }
+  });
+
   function readURL() {
     var m = window.location.search.match(/[?&]q=([^&]*)/);
     return m ? decodeURIComponent(m[1]) : '';
   }
   var q0 = readURL();
   if (q0) { input.value = q0; doParse(); }
+
+  // 初始化侧栏
+  loadSidebar();
 
   // ═══════════════════════════════════════════════════════════════════
   // Drawer

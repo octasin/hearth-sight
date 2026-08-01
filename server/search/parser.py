@@ -14,6 +14,7 @@ from typing import Any, Literal, TypeAlias
 from src.server.infra.card_asset_registry import card_asset_registry as _car
 from src.server.infra.composite_registry import composite_registry as _cr
 from src.server.infra.special_field_registry import special_field_registry as _sfr
+from src.server.infra.tag_enum import tag_enum as _te
 from src.server.infra.tag_registry import tag_registry as _tr
 from src.server.search.condition import (
     CardAssetNumberCondition,
@@ -55,6 +56,16 @@ _QUOTE_PAIRS = {
     '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
     '\u201e': '\u201d', '\u00ab': '\u00bb',
 }
+
+
+def _strip_quotes(s: str) -> str:
+    """去掉首尾匹配的引号。"""
+    if len(s) < 2:
+        return s
+    for open_q, close_q in _QUOTE_PAIRS.items():
+        if s.startswith(open_q) and s.endswith(close_q):
+            return s[len(open_q):-len(close_q)]
+    return s
 
 # ── 顶层入口 ──────────────────────────────────────────────────────────
 
@@ -99,7 +110,12 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
     # 展开 scope 标记
     conditions = _expand_scopes(raw_groups)
 
-    return conditions, {
+    # label 语义验证
+    validated, label_warnings = _validate_labels(conditions)
+    rejected += len(label_warnings)
+    warnings.extend(label_warnings)
+
+    return validated, {
         "applied": applied,
         "rejected": rejected,
         "warnings": warnings,
@@ -328,7 +344,7 @@ def _build_field(field_name: str, value: str,
 
 
 def _build_fulltext(value: str) -> FulltextCondition:
-    return {"type": "fulltext", "value": value}
+    return {"type": "fulltext", "value": _strip_quotes(value)}
 
 
 # ── 字段名 → 类型解析 ─────────────────────────────────────────────────
@@ -695,6 +711,8 @@ def _parse_label_value(raw: str) -> list[LabelAtom] | None:
         negated = True
         s = s[1:]
 
+    s = _strip_quotes(s)
+
     if not s:
         return None
 
@@ -722,6 +740,8 @@ def _parse_string_value(raw: str) -> list[StringAtom] | None:
 
     if not s:
         return None
+
+    s = _strip_quotes(s)
 
     # regex: /pattern/
     if s.startswith('/'):
@@ -852,3 +872,89 @@ _NEGATE_DISPATCH: dict[str, Any] = {
     "card_asset.locale_string": _negate_string_vals,
     "special.plain_text": _negate_string_vals,
 }
+
+
+# ── Label 语义验证 ───────────────────────────────────────────────────────
+
+
+def _validate_labels(conditions: Groups) -> tuple[Groups, list[dict]]:
+    """验证 label 条件中的标签是否存在于对应枚举。
+
+    无效标签从 atom 中剔除；若 atom 所有标签无效则移除 atom；
+    若 condition 所有 atom 被移除则丢弃该 condition。
+    """
+    warnings: list[dict] = []
+    validated: Groups = []
+
+    for gi, group in enumerate(conditions):
+        new_group: list[Condition] = []
+        for ui, cond in enumerate(group):
+            ct = cond.get("type", "")
+            variant = _get_variant_for_cond(cond)
+            if variant is None:
+                new_group.append(cond)
+                continue
+
+            vals = cond.get("values")
+            if vals is None:
+                new_group.append(cond)
+                continue
+
+            new_vals: list[tuple[LabelAtom, ...]] = []
+            for atom_group in vals:
+                new_atoms: list[LabelAtom] = []
+                for atom in atom_group:
+                    labels = atom.get("labels", [])
+                    valid: list[str] = []
+                    invalid: list[str] = []
+                    for label in labels:
+                        if _te.get_value(variant, label):
+                            valid.append(label)
+                        else:
+                            invalid.append(label)
+
+                    if invalid:
+                        warnings.append({
+                            "group_idx": gi, "unit_idx": ui,
+                            "reason": f"未知标签: {', '.join(invalid)}（{variant}）",
+                        })
+
+                    if valid:
+                        new_atoms.append(LabelAtom(
+                            negated=atom["negated"],
+                            labels=valid,
+                        ))
+
+                if new_atoms:
+                    new_vals.append(tuple(new_atoms))
+
+            if new_vals:
+                new_cond = dict(cond)
+                new_cond["values"] = tuple(new_vals)
+                new_group.append(new_cond)  # type: ignore[arg-type]
+
+        if new_group:
+            validated.append(new_group)
+
+    return validated, warnings
+
+
+def _get_variant_for_cond(cond: Condition) -> str | None:
+    """获取 label 条件对应的 tag_enum variant 名。"""
+    ct = cond.get("type", "")
+
+    if ct in ("tag.enum", "tag.bitfield"):
+        tag_id = cond.get("tag_id")
+        if tag_id is None:
+            return None
+        tag_meta = _tr.data["tags"].get(str(tag_id), {})
+        return tag_meta.get("enum_ref")
+
+    if ct == "special.classes":
+        return "s_classNames"
+    if ct == "special.race":
+        return "s_raceNames"
+
+    # special.keywords / special.ref_keywords / special.set
+    # 的标签来自非 tag_enum 数据源，暂不验证
+    return None
