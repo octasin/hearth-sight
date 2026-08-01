@@ -24,9 +24,24 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
-- **topbar**: 40px sticky 置顶，品牌名 + 页面标题 + 搜索状态
-- **search-header**: sticky `top: 40px`，包含搜索栏 + chip 面板 + 空状态提示。滚动时固定不动，卡片网格在下方滚动
-- **card-grid**: CSS Grid `repeat(auto-fill, minmax(180px, 1fr))`, 无列间距
+- **topbar**: 40px sticky。☰ 按钮在左端，品牌名 + `/` + 当前视图标题。无视图时标题为"卡牌浏览器"
+- **search-header**: sticky `top: 40px`。搜索栏始终可见——无论是否选中视图
+- **card-grid**: CSS Grid `repeat(auto-fill, minmax(180px, 1fr))`
+
+## 侧栏抽屉
+
+点击 topbar 的 ☰ 按钮 → 左侧滑出抽屉（240px 宽），显示视图导航树。点击遮罩层或选中视图后关闭。
+
+视图树来自 `config/card_views.toml`，通过 `GET /api/views` 加载。两级结构：一级分类标题（不可点击），二级视图项（点击选中高亮、关闭抽屉、发起查询）。
+
+## 视图模式
+
+选中视图后，视图的 conditions 成为**背景筛选条件**，与搜索栏输入 AND 合并：
+
+- 搜索栏始终可用——在视图背景下进一步筛选
+- `POST /api/cards/search` 同时发送 `view` 和 `or_groups`，后端将 view 条件复写到每个搜索 OR 组
+- URL 参数：`?view=bg_minions` 直达某视图，前进/后退切换
+- 若视图 `groups = []`（如"所有卡牌"），等同于无背景筛选
 
 ## 搜索栏
 
@@ -79,17 +94,21 @@ CardDetail 组件（`src/web/detail/component.js`）支持两种渲染上下文�
 | 文件 | 角色 |
 |------|------|
 | `src/web/cards/index.html` | 页面结构 + CSS/JS 引用 |
-| `src/web/cards/app.js` | 搜索解析 + chip 交互 + CardGrid 配置 + 抽屉控制 |
-| `src/web/cards/style.css` | 页面专属样式（搜索栏 / chip / 抽屉） |
+| `src/web/cards/app.js` | 侧栏加载 + 视图切换 + 搜索解析 + chip 交互 + CardGrid + 抽屉 |
+| `src/web/cards/style.css` | 侧栏抽屉 + 搜索栏 / chip / 抽屉样式 |
 | `src/web/shared/card_grid.js` | 瀑布流组件 |
 | `src/web/detail/component.js` | CardDetail 组件（抽屉和独立页共用） |
-| `src/web/detail/style.css` | CardDetail 组件样式 |
+| `src/server/api/views.py` | `GET /api/views` 端点 |
+| `src/server/infra/card_views.py` | `card_views.toml` 内存缓存 |
+| `config/card_views.toml` | 视图定义（分类 + 条件语法树） |
+| `run/generate_card_views.py` | `search_like` → 语法树生成脚本 |
 
 ## 依赖的 API
 
 | 端点 | 用途 |
 |------|------|
-| `POST /api/cards/search` | 结构化搜索（CardGrid fetch） |
+| `GET /api/views` | 侧栏视图导航树（`card_views.toml`） |
+| `POST /api/cards/search` | 搜索 / 视图查询（支持 `view` + `or_groups` AND 合并） |
 | `GET /api/cards/{dbf_id}` | CardDetail 组件加载单卡数据 |
 | `GET /api/cards/{dbf_id}/versions` | 版本差异 tab 填充版本选择器 |
 | `GET /api/cards/{dbf_id}/diff?from=X&to=Y` | 版本差异对比 |

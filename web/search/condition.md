@@ -14,15 +14,21 @@ groups: list[list[Condition]]
 
 ## Condition
 
+`type` 是点分字符串，完整标识条件类型。sql_builder 按 `type` dispatch 到 handler。
+
 ```
-Condition = FulltextCondition | NumberCondition | LabelCondition | BooleanCondition | StringCondition
+Condition = FulltextCondition
+          | TagNumberCondition | TagEnumCondition | TagBitfieldCondition | TagBooleanCondition
+          | CardAssetNumberCondition | CardAssetStringCondition | CardAssetLocaleStringCondition
+          | CompositeLabelCondition
+          | SpecialClassesCondition | SpecialRaceCondition | SpecialKeywordsCondition
+          | SpecialRefKeywordsCondition | SpecialSetCondition | SpecialStandardCondition
+          | SpecialWildCondition | SpecialPlainTextCondition
 ```
 
-每个 Condition 带 `kind` 和 `type` 字段。sql_builder 按 `kind` dispatch，handler 内部按 `type` 分叉。
+### 共用字段
 
-## 共用
-
-### values
+#### values
 
 ```
 values: tuple[tuple[atom, ...], ...]
@@ -32,9 +38,7 @@ values: tuple[tuple[atom, ...], ...]
 - 内层 tuple → `AND`（来自 `「」` 内 `&` 拆分）
 - 单值和无 `「」` 场景保持此结构，一致性优先
 
-number 的 atom 和 label 的 atom 类型不同（见各节），结构统一。
-
-### resolve（待定）
+#### resolve
 
 任意 Condition 可附带 `resolve` 字段，从当前卡牌沿引用 tag 跳到目标卡后再应用 Condition。
 
@@ -49,7 +53,7 @@ number 的 atom 和 label 的 atom 类型不同（见各节），结构统一。
 
 ```
 英雄技能牌->费用:>5
-→ {"kind": "tag", "type": "number", "tag_id": 48,
+→ {"type": "tag.number", "tag_id": 48,
    "values": ((">5",),),
    "resolve": [{"tag_id": 1898, "direction": "forward"}]}
 ```
@@ -58,134 +62,145 @@ number 的 atom 和 label 的 atom 类型不同（见各节），结构统一。
 
 ---
 
-## kind: "fulltext"
+## type: "fulltext"
 
 ```python
-{"kind": "fulltext", "value": str}
+{"type": "fulltext", "value": str}
 ```
 
 无字段限定。跨名称（zhCN+enUS）、描述（plain_text zhCN+enUS）、GUID 搜索。纯数字 `value` 额外匹配 dbf_id。
 
 ---
 
-## kind: "tag"
+## type: "tag.number" / "tag_raw.number"
 
-面向 tag 的字段。走 `card_tag` EXISTS 子查询。
-
-### type: number
+面向 tag 的数值字段。`tag_raw.number` 跳过枚举翻译，始终数值比较。
 
 ```python
-{"kind": "tag", "type": "number", "tag_id": int,
+{"type": "tag.number", "tag_id": int,
  "values": tuple[tuple[NumberAtom, ...], ...]}
 ```
 
-NumberAtom 内嵌 `negated`，每个 atom 独立控制取反（见末尾 NumberAtom 定义）。
+NumberAtom 内嵌 `negated`，每个 atom 独立控制取反。
 
-### type: label
+## type: "tag.enum"
 
 ```python
-{"kind": "tag", "type": "label", "tag_id": int,
+{"type": "tag.enum", "tag_id": int,
  "values": tuple[tuple[LabelAtom, ...], ...]}
 ```
 
-`label_mode`（enum/bitfield）由 SQL builder 根据 registry type 确定，parser 不区分。LabelAtom 内嵌 `negated`（见末尾定义）。
-
-### type: boolean
+## type: "tag.bitfield"
 
 ```python
-{"kind": "tag", "type": "boolean", "tag_id": int, "value": bool}
+{"type": "tag.bitfield", "tag_id": int,
+ "values": tuple[tuple[LabelAtom, ...], ...]}
+```
+
+## type: "tag.boolean"
+
+```python
+{"type": "tag.boolean", "tag_id": int, "value": bool}
 ```
 
 ---
 
-## kind: "tag_raw"
+## type: "card_asset.number"
 
-`tag{id}` 裸访问。跳过枚举翻译和合成展开，始终数值比较。
+直读 `card_asset_data` 数值列。
 
 ```python
-{"kind": "tag_raw", "type": "number", "tag_id": int,
+{"type": "card_asset.number", "db_column": str,
  "values": tuple[tuple[NumberAtom, ...], ...]}
 ```
 
----
-
-## kind: "card_asset"
-
-直读 `card_asset_data` 列。`db_column` 为 PG 列名（小写）。
-
-### type: number
+## type: "card_asset.string"
 
 ```python
-{"kind": "card_asset", "type": "number", "db_column": str,
- "values": tuple[tuple[NumberAtom, ...], ...]}
-```
-
-### type: string
-
-```python
-{"kind": "card_asset", "type": "string", "db_column": str,
+{"type": "card_asset.string", "db_column": str,
  "values": tuple[tuple[StringAtom, ...], ...]}
 ```
 
-### type: locale_string
+## type: "card_asset.locale_string"
 
 ```python
-{"kind": "card_asset", "type": "locale_string", "db_column": str,
+{"type": "card_asset.locale_string", "db_column": str,
  "values": tuple[tuple[StringAtom, ...], ...], "locale": str | None}
 ```
 
 `locale`：`None` = 跨 zhCN+enUS，否则单一 locale 名。
 
-StringAtom 定义见末尾。
-
 ---
 
-## kind: "composite"
+## type: "composite.label"
 
-`composite_registry` 注册的字段。
+`composite_registry` 注册的字段。`composite` 字段名对应 `composites.toml` 中的 `fields[].label`。
 
 ```python
-{"kind": "composite", "type": "label",
+{"type": "composite.label", "composite": str,
  "values": tuple[tuple[LabelAtom, ...], ...],
- "sources": list[dict]}  # 来自 composite_registry.toml，原样携带
+ "sources": list[dict]}  # 来自 composite_registry，原样携带
 ```
 
-`sources` 中每个 `{"source": "tag", "id": int, "name": str}` 对应一个底层 tag。标签名→数值翻译由 SQL builder 完成。
-
 ---
 
-## kind: "special"
+## type: "special.*"
 
-`special_field_registry` 注册的字段。按 `field_key` 二次 dispatch。
+`special_field_registry` 注册的字段。每种 `field_key` 对应独立的 `type` 字符串。
 
-### type: label
+### type: "special.classes"
 
 ```python
-{"kind": "special", "type": "label", "field_key": str,
+{"type": "special.classes",
  "values": tuple[tuple[LabelAtom, ...], ...]}
 ```
 
-### type: boolean
+### type: "special.race"
 
 ```python
-{"kind": "special", "type": "boolean", "field_key": str, "value": bool}
+{"type": "special.race",
+ "values": tuple[tuple[LabelAtom, ...], ...]}
 ```
 
-### type: string
+### type: "special.keywords"
 
 ```python
-{"kind": "special", "type": "string", "field_key": str,
- "values": tuple[tuple[StringAtom, ...], ...]}
+{"type": "special.keywords",
+ "values": tuple[tuple[LabelAtom, ...], ...]}
 ```
 
-### type: locale_string
+### type: "special.ref_keywords"
 
 ```python
-{"kind": "special", "type": "locale_string", "field_key": str,
+{"type": "special.ref_keywords",
+ "values": tuple[tuple[LabelAtom, ...], ...]}
+```
+
+### type: "special.set"
+
+```python
+{"type": "special.set",
+ "values": tuple[tuple[LabelAtom, ...], ...]}
+```
+
+### type: "special.standard"
+
+```python
+{"type": "special.standard", "value": bool}
+```
+
+### type: "special.wild"
+
+```python
+{"type": "special.wild", "value": bool}
+```
+
+### type: "special.plain_text"
+
+```python
+{"type": "special.plain_text",
  "values": tuple[tuple[StringAtom, ...], ...], "locale": str | None}
 ```
-
-`field_key`：`"classes"` / `"race"` / `"keywords"` / `"ref_keywords"` / `"set"` / `"standard"` / `"wild"` / `"plain_text"` / ...
 
 ---
 
@@ -232,7 +247,7 @@ LabelAtom = {"negated": bool, "labels": [str, ...]}
 
 `|` 合并标签名到 `labels` 数组（语法糖，不产生 OR 分支）。`!` 作用在整个数组上（`negated: true`）。标签名→数值翻译由 SQL builder 完成。
 
-`label_mode`（enum/bitfield）由 SQL builder 按 registry type 判定，parser 不区分。
+`type`（enum/bitfield）由 `type` 字符串区分（`tag.enum` vs `tag.bitfield`），parser 不关心具体映射逻辑。
 
 #### 示例
 
