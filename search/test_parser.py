@@ -23,10 +23,40 @@ def test_fulltext_simple():
 
 
 def test_fulltext_with_special_chars():
+    """引号是边界标记，不进入值。"""
     groups, diag = parse([['"火球 寒冰"']])
     assert diag["applied"] == 1
-    assert groups[0][0]["value"] == '"火球 寒冰"'
+    assert groups[0][0]["value"] == '火球 寒冰'
 
+def test_fulltext_quotes_stripped():
+    """中文引号也去掉。"""
+    groups, diag = parse([['\u201c火球 寒冰\u201d']])
+    assert diag["applied"] == 1
+    assert groups[0][0]["value"] == '火球 寒冰'
+
+def test_string_value_quotes_stripped():
+    """field:value 中 value 的引号被去掉。"""
+    groups, diag = parse([['名称:"火球术"']])
+    assert diag["applied"] == 1
+    cond = groups[0][0]
+    assert cond["type"] == "card_asset.locale_string"
+    assert cond["values"][0][0]["value"] == "火球术"
+
+def test_label_value_quotes_stripped():
+    """label 值中的引号被去掉。"""
+    groups, diag = parse([['职业:"法师|牧师"']])
+    assert diag["applied"] == 1
+    cond = groups[0][0]
+    assert cond["type"] == "special.classes"
+    assert cond["values"][0][0]["labels"] == ["法师", "牧师"]
+
+def test_string_value_negated_quotes():
+    """!+引号: 先识别 !，再去引号。"""
+    groups, diag = parse([['描述:!"战吼"']])
+    assert diag["applied"] == 1
+    cond = groups[0][0]
+    assert cond["values"][0][0]["negated"] == True
+    assert cond["values"][0][0]["value"] == "战吼"
 
 # ── Tag number ────────────────────────────────────────────────────────
 
@@ -180,6 +210,43 @@ def test_special_classes():
     c = groups[0][0]
     assert c["type"] == "special.classes"
     assert c["values"] == (({"negated": False, "labels": ["法师"]},),)
+
+
+def test_label_unknown_rejected():
+    """不认识的标签被剔除并产生 warning。"""
+    groups, diag = parse([["职业:法尸"]])
+    assert diag["rejected"] >= 1
+    assert len(diag["warnings"]) >= 1
+    assert "法尸" in diag["warnings"][0]["reason"]
+
+
+def test_label_unknown_filtered_keep_valid():
+    """混入无效标签时，有效标签保留。"""
+    groups, diag = parse([["职业:法师|法尸"]])
+    assert diag["warnings"]
+    c = groups[0][0]
+    assert c["values"][0][0]["labels"] == ["法师"]
+
+
+def test_label_all_unknown_drops_condition():
+    """全部标签无效 → 条件被丢弃。"""
+    groups, diag = parse([["职业:法尸"]])
+    # 条件被完全丢弃，groups 为空
+    assert len(groups) == 0 or all(
+        c["type"] != "special.classes" for g in groups for c in g
+    )
+
+
+def test_tag_enum_unknown_label():
+    """tag.enum 的无效标签也被验证。"""
+    groups, diag = parse([["稀有度:不存在的稀有度"]])
+    assert diag["rejected"] >= 1
+
+
+def test_label_quote_space_invalid():
+    """"战 士" 含空格，去引号后也视为无效标签。"""
+    groups, diag = parse([["职业:!\"战 士\""]])
+    assert diag["rejected"] >= 1
 
 
 def test_special_keywords():
