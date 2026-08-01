@@ -50,9 +50,9 @@ def _unwrap_view_conditions(view_conditions: list[list[dict]]) -> list[list[dict
 
 # ── 表格视图配置 ────────────────────────────────────────────────────────────
 
-def _load_table_view_config(view_id: str) -> list[dict]:
-    """加载 table_views/{view_id}.toml，返回列配置列表（保持文件顺序）。"""
-    path = paths.root() / "config" / "table_views" / f"{view_id}.toml"
+def _load_table_view_config(config_name: str) -> list[dict]:
+    """加载 table_views/{config_name}.toml，返回列配置列表（保持文件顺序）。"""
+    path = paths.root() / "config" / "table_views" / f"{config_name}.toml"
     with open(path, "rb") as f:
         data = tomllib.load(f)
     columns: list[dict] = []
@@ -438,6 +438,8 @@ async def cards_search(request: Request):
 
     # ── 排序 ──
     order_raw = body.get("order_by", [])
+    if not order_raw and view and view.get("order_by"):
+        order_raw = view["order_by"]
     order_fields, order_warnings = parse_order_by(order_raw)
     if order_warnings:
         diagnostics.setdefault("warnings", []).extend(
@@ -509,7 +511,7 @@ async def cards_search(request: Request):
 
         return {
             "table": {
-                "columns": _load_table_view_config(view_id),
+                "columns": _load_table_view_config(view.get("table_config", view_id)),
                 "rows": rows,
             },
             "total": total,

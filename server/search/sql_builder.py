@@ -460,23 +460,43 @@ def _build_composite_label(
     field = _composite_field(cond["composite"])
     field_type = field["type"]
     sources = field["sources"]
+    fallback = field.get("fallback")
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
         for atom in atom_group:
             labels = atom["labels"]
             negated = atom["negated"]
-            source_sqls: list[str] = []
-            for src in sources:
-                exists_sql = _source_exists(src, field_type, labels, params, ref)
-                if exists_sql:
-                    source_sqls.append(exists_sql)
-            if not source_sqls:
-                source_sqls.append("FALSE")
-            src_cond = _join_or(source_sqls)
-            if negated:
-                src_cond = f"NOT ({src_cond})"
-            group_sqls.append(src_cond)
+
+            # fallback 标签：所有 source 均为空
+            if fallback and fallback in labels:
+                not_exists: list[str] = []
+                for src in sources:
+                    tag_id = src["id"]
+                    alias = f"tfb{tag_id}"
+                    not_exists.append(
+                        f"NOT EXISTS (SELECT 1 FROM card_tag {alias} "
+                        f"WHERE cr.version_id = {alias}.version_id "
+                        f"AND {ref.join_on(alias)} "
+                        f"AND {alias}.tag_id = {tag_id} "
+                        f"AND {alias}.value > 0)"
+                    )
+                cond_sql = _join_and(not_exists)
+                if negated:
+                    cond_sql = f"NOT ({cond_sql})"
+                group_sqls.append(cond_sql)
+            else:
+                source_sqls: list[str] = []
+                for src in sources:
+                    exists_sql = _source_exists(src, field_type, labels, params, ref)
+                    if exists_sql:
+                        source_sqls.append(exists_sql)
+                if not source_sqls:
+                    source_sqls.append("FALSE")
+                src_cond = _join_or(source_sqls)
+                if negated:
+                    src_cond = f"NOT ({src_cond})"
+                group_sqls.append(src_cond)
         atom_sqls.append(_join_and(group_sqls))
     return _join_or(atom_sqls), set()
 
@@ -879,6 +899,10 @@ def build_order_by(
         exprs.append(expr)
         all_joins.extend(joins)
 
+    # dbf_id 兜底 — 保证排序幂等（如已含则跳过）
+    if not any("cr.m_id" in e.lower() for e in exprs):
+        exprs.append("cr.m_id ASC")
+
     # 去重 — 同字段重复添加会产重复 JOIN 别名 → PG 报错
     seen: set[str] = set()
     unique_joins: list[str] = []
@@ -938,6 +962,43 @@ def _order_expr(
             f"{sr}.release_order {direction} NULLS LAST, "
             f"{cs}.set_id {direction}"
         ), joins
+
+    # ── 合成字段 label_set — 按拼接后的文本排序（聚类用）──
+    if ct == "composite.label":
+        field_def = None
+        for f in _cr.data.get("fields", []):
+            if f.get("label") == resolved.composite_label:
+                field_def = f
+                break
+        if field_def:
+            field_type = field_def.get("type")
+            sources = field_def.get("sources", [])
+            joins: list[str] = []
+            for src in sources:
+                tid = src["id"]
+                alias = f"os_{tid}"
+                joins.append(
+                    f"LEFT JOIN card_tag {alias} ON cr.version_id = {alias}.version_id "
+                    f"AND cr.m_id = {alias}.dbf_id "
+                    f"AND {alias}.tag_id = {tid}"
+                )
+
+            if field_type == "label_set":
+                fallback = field_def.get("fallback")
+                cases = [
+                    f"CASE WHEN COALESCE(os_{src['id']}.value, 0) > 0 THEN '{src.get('name', '')}' END"
+                    for src in sources
+                ]
+                expr = f"CONCAT_WS(E'\\n', {', '.join(cases)})"
+                if fallback:
+                    expr = f"COALESCE(NULLIF({expr}, ''), '{fallback}')"
+                return f"{expr} {direction} NULLS LAST", joins
+
+            if field_type == "enum_set":
+                vals = [f"COALESCE(os_{src['id']}.value, 0)" for src in sources]
+                return f"CONCAT({', '.join(vals)}) {direction} NULLS LAST", joins
+
+        return f"cr.m_id {direction}", []
 
     # ── 种族 — 按 sort_order → race_id（同 sort_order 按 race_id 分簇）──
     if ct == "special.race":

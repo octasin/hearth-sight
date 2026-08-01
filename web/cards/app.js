@@ -99,13 +99,26 @@
     var vcfg = sidebar._viewMap && sidebar._viewMap[viewId];
     var hasTable = !!(vcfg && vcfg.table_view);
     _viewHasTable = hasTable;
-    _isTable = hasTable;
+    _isTable = false;
     if (hasTable) {
       modeToggle.style.display = '';
-      modeToggle.textContent = '卡图';
+      modeToggle.textContent = '表格';
     } else {
       modeToggle.style.display = 'none';
     }
+
+    // 应用视图默认排序
+    if (vcfg && vcfg.order_by && vcfg.order_by.length) {
+      _orderFields = vcfg.order_by.map(function(o) {
+        return {text: o.text, desc: o.desc};
+      });
+    } else {
+      _orderFields = [];
+    }
+    // 去掉已有的 dbf_id，统一在末尾追加
+    _orderFields = _orderFields.filter(function(f) { return f.text !== 'dbf_id'; });
+    _orderFields.push({text: 'dbf_id', desc: false});
+    renderOrderChips();
 
     _viewLabel = label;
     titleEl.textContent = '卡牌浏览器 / ' + label;
@@ -571,10 +584,11 @@
     for (var i = 0; i < _orderFields.length; i++) {
       var of = _orderFields[i];
       var chip = document.createElement('span');
-      chip.className = 'order-chip';
-      chip.draggable = true;
+      var isDbfId = of.text === 'dbf_id';
+      chip.className = 'order-chip' + (isDbfId ? ' order-chip-locked' : '');
       chip.dataset.index = i;
 
+      chip.draggable = true;
       chip.addEventListener('dragstart', function(e) {
         _orderDragging = +this.dataset.index;
         this.classList.add('dragging');
@@ -584,12 +598,6 @@
         this.classList.remove('dragging');
         _orderDragging = -1;
         orderChips.querySelectorAll('.drag-over').forEach(function(el) { el.classList.remove('drag-over'); });
-      });
-
-      // 点击 chip 主体切换方向
-      chip.addEventListener('click', function(e) {
-        _orderFields[+this.dataset.index].desc = !_orderFields[+this.dataset.index].desc;
-        renderOrderChips();
       });
       chip.addEventListener('dragover', function(e) {
         e.preventDefault();
@@ -611,27 +619,39 @@
         }
       });
 
-      // 方向切换
-      var dirEl = document.createElement('span');
-      dirEl.className = 'order-chip-dir';
-      dirEl.textContent = of.desc ? '\u2193' : '\u2191';
-      dirEl.title = of.desc ? '降序 (点击切换为升序)' : '升序 (点击切换为降序)';
-      dirEl.addEventListener('click', function(e) {
-        e.stopPropagation();
-        _orderFields[+this.parentNode.dataset.index].desc = !_orderFields[+this.parentNode.dataset.index].desc;
+      // 点击 chip 主体切换方向
+      chip.addEventListener('click', function(e) {
+        _orderFields[+this.dataset.index].desc = !_orderFields[+this.dataset.index].desc;
         renderOrderChips();
       });
+
+      // 方向切换（dbf_id 固定 ASC）
+      var dirEl = document.createElement('span');
+      dirEl.className = 'order-chip-dir';
+      if (isDbfId) {
+        dirEl.textContent = '\u2191';
+        dirEl.title = '升序 (固定)';
+      } else {
+        dirEl.textContent = of.desc ? '\u2193' : '\u2191';
+        dirEl.title = of.desc ? '降序 (点击切换为升序)' : '升序 (点击切换为降序)';
+        dirEl.addEventListener('click', function(e) {
+          e.stopPropagation();
+          _orderFields[+this.parentNode.dataset.index].desc = !_orderFields[+this.parentNode.dataset.index].desc;
+          renderOrderChips();
+        });
+      }
 
       chip.innerHTML = '<span class="order-chip-field">' + esc(of.text) + '</span>';
       chip.appendChild(dirEl);
 
-      // 删除
-      var delBtn = document.createElement('button');
-      delBtn.className = 'order-chip-delete';
-      delBtn.innerHTML = '&times;';
-      delBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        _orderFields.splice(+this.parentNode.dataset.index, 1);
+      // 删除（dbf_id 不可删）
+      if (!isDbfId) {
+        var delBtn = document.createElement('button');
+        delBtn.className = 'order-chip-delete';
+        delBtn.innerHTML = '&times;';
+        delBtn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          _orderFields.splice(+this.parentNode.dataset.index, 1);
         renderOrderChips();
       });
       chip.appendChild(delBtn);

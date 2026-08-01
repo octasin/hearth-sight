@@ -95,4 +95,8 @@ def _resolve_label_set(card: CardRecord, field: dict) -> list[str]:
         name = entry.get("name", "")
         if name:
             result.append(name)
+    if not result:
+        fb = field.get("fallback")
+        if fb:
+            return [fb]
     return result

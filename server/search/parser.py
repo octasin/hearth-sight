@@ -965,7 +965,6 @@ def _get_variant_for_cond(cond: Condition) -> str | None:
 
 # 不支持排序的类型——多值字段或布尔字段排序无意义
 _UNORDERABLE_TYPES: set[str] = {
-    "composite.label",
     "special.classes",
     "special.keywords",
     "special.ref_keywords",
