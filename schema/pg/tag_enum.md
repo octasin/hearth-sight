@@ -2,7 +2,7 @@
 
 存储 C# 枚举的 value → label 映射。管线从 `GameStrings.cs` 自动发现所有 `s_*Names` Map 变量，走 `enum_extractor` → `GLOBAL.txt` 翻译链填充。TRUNCATE + INSERT 全量覆盖。
 
-card_field VIEW 的 enum / bitfield 翻译 JOIN 此表，不再在 SQL 中 CASE 穷举。
+enum / bitfield 的翻译由消费端（搜索、详情面板）实时 JOIN 此表，不在 SQL 中 CASE 穷举。
 
 ## DDL
 
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS tag_enum (
 - **复合 PK `(enum_class, variant, value)`**：同一枚举值在不同 variant 中可能有不同标签
 - **fallback 不使用 GLOBAL_KEY**：GLOBAL_KEY 是内部标识符（`GLOBAL_RACE_PIRATE`），对用户无意义。翻译缺失时直接用 `enum_name`（`PIRATE`）
 
-## card_field VIEW 中的使用
+## 消费端实时查询示例
 
 ### enum tag fill（如稀有度 tag 203、类型 tag 202）
 

@@ -1,6 +1,6 @@
 # editor — 编辑器总览
 
-四个独立编辑页面，共用 topbar 导航 + tokens.css。各自独立开发，交互模式不同。
+三个独立编辑页面，共用 topbar 导航 + tokens.css。各自独立开发，交互模式不同。
 
 ## 路由与导航
 
@@ -9,9 +9,8 @@
 | `/editor/tags` | tag_registry 编辑器 | ~9,500 条，重筛选 + 类型联动表单 |
 | `/editor/sets` | set_registry 编辑器 | ~200 条，toggle + 文本 |
 | `/editor/cards` | card_asset_registry 编辑器 | ~30 条，简单表格 |
-| `/editor/schema` | card_schema 编辑器 | 依赖前三个产出的 lock.toml |
 
-四个页面是独立 HTML 文件，不是 SPA。共享资源：`src/web/tokens.css`、card_grid 模块、card_detail 组件。
+三个页面是独立 HTML 文件，不是 SPA。共享资源：`src/web/tokens.css`、card_grid 模块、card_detail 组件。
 
 ### Tag 间跳转
 

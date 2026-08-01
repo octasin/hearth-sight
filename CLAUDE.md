@@ -24,8 +24,7 @@ specs/
 │   ├── tag_registry/          #   tag 发现 → 标注 → tag_registry.toml
 │   ├── tag_code_refs/         #   tag 代码引用 → tag_code_refs.toml
 │   ├── set_registry/          #   系列提取 → set_registry 表（PG）
-│   ├── card_image/            #   卡图渲染管线
-│   └── card_field/            #   [计划] MATERIALIZED VIEW — 字段求值结果（搜索直接查此表）
+│   └── card_image/            #   卡图渲染管线
 │
 ├── schema/                    # 跨层数据格式 — 配置文件格式 + PG 表定义
 │   ├── config/                #   人手可编辑的 TOML 格式定义（config/ 目录下的文件）

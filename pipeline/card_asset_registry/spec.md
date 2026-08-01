@@ -2,7 +2,7 @@
 
 扫描 CARD.asset 的所有字段，标注每个字段的类型，产出 `config/card_asset_registry.toml`。人手补充中文名和别名后，搜索注册表、详情面板、表格列定义统一从此文件读取 card 字段信息。所有字段映射到 `card_asset_data` 表，PG 列名 = `field_name.lower()`。
 
-> **边界**：card_asset_registry 只映射 CARD.asset 的字段。set 派生字段（`系列`、`is_standard`）和 card_text 渲染产物（`描述`）不属于此文件——它们由未来更大的 card_schema / card_display 统一定义。
+> **边界**：card_asset_registry 只映射 CARD.asset 的字段。set 派生字段（`系列`、`is_standard`）和 card_text 渲染产物（`描述`）不属于此文件——它们由 `config/special_fields.toml` 声明 + 搜索/展示层代码实时处理（见 `specs/web/search/sql_builder.md`）。
 
 ## 输入
 

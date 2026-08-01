@@ -123,4 +123,3 @@ PG 先写、缓存后更新——PG 失败不会污染缓存。
 | `server/api/sets.py` | set 列表/搜索/编辑 API |
 | `server/api/card_details/` | card detail 的 set_info 段（名、wild/standard 状态） |
 | `server/search/` | 搜索字段注册，按 set 过滤 |
-| `server/card_schema/codegen.py` | card VIEW 生成 |

@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS card_set_v{version_id}
 
 | 模块 | 用途 |
 |------|------|
-| `card_field` VIEW | 预 JOIN，摊平为 `set_id` 列 |
+| web 搜索 / 详情面板（代码实时求值） | `set_id` 直读 `card_asset_data.set_id` 列，无需预 JOIN |
 | `card_snapshot` | 读取 `set_id` 写入 JSONB `card` 段 |
 | `set_registry` | `set_id` → `set_registry` JOIN |
-| web 搜索 | `card_field` 上按系列过滤 |
+| web 搜索 | `card_set` 表查系列 dbf_id 集合，配合 `card_asset_data.set_id` 列过滤 |
 | card_detail | `set_info` 属性用 `set_id` 查 `set_registry` |
