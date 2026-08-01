@@ -7,8 +7,8 @@ from fastapi import APIRouter, Request
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
 from src.server.infra.tag_registry import tag_registry
-from src.server.search.parser import parse
-from src.server.search.sql_builder import build_where
+from src.server.search.parser import parse, parse_order_by
+from src.server.search.sql_builder import build_where, build_order_by, Params
 from src.infra.pg import connect
 from src.infra.paths import paths
 
@@ -316,12 +316,13 @@ async def search_parse(request: Request):
     """解析 + 验证搜索输入，不查库。
 
     Request:
-      {"or_groups": [["费用:>5"], ["火球"]]}
+      {"or_groups": [["费用:>5"], ["火球"]], "order_by": [{"text": "dbf_id", "desc": false}]}
       或
-      {"or_groups": [[{"text": "费用:>5", "enabled": true}]]}
+      {"or_groups": [[{"text": "费用:>5", "enabled": true}]], "order_by": [...]}
 
     Response:
-      {"applied": N, "rejected": K, "warnings": [...], "rejected_at": {...}}
+      {"applied": N, "rejected": K, "warnings": [...], "rejected_at": {...},
+       "order_warnings": [...]}
     """
     body = await request.json()
     raw = body.get("or_groups", [])
@@ -336,11 +337,16 @@ async def search_parse(request: Request):
     for w in diagnostics["warnings"]:
         rejected_at[f"{w['group_idx']},{w['unit_idx']}"] = True
 
+    # 解析排序
+    order_units = body.get("order_by", [])
+    _, order_warnings = parse_order_by(order_units)
+
     return {
         "applied": diagnostics["applied"],
         "rejected": diagnostics["rejected"],
         "warnings": diagnostics["warnings"],
         "rejected_at": rejected_at,
+        "order_warnings": order_warnings,
     }
 
 
@@ -430,6 +436,14 @@ async def cards_search(request: Request):
     finally:
         conn.close()
 
+    # ── 排序 ──
+    order_raw = body.get("order_by", [])
+    order_fields, order_warnings = parse_order_by(order_raw)
+    if order_warnings:
+        diagnostics.setdefault("warnings", []).extend(
+            {"reason": f"排序: {w['reason']}"} for w in order_warnings
+        )
+
     # ── 表格视图 ──
     table_view_name = view.get("table_view", None) if view else None
     if table_view_name and body.get("format") != "grid":
@@ -441,13 +455,19 @@ async def cards_search(request: Request):
         params["limit"] = limit
         params["offset"] = offset
 
-        # 只查 dbf_id
+        # 只查 dbf_id，支持排序
+        order_clause, order_joins = build_order_by(order_fields, version_id,
+                                                    Params())
+        # 合并 WHERE joins + ORDER joins
+        all_joins_sql = join_sql
+        if order_joins:
+            all_joins_sql += "\n" + "\n".join(order_joins)
         id_sql = f"""
             SELECT cr.m_id
             FROM card_asset_data cr
-            {join_sql}
+            {all_joins_sql}
             WHERE {where}
-            ORDER BY cr.m_id
+            ORDER BY {order_clause}
             LIMIT %(limit)s OFFSET %(offset)s
         """
 
@@ -470,7 +490,7 @@ async def cards_search(request: Request):
         finally:
             conn.close()
 
-        # 查表格函数
+        # 查表格函数，按 ID 查询时的排序恢复
         rows: list[dict] = []
         if dbf_ids:
             table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
@@ -479,7 +499,11 @@ async def cards_search(request: Request):
                 cur = conn.cursor()
                 cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
                 columns = [desc[0] for desc in cur.description]
-                rows = [dict(zip(columns, row)) for row in cur.fetchall()]
+                fetched = [dict(zip(columns, row)) for row in cur.fetchall()]
+                # 按 dbf_ids 顺序恢复——PG 函数的 = ANY(array) 不保证顺序
+                id_order = {dbf_id: i for i, dbf_id in enumerate(dbf_ids)}
+                fetched.sort(key=lambda r: id_order.get(r.get("dbf_id"), 999999))
+                rows = fetched
             finally:
                 conn.close()
 
@@ -496,6 +520,9 @@ async def cards_search(request: Request):
     where, joins, params = build_where(query_conditions, version_id)
     join_sql = "\n".join(joins)
 
+    order_clause, order_joins = build_order_by(order_fields, version_id, Params())
+    all_join_sql = join_sql + "\n" + "\n".join(order_joins) if order_joins else join_sql
+
     sql = f"""
         SELECT cr.m_id, (cr.m_name)."zhCN" AS name,
                (SELECT ct.value FROM card_tag ct
@@ -505,9 +532,9 @@ async def cards_search(request: Request):
                 WHERE ct.version_id = cr.version_id AND ct.dbf_id = cr.m_id
                   AND ct.tag_id = 202) AS card_type_id
         FROM card_asset_data cr
-        {join_sql}
+        {all_join_sql}
         WHERE {where}
-        ORDER BY cr.m_id
+        ORDER BY {order_clause}
         LIMIT %(limit)s OFFSET %(offset)s
     """
 

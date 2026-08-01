@@ -21,7 +21,10 @@ Condition 结构见 `specs/web/search/condition.md`，SQL 规则见
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.server.search.parser import OrderField
 
 from src.server.infra.composite_registry import composite_registry as _cr
 from src.server.infra.set_registry import set_registry as _sr
@@ -850,6 +853,109 @@ def _string_match(fmt: str, value: str, col: str, params: Params) -> str:
 
 _OP_FLIP = {"gt": "lte", "gte": "lt", "lt": "gte", "lte": "gt"}
 _SQL_OP = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+
+
+# ── ORDER BY ────────────────────────────────────────────────────────────
+
+
+def build_order_by(
+    order_fields: list[OrderField],
+    version_id: int,
+    params: Params,
+) -> tuple[str, list[str]]:
+    """→ (order_clause, extra_join_sqls)。
+
+    order_clause 不含 ORDER BY 关键字，可直接拼入 SQL。
+    extra_join_sqls 是需要加到 FROM 子句的 LEFT JOIN 片段。
+    """
+    if not order_fields:
+        return "cr.m_id", []
+
+    exprs: list[str] = []
+    all_joins: list[str] = []
+
+    for of in order_fields:
+        expr, joins = _order_expr(of.resolved, of.desc, version_id, params)
+        exprs.append(expr)
+        all_joins.extend(joins)
+
+    # 去重 — 同字段重复添加会产重复 JOIN 别名 → PG 报错
+    seen: set[str] = set()
+    unique_joins: list[str] = []
+    for j in all_joins:
+        if j not in seen:
+            seen.add(j)
+            unique_joins.append(j)
+
+    return ", ".join(exprs), unique_joins
+
+
+def _order_expr(
+    resolved: Any, desc: bool, _version_id: int, params: Params,
+) -> tuple[str, list[str]]:
+    """单个 OrderField → ("expr1[, expr2]", [额外 JOIN])。
+
+    对于 special.set / special.race，表达式含两层排序以处理 tie。
+    """
+    direction = "DESC" if desc else "ASC"
+    ct: str = resolved.cond_type
+
+    # ── card_asset 列 ──
+    if ct == "card_asset.number":
+        return f"cr.{resolved.db_column} {direction} NULLS LAST", []
+    if ct == "card_asset.string":
+        return f"cr.{resolved.db_column} {direction} NULLS LAST", []
+    if ct == "card_asset.locale_string":
+        return f'(cr.{resolved.db_column})."zhCN" {direction} NULLS LAST', []
+
+    # ── tag 值（number / enum / boolean / tag_raw）──
+    if ct in ("tag.number", "tag_raw.number", "tag.enum", "tag.boolean"):
+        alias = f"ot_{resolved.tag_id}"
+        join = (
+            f"LEFT JOIN card_tag {alias} ON cr.version_id = {alias}.version_id "
+            f"AND cr.m_id = {alias}.dbf_id "
+            f"AND {alias}.tag_id = {resolved.tag_id}"
+        )
+        return f"{alias}.value {direction} NULLS LAST", [join]
+
+    # ── 描述文本 ──
+    if ct == "special.plain_text":
+        return f'(ct.plain_text)."zhCN" {direction} NULLS LAST', [
+            "LEFT JOIN card_text ct ON cr.version_id = ct.version_id "
+            "AND cr.m_id = ct.dbf_id",
+        ]
+
+    # ── 系列 — 按 release_order → set_id（同 release_order 按 set_id 分簇）──
+    if ct == "special.set":
+        cs = "cs_ord"
+        sr = "sr_ord"
+        joins = [
+            f"LEFT JOIN card_set {cs} ON cr.version_id = {cs}.version_id "
+            f"AND cr.m_id = {cs}.dbf_id",
+            f"LEFT JOIN set_registry {sr} ON {cs}.set_id = {sr}.set_id",
+        ]
+        return (
+            f"{sr}.release_order {direction} NULLS LAST, "
+            f"{cs}.set_id {direction}"
+        ), joins
+
+    # ── 种族 — 按 sort_order → race_id（同 sort_order 按 race_id 分簇）──
+    if ct == "special.race":
+        t200 = "ot_200"
+        cr_alias = "cr_ord"
+        joins = [
+            f"LEFT JOIN card_tag {t200} ON cr.version_id = {t200}.version_id "
+            f"AND cr.m_id = {t200}.dbf_id "
+            f"AND {t200}.tag_id = 200",
+            f"LEFT JOIN card_race {cr_alias} ON {t200}.value = {cr_alias}.race_id",
+        ]
+        return (
+            f"{cr_alias}.sort_order {direction} NULLS LAST, "
+            f"{cr_alias}.race_id {direction}"
+        ), joins
+
+    # fallback — 不应到达
+    return f"cr.m_id {direction}", []
 
 
 def _join_and(sqls: list[str]) -> str:

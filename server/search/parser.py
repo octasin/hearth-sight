@@ -958,3 +958,66 @@ def _get_variant_for_cond(cond: Condition) -> str | None:
     # special.keywords / special.ref_keywords / special.set
     # 的标签来自非 tag_enum 数据源，暂不验证
     return None
+
+
+# ── Order by 解析 ────────────────────────────────────────────────────────
+
+
+# 不支持排序的类型——多值字段或布尔字段排序无意义
+_UNORDERABLE_TYPES: set[str] = {
+    "composite.label",
+    "special.classes",
+    "special.keywords",
+    "special.ref_keywords",
+    "special.standard",
+    "special.wild",
+    "tag.bitfield",
+}
+
+
+@dataclass
+class OrderField:
+    """单个排序字段——parser 产出，sql_builder 消费。"""
+    resolved: _FieldResolved
+    desc: bool = False  # False=ASC, True=DESC
+
+
+def parse_order_by(units: list[dict]) -> tuple[list[OrderField], list[dict]]:
+    """解析排序条目 → ([OrderField], warnings)。
+
+    每条 {"text": "费用", "desc": false, "enabled": true}。
+    只保留 enabled=true 且左值合法的条目，非法的生成 warning。
+    """
+    fields: list[OrderField] = []
+    warnings: list[dict] = []
+
+    for i, unit in enumerate(units):
+        if not unit.get("enabled", True):
+            continue
+        text = (unit.get("text") or "").strip()
+        if not text:
+            continue
+
+        try:
+            resolved = _resolve_field(text)
+        except Exception as e:
+            warnings.append({"index": i, "text": text, "reason": f"解析异常: {e}"})
+            continue
+
+        if resolved is None:
+            warnings.append({"index": i, "text": text, "reason": f"未知字段: {text}"})
+            continue
+
+        if resolved.cond_type in _UNORDERABLE_TYPES:
+            warnings.append({
+                "index": i, "text": text,
+                "reason": f"该字段类型不支持排序: {resolved.cond_type}",
+            })
+            continue
+
+        fields.append(OrderField(
+            resolved=resolved,
+            desc=unit.get("desc", False),
+        ))
+
+    return fields, warnings

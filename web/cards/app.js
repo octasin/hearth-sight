@@ -18,6 +18,10 @@
   var toggleBtn  = document.getElementById('sidebar-toggle');
   var titleEl    = document.getElementById('topbar-view-title');
   var modeToggle = document.getElementById('view-mode-toggle');
+  var orderPanel = document.getElementById('order-panel');
+  var orderChips = document.getElementById('order-chips');
+  var orderAddBtn = document.getElementById('order-add-btn');
+  var orderInput = document.getElementById('order-input');
 
   var _lastGroups  = null;
   var _gridCtrl    = null;
@@ -29,6 +33,8 @@
   var _tableOffset = 0;
   var _tableTotal  = 0;
   var _tableLoading = false;
+  var _orderFields   = []; // [{text: "费用", desc: false}, ...]
+  var _orderDragging = -1; // 拖拽中 chip 的 index
 
   var QUOTES = {
     '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
@@ -343,6 +349,7 @@
         if (_activeView) body.view = _activeView;
         if (_viewHasTable) body.format = 'grid';
         if (groups.length) body.or_groups = groups;
+        if (_orderFields.length) body.order_by = _orderFields;
         return fetch('/api/cards/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -410,6 +417,7 @@
     var body = { offset: _tableOffset, limit: 50 };
     if (_activeView) body.view = _activeView;
     if (groups.length) body.or_groups = groups;
+    if (_orderFields.length) body.order_by = _orderFields;
 
     fetch('/api/cards/search', {
       method: 'POST',
@@ -434,6 +442,7 @@
         cardGrid.innerHTML = renderTable(tableData.columns, tableData.rows);
         _updateSticky();
         _setupTableScroll();
+        _setupTableClick();
       } else {
         appendTableRows(tableData.rows);
       }
@@ -443,6 +452,7 @@
       var diag = data.diagnostics || {};
       status.textContent = _tableTotal + ' 张卡牌 · 已加载 ' + _tableOffset;
       status.className = 'nav-status' + (diag.rejected > 0 ? ' warn' : '');
+      if (diag.warnings) renderBackendWarnings(diag.warnings);
       _tableLoading = false;
     }).catch(function(err) {
       status.textContent = '加载失败: ' + err.message;
@@ -511,8 +521,28 @@
     window.addEventListener('scroll', onScroll);
   }
 
+  function _setupTableClick() {
+    // 事件委托——左键抽屉右键新标签
+    cardGrid.addEventListener('click', function(e) {
+      var tr = e.target.closest('.card-table tr[data-dbf-id]');
+      if (!tr) return;
+      var dbfId = +tr.dataset.dbfId;
+      if (!dbfId) return;
+      openDrawer({dbf_id: dbfId});
+    });
+    cardGrid.addEventListener('contextmenu', function(e) {
+      var tr = e.target.closest('.card-table tr[data-dbf-id]');
+      if (!tr) return;
+      e.preventDefault();
+      var dbfId = +tr.dataset.dbfId;
+      if (!dbfId) return;
+      window.open('/web/detail/index.html?dbf=' + dbfId, '_blank');
+    });
+  }
+
   function _renderTableRow(columns, row) {
-    var h = '<tr>';
+    var dbfId = row.dbf_id != null ? row.dbf_id : '';
+    var h = '<tr data-dbf-id="' + dbfId + '">';
     // 按当前表格的列顺序渲染
     var cols = columns || [];
     if (!cols.length) {
@@ -530,6 +560,139 @@
     return h;
   }
 
+  // ═══════════════════════════════════════════════════════════════════
+  // 排序面板
+  // ═══════════════════════════════════════════════════════════════════
+
+  function renderOrderChips() {
+    orderChips.innerHTML = '';
+    var hasChips = _orderFields.length > 0;
+
+    for (var i = 0; i < _orderFields.length; i++) {
+      var of = _orderFields[i];
+      var chip = document.createElement('span');
+      chip.className = 'order-chip';
+      chip.draggable = true;
+      chip.dataset.index = i;
+
+      chip.addEventListener('dragstart', function(e) {
+        _orderDragging = +this.dataset.index;
+        this.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      chip.addEventListener('dragend', function(e) {
+        this.classList.remove('dragging');
+        _orderDragging = -1;
+        orderChips.querySelectorAll('.drag-over').forEach(function(el) { el.classList.remove('drag-over'); });
+      });
+
+      // 点击 chip 主体切换方向
+      chip.addEventListener('click', function(e) {
+        _orderFields[+this.dataset.index].desc = !_orderFields[+this.dataset.index].desc;
+        renderOrderChips();
+      });
+      chip.addEventListener('dragover', function(e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        this.classList.add('drag-over');
+      });
+      chip.addEventListener('dragleave', function(e) {
+        this.classList.remove('drag-over');
+      });
+      chip.addEventListener('drop', function(e) {
+        e.preventDefault();
+        this.classList.remove('drag-over');
+        var from = _orderDragging;
+        var to = +this.dataset.index;
+        if (from >= 0 && from !== to) {
+          var item = _orderFields.splice(from, 1)[0];
+          _orderFields.splice(to, 0, item);
+          renderOrderChips();
+        }
+      });
+
+      // 方向切换
+      var dirEl = document.createElement('span');
+      dirEl.className = 'order-chip-dir';
+      dirEl.textContent = of.desc ? '\u2193' : '\u2191';
+      dirEl.title = of.desc ? '降序 (点击切换为升序)' : '升序 (点击切换为降序)';
+      dirEl.addEventListener('click', function(e) {
+        e.stopPropagation();
+        _orderFields[+this.parentNode.dataset.index].desc = !_orderFields[+this.parentNode.dataset.index].desc;
+        renderOrderChips();
+      });
+
+      chip.innerHTML = '<span class="order-chip-field">' + esc(of.text) + '</span>';
+      chip.appendChild(dirEl);
+
+      // 删除
+      var delBtn = document.createElement('button');
+      delBtn.className = 'order-chip-delete';
+      delBtn.innerHTML = '&times;';
+      delBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        _orderFields.splice(+this.parentNode.dataset.index, 1);
+        renderOrderChips();
+      });
+      chip.appendChild(delBtn);
+
+      orderChips.appendChild(chip);
+    }
+
+    // 有 chip 时显示"排序:"标签
+    var labelEl = orderPanel.querySelector('.order-label');
+    if (labelEl) labelEl.style.display = hasChips ? '' : 'none';
+
+    _setOrderInputVisible(false);
+  }
+
+  function _setOrderInputVisible(visible) {
+    if (visible) {
+      orderAddBtn.style.display = 'none';
+      orderInput.style.display = '';
+      orderInput.value = '';
+      orderInput.focus();
+    } else {
+      orderAddBtn.style.display = '';
+      orderInput.style.display = 'none';
+      orderInput.value = '';
+    }
+  }
+
+  orderAddBtn.addEventListener('click', function() {
+    _setOrderInputVisible(true);
+  });
+
+  orderInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      _setOrderInputVisible(false);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var text = orderInput.value.trim();
+      if (text) {
+        _orderFields.push({text: text, desc: false});
+        renderOrderChips();
+      } else {
+        _setOrderInputVisible(false);
+      }
+    }
+  });
+
+  orderInput.addEventListener('blur', function() {
+    // 延迟处理，让 + 按钮的 click 可能先触发
+    setTimeout(function() {
+      var text = orderInput.value.trim();
+      if (text) {
+        _orderFields.push({text: text, desc: false});
+        renderOrderChips();
+      } else {
+        _setOrderInputVisible(false);
+      }
+    }, 100);
+  });
+
   function renderBackendWarnings(warnings) {
     var old = panel.querySelector('.backend-warnings');
     if (old) old.remove();
@@ -537,7 +700,11 @@
     var div = document.createElement('div');
     div.className = 'backend-warnings';
     var html = warnings.map(function(w) {
-      return '<span class="backend-warn-item">第' + (w.group_idx+1) + '组第' + (w.unit_idx+1) + '项: ' + esc(w.reason) + '</span>';
+      var prefix = '';
+      if (w.group_idx != null) {
+        prefix = '第' + (w.group_idx+1) + '组第' + (w.unit_idx+1) + '项: ';
+      }
+      return '<span class="backend-warn-item">' + prefix + esc(w.reason) + '</span>';
     }).join('');
     div.innerHTML = html;
     panel.appendChild(div);
