@@ -38,9 +38,10 @@
       .then(function(r) { return r.json(); })
       .then(function(data) {
         renderSidebar(data.categories || []);
-        // URL ?view= 恢复选中
+        // URL ?view= 恢复选中，无参数时默认 all_cards
         var m = window.location.search.match(/[?&]view=([^&]*)/);
-        if (m) selectView(decodeURIComponent(m[1]), false);
+        if (m) { selectView(decodeURIComponent(m[1]), false); }
+        else { selectView('all_cards', false); }
       });
   }
 

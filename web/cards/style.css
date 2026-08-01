@@ -57,14 +57,20 @@
   transform: translateX(0);
 }
 
+.view-sidebar-section {
+  margin-bottom: 16px;
+}
+
 .view-sidebar-cat {
-  padding: 12px 20px 4px;
+  padding: 10px 20px;
   font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--color-text-muted);
+  font-weight: 600;
+  color: var(--color-text-inverse);
+  background: var(--color-surface-nav);
+  letter-spacing: 0.04em;
   user-select: none;
 }
-.view-sidebar-cat:first-child { padding-top: 4px; }
+.view-sidebar-cat:first-child { margin-top: -16px; }
 
 .view-sidebar-item {
   display: block;
