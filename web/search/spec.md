@@ -10,8 +10,8 @@
 
 | 端点 | 职责 | 输入 | 输出 |
 |------|------|------|------|
-| `POST /api/search/parse` | 解析验证 | `or_groups: string[][]` | diagnostics + rejected_at |
-| `GET /api/cards` | 结构化查库 | tag/tag_raw/card/special/composite 参数 + offset/limit | `{cards, total}` |
+| `POST /api/search/parse` | 解析验证 | `or_groups` + `order_by` | diagnostics + rejected_at + order_warnings |
+| `POST /api/cards/search` | 搜索 + 排序查库 | `or_groups` + `order_by` + `view` + offset/limit | `{cards \| table, total}` |
 
 ```
 输入框 → splitByTopLevel() → 前端 chip 渲染
@@ -28,7 +28,9 @@
 ```
 search/
 ├── parser.py       # 纯函数：string[][] → 分类 + 字段验证 + 值解析
+│                   #   parse_order_by() — 排序字段验证（共用左值查找链）
 ├── sql_builder.py  # 纯函数：结构化条件 → 参数化 SQL
+│                   #   build_order_by() — 排序字段 → ORDER BY 表达式 + LEFT JOIN
 └── number_value.py # 纯函数：数值字符串 → (op, params)
 
 server/infra/       # 左值字段注册表（TomlStore 单例，Live 查询，无快照）
@@ -73,6 +75,40 @@ infra 层只回答"名字 → type + 定位信息"，search 层回答"结构化�
 - parse 验证全部 unit（含 `enabled: false`），前端从自己的 request 数据知道哪个 unit 是灰的
 - `rejected_at` 的 key 是 `"gi,ui"` 格式（group index, unit index）。前端用已有 chip 位置直接标红，不依赖后端返回 groups 结构
 - cards 查询只使用 `enabled: true` 的 unit
+
+#### Order by
+
+排序与筛选完全独立——不混在 `or_groups` 的 AND/OR 语法里，走独立字段 `order_by`。无冒号语法：输入只写左值名，方向由 chip UI 切换。
+
+```json
+// Request — 新增 order_by 字段
+{
+  "or_groups": [
+    [{"text": "费用:>5", "enabled": true}]
+  ],
+  "order_by": [
+    {"text": "dbf_id", "desc": false, "enabled": true},
+    {"text": "费用", "desc": true, "enabled": false}
+  ]
+}
+
+// Response — 新增 order_warnings 字段
+{
+  "applied": 1, "rejected": 0, "warnings": [],
+  "rejected_at": {},
+  "order_warnings": [
+    {"index": 1, "text": "费用", "reason": "..."}
+  ]
+}
+```
+
+- `text` 是原始输入的左值名，由后端走查找链验证
+- `desc`: false=ASC, true=DESC。前端 chip 点击切换，默认 ASC
+- `enabled: false` 的条目在后端解析时跳过
+- `order_warnings` 返回字段不存在或类型不支持排序的条目
+- 多列排序：chip 从左到右 = ORDER BY 从左到右
+- 无 order_by 时默认 `ORDER BY cr.m_id`
+- 排序不自动查询——修改 order 后需点击搜索才生效
 
 ### `GET /api/cards`
 
@@ -312,6 +348,58 @@ locale 代码大小写不敏感，但必须匹配 PG `locale_text` 复合类型�
 ## SQL 翻译
 
 结构化条件 → 参数化 SQL。详见 `sql_builder.md`。所有用户值通过 psycopg2 `%(name)s` 绑定。base table 为 `card_asset_data cr`，tag 条件走 EXISTS 子查询。
+
+---
+
+## 排序
+
+排序与筛选共用同一个左值查找链（tag → card_asset → composite → special），但过滤条件走 EXISTS、排序走 LEFT JOIN——拿到值才能 ORDER BY。
+
+### 协议
+
+排序与筛选完全独立——`order_by` 是 API 的独立字段，不混入 `or_groups`。输入只写左值名（`费用`、`dbf_id`），无冒号语法。方向由前端 chip 切换。
+
+### 类型支持
+
+| 类型 | 排序方式 | 排序列 |
+|------|---------|--------|
+| `card_asset.number` / `card_asset.string` | 直读列 | `cr.{column}` |
+| `card_asset.locale_string` | zhCN 字典序 | `(cr.{column})."zhCN"` |
+| `tag.number` / `tag_raw.number` | LEFT JOIN card_tag | `{alias}.value` |
+| `tag.enum` | LEFT JOIN card_tag，按枚举值排序 | `{alias}.value` |
+| `tag.boolean` | LEFT JOIN card_tag，0/1 排序 | `{alias}.value` |
+| `special.plain_text` | LEFT JOIN card_text，zhCN 字典序 | `(ct.plain_text)."zhCN"` |
+| `special.set` | LEFT JOIN card_set + set_registry | `release_order, set_id` |
+| `special.race` | LEFT JOIN card_tag(tag 200) + card_race | `sort_order, race_id` |
+
+复合排序：`special.set` 在内部分两层——`release_order` 主排 + `set_id` 分簇，确保同系列卡牌不会穿插散开。`special.race` 同理 `sort_order` + `race_id`。
+
+### 不支持的类型
+
+多值字段（enum_set、label_set、keywords）和布尔字段（standard、wild）排序无意义——解析时拒绝并返回 warning：
+
+| 类型 | 拒绝原因 |
+|------|---------|
+| `tag.bitfield` | 位掩码值无排序意义 |
+| `composite.label` | 多值字段 |
+| `special.classes` | 多值字段 |
+| `special.keywords` / `special.ref_keywords` | 多值字段 |
+| `special.standard` / `special.wild` | 布尔字段，排序无意义 |
+
+### SQL 生成
+
+所有排序表达式附带 `NULLS LAST`——缺失值排在末尾。JOIN 用 LEFT JOIN（不影响行数），与 WHERE 的 EXISTS JOIN 不冲突。同字段重复添加自动去重不会产重复 JOIN 别名。
+
+默认排序：`ORDER BY cr.m_id`（无 order_by 时）。
+
+### 前端交互
+
+- 搜索栏右下 `+` 按钮 → 弹出输入框 → 输入字段名回车 → 生成 order chip
+- chip 排列：`[最先写] [第二个] [+]`，从左到右 = ORDER BY 优先级
+- 点击 chip 切换 asc/desc（↑ / ↓ 视觉区分）
+- `×` 删除，拖拽调顺序
+- 修改 order 不自动搜索，点搜索才生效
+- 后端返回的 `order_warnings` 在筛选 chip 面板底部展示
 
 ---
 
