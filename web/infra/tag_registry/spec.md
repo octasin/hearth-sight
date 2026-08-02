@@ -66,7 +66,7 @@ class TagRegistry(TomlStore):
 ## 单例
 
 ```python
-from src.infra.tag_registry import tag_registry
+from src.server.infra.tag_registry import tag_registry
 ```
 
-模块级单例，进程内共享。路径 `config/tag_registry.toml`。
+模块级单例，进程内共享。路径 `config/tag_registry.toml`，实现在 `src/server/infra/tag_registry.py`。

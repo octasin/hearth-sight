@@ -22,6 +22,7 @@
 | `keyword_text` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_race` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `tag_stats` | `pipeline_meta` 中 version + core_hash 匹配 |
+| `version_stats` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `tag_enum` | `pipeline_meta` 中 version + core_hash 匹配 |
 | `card_asset_registry` | `config/card_asset_registry.toml` 存在且 metadata 匹配 |
 | `tag_registry` | `config/tag_registry.toml` 存在且 metadata 匹配 |
@@ -111,6 +112,7 @@ STEPS = [
     ("card_asset_data",  "card_asset_data",  ["version"],                                                 "src.pipeline.card_asset_data"),
     ("card_tag",         "card_tag",         ["version", "card_asset_data"],                               "src.pipeline.card_tag"),
     ("tag_stats","tag_stats",["card_tag"],                                                 "src.pipeline.tag_stats"),
+    ("version_stats",    "version_stats",    ["version", "card_asset_data"],                              "src.pipeline.version_stats"),
     ("card_counterpart", "card_counterpart", ["version", "card_asset_data"],                               "src.pipeline.card_counterpart"),
     ("card_related",     "card_related",     ["version", "card_asset_data"],                               "src.pipeline.card_related"),
     ("card_text",        "card_text",        ["version", "card_asset_data", "card_tag",
@@ -120,14 +122,14 @@ STEPS = [
     ("card_asset_registry",    "card_asset_registry",    ["version"],                                                  "src.pipeline.card_asset_registry"),
     ("tag_registry",     "tag_registry",     ["version", "card_asset_data", "card_tag",
                                               "full_cs", "card_text", "tag_enum"],                        "src.pipeline.tag_registry"),
-    ("set_registry",     "set_registry",     ["version", "full_cs", "card_text"],                          "src.pipeline.set_registry"),
+    ("set_registry",     "set_registry",     ["version", "full_cs"],                          "src.pipeline.set_registry"),
     ("card_image",       "card_image",       ["backup", "version", "card_asset_data", "card_tag",
                                               "card_text", "card_snapshot", "tag_registry",
                                               "set_registry"],                                             "src.pipeline.card_image"),
 ]
 ```
 
-格式：`(name, display_name, dependencies, module_path)`。共 17 步。
+格式：`(name, display_name, dependencies, module_path)`。共 18 步。
 
 `card_text` 和 `card_image` 的依赖列表中部分为顺序锁（不读其产出），部分为数据依赖（真读 PG/文件）。具体哪些是数据依赖见代码中对应 pipeline 的实际查询。
 

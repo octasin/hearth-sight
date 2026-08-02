@@ -96,7 +96,6 @@ EventMap 供步骤 6（CARD_SET_TIMING 解析）使用。
 ```sql
 CREATE TABLE card_asset_data (
     version_id   INTEGER NOT NULL REFERENCES version(id),
-    set_id       INTEGER,
     <c1>         <t1>,
     <c2>         <t2>,
     ...
@@ -104,7 +103,7 @@ CREATE TABLE card_asset_data (
 ) PARTITION BY LIST (version_id);
 ```
 
-固定列为 `version_id` 和 `set_id`。动态列按字段名字母序排列，列名使用 dbf 字段名（PG 自动折为小写）。`m_ID` 字段被推断为 `m_id INTEGER` 动态列——它就是 PK 中的 `m_id`，不需要单独声明。
+固定列为 `version_id`。动态列按字段名字母序排列，列名使用 dbf 字段名（PG 自动折为小写）。`m_ID` 字段被推断为 `m_id INTEGER` 动态列——它就是 PK 中的 `m_id`，不需要单独声明。
 
 不建 FK 到其他表——数据来源于 dbf.unity3d 直接读取，不依赖其他 PG 表。
 
@@ -124,7 +123,7 @@ CREATE TABLE IF NOT EXISTS card_asset_data_v{version_id}
 ```sql
 SELECT column_name, udt_name FROM information_schema.columns
 WHERE table_name = 'card_asset_data'
-  AND column_name NOT IN ('version_id', 'set_id')
+  AND column_name NOT IN ('version_id')
 ORDER BY ordinal_position;
 ```
 
@@ -153,30 +152,29 @@ ON card_asset_data USING gin (((m_name)."enUS") gin_trgm_ops);
 
 ### 7. 解析 CARD_SET_TIMING
 
-逻辑与 set 归属解析一致：
+逻辑与 set 归属解析一致。产出 `{m_cardId: set_id}` 映射，写入独立的 `card_set` 表（非 `card_asset_data` 列）：
 
 1. `dbf.read_records("CARD_SET_TIMING")` → `dbf.is_error()` → log error，所有卡 set_id 为 NULL
 2. 按 `m_cardId` 分组，每条记录取 `m_eventTimingEvent`（事件 ID）和 `m_cardSetId`（系列 ID）
 3. 用 EventMap 将 `m_eventTimingEvent` 转为事件名并过滤
 4. 去重优先级：`always` 优先，次选第一个 `post_*`
-5. 产出 `{m_cardId: set_id}` 映射（`set_id` 即 `m_cardSetId` 的值）
+5. 通过 `_ensure_card_set` 写入 `card_set` 表（`set_id` 即 `m_cardSetId` 的值）
 
 CARD_SET_TIMING 缺失或全部出错不影响 `card_set` 写入——set_id 为 NULL 即可。
 
 ### 8. 组装写入
 
-`columns` 列表从 `information_schema.columns` 按 `ordinal_position` 排序获取，**包含 `version_id` 和 `set_id`**（它们是表的前两列）。
+`columns` 列表从 `information_schema.columns` 按 `ordinal_position` 排序获取，**包含 `version_id`**（它是表的第一列）。
 
 遍历全部清洗后的 CARD 记录，每条组装一个与 `columns` 顺序一致的 tuple：
 
 - `version_id`：当前版本 ID
-- `set_id`：步骤 7 的映射结果，无则为 NULL
 - 动态列值：从 `data[key]` 取。`locale_text` 列需将 dict 转为 14 元组（按 `LOCALES` 顺序）；NULL 值传 Python `None`
 
 使用 `execute_values` 批量写入：
 
 ```python
-columns = [row[0] for row in col_rows]  # 含 version_id, set_id
+columns = [row[0] for row in col_rows]  # 含 version_id
 sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
 execute_values(cur, sql, value_tuples)
 ```
@@ -184,6 +182,14 @@ execute_values(cur, sql, value_tuples)
 > 不再拼接 SQL 字符串——参数化写入由 `execute_values` 处理转义。`locale_text` 值使用 `tuple(locale_dict.get(loc, "") for loc in LOCALES)` 构造，psycopg2 自动映射到复合类型。
 
 写入在同事务内 commit。失败 → rollback + raise。
+
+### 9. set_id 写入
+
+`set_id` 不写入 `card_asset_data` 表，而是通过独立的 `card_set` 表管理（`_ensure_card_set`）。`card_set` 表记录每个 `(version_id, m_id, set_id)` 关系，与 `card_asset_data` 分离存储。
+
+### 10. 完整性校验扩展
+
+`step_check_complete` 除检查 `card_asset_data` 行数外，还需校验 `card_set` 同版本行数：`SELECT COUNT(*) FROM card_set WHERE version_id = %s`。若 `card_set` 行数不足 → 视为未完成，重新执行。
 
 ---
 

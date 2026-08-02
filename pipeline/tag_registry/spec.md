@@ -2,7 +2,7 @@
 
 从游戏数据源发现 tag、推断元数据、验证标注一致性，写入 `tag_registry.toml`。
 
-> **前置依赖**：`pipeline/version/`、`pipeline/card_raw/`、`pipeline/card_tag/`、`pipeline/full_cs/`、`infra/strings/`、`infra/game_strings/`
+> **前置依赖**：`pipeline/version/`、`pipeline/card_tag/`、`pipeline/full_cs/`、`infra/strings/`、`infra/game_strings/`
 
 ## 输入
 
@@ -38,8 +38,8 @@
 
 调用 `enum_extractor.extract("GAME_TAG")`（`infra/enum_extractor/`），返回 `{tag_id: "ENUM_NAME"}` 字典。`is_error` → fatal。产出 tag 骨架 + 记录哪些 tag ID 来自 GAME_TAG 枚举（供 Step 7e 退役判定用）。
 
-对新 tag：`game_tag_name = 枚举名`、`type = "unknown"`、`status = "new"`、`first_seen_version = 当前版本`。生成 `aliases`：`[game_tag_name.lower(), game_tag_name.upper()]`（去重。如 tag 48 → `["cost", "COST"]`）。`tag{id}` 不走 aliases——搜索器内建 `tag{id}` 为裸数值查询路径，不参与枚举翻译和合成展开。
-对已有 tag：更新 `game_tag_name`（追踪重命名），刷新 `aliases`（按相同规则重新生成 + 保留人编辑的条目），保留所有人工字段和 `first_seen_version`。若上轮 `status = "retired"` → `review`（`review_reason = "已退役 tag 重新出现"`）。
+对新 tag：`game_tag_name = 枚举名`、`type = "unknown"`、`status = "new"`、`first_seen_version = 当前版本`。生成 `aliases`：自动生成 `[game_tag_name.lower(), game_tag_name.upper()]`（去重。如 tag 48 → `["cost", "COST"]`），不生成手动条目。`tag{id}` 不走 aliases——搜索器内建 `tag{id}` 为裸数值查询路径，不参与枚举翻译和合成展开。
+对已有 tag：更新 `game_tag_name`（追踪重命名），刷新 `aliases`：按相同规则重新生成自动条目（`[lo, hi]`），同时保留人工编辑的 manual 条目不覆盖。保留所有人工字段和 `first_seen_version`。若上轮 `status = "retired"` → `review`（`review_reason = "已退役 tag 重新出现"`）。
 
 ### 4. 第二层：metadata 注册表
 
@@ -64,7 +64,7 @@ WHERE enum_class = '<metadata[variant]>' AND variant = '<enum_ref>'
 
 metadata 不再存储 `{value: label}` 映射和 fallback 层——标签翻译统一走 `tag_enum` 表，fallback 不必要（枚举值极少从 DLL 退役，即使退役 tag_enum 也只丢失翻译，不影响校验逻辑）。
 
-### 5. 第三层：CARD_RACE → race_id
+### 5. 第三层：CARD_RACE → race_id（未实现）
 
 调用 `dbf.read_records("CARD_RACE")`（字段结构见 `knowledge/game/dbf-exports/CARD_RACE.json`）。`dbf.is_error(records)` → error，跳过 Step 5。
 
@@ -78,7 +78,7 @@ metadata 不再存储 `{value: label}` 映射和 fallback 层——标签翻译�
 
 上轮有 `race_id` 但本轮 CARD_RACE 中不存在 → 清除 `race_id`（跟随最新数据）。
 
-### 6. 第四层：KEYWORD_TEXT → keyword_text
+### 6. 第四层：KEYWORD_TEXT → keyword_text（已移除）
 
 执行前先检查 Step 5 和 Step 6 的 tag ID 是否有重叠。CARD_RACE 和 KEYWORD_TEXT 的 tag ID 应当正交——若有重叠，log error 列出重叠的 tag ID，Step 6 的值覆盖 Step 5。
 

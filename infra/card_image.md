@@ -20,7 +20,7 @@ card_asset_data (PG) + card_tag (PG)
         │
   load_cards() → [Card]
         │
-  generate_entries() → [Entry]
+  generate_entries() → (entries, type_blacklist_count, blacklist_count)
         │
   split_batches() → [[Entry]]
         │
@@ -45,6 +45,7 @@ class Card:
     set_id: int | None
     tags: dict[str, int]  # {tagId: tagValue}，string key 全用 tag ID
     card_type: int        # tag 202 的值
+    export_text_zhcn: str
 ```
 
 ### Entry
@@ -83,7 +84,7 @@ class Entry:
 
 ### generate_entries(cards, blacklist_dbf_ids=None)
 
-将 Card 列表展开为 Entry 列表。
+将 Card 列表展开为 Entry 列表。返回 3 元组 `(entries, type_blacklist_count, blacklist_count)`：entries 列表、类型黑名单过滤数、手动黑名单过滤数。
 
 **黑名单过滤**（按顺序）：
 1. **类型黑名单**：`card_type` 属于 `{6, 12, 22, 45}`（ENCHANTMENT / GAME_MODE_BUTTON / MOVE_MINION_HOVER_TARGET / PET）→ 跳过
@@ -141,7 +142,7 @@ HERO 不受 BG 规则影响——即使是 BG 英雄也走规则 1。
 **Phase 1 — 常规批次**
 - 逐批执行 `run_one_batch()`
 - 记录 crash（rendering / unrendered）和缺失（missing）
-- 每个批次完成后写 checkpoint
+- 仅 `collected > 0` 时写 checkpoint（批次有产出才记录进度）
 
 **Phase 2 — crash 重试收敛**
 - 合并所有 `unrendered` 条目 → 重试一个批次
@@ -167,7 +168,7 @@ HERO 不受 BG 规则影响——即使是 BG 英雄也走规则 1。
    - `mid_batch_crash`（checkpoints 目录有文件）→ 标记 rendering + unrendered
    - `pre_checkpoint_crash`（checkpoints 目录存在但为空）→ 标记 unrendered
 6. 清理 JSON + export 目录
-7. 保留 Player.log 副本到 `logs/pipeline/`
+7. 保留 Player.log 副本到 `logs/card_image/`
 
 ### checkpoint
 

@@ -14,7 +14,7 @@
   └── inline 编辑 · 自动保存
 ```
 
-URL：`/editor/sets`，无 hash 路由。
+URL：`/web/editors/sets.html`，无 hash 路由。
 
 ## 表格
 
@@ -22,19 +22,14 @@ URL：`/editor/sets`，无 hash 路由。
 
 | 列 | 可排序 | 宽 | 编辑 | 说明 |
 |----|--------|-----|------|------|
-| set_id | ✓ | 64px | — | 系列 ID，等宽字体 |
-| 名称 | — | auto | — | 来自 `tag_enum`（`s_cardSetNames`），只读 |
-| enum_name | — | 140px | — | C# 枚举名，等宽字体。空则留空 |
-| is_standard | ✓ | 48px | toggle | 标准模式，点击切换 |
-| is_wild | ✓ | 48px | toggle | 狂野模式，点击切换 |
-| is_collectible | ✓ | 48px | — | 是否可收藏 |
-| is_expansion | ✓ | 56px | — | 是否为扩展包 |
-| release_order | ✓ | 64px | — | 发布顺序 |
-| craftable_when_wild | ✓ | 64px | — | 退环境可合成 |
-| set_filter_event | — | 160px | — | 收藏过滤事件 key，等宽 |
-| standard_event | — | 160px | — | Rotation 事件 key，等宽 |
+| ID | ✓ | 60px | — | 系列 ID，等宽字体 |
+| 名称 | ✓ | auto | — | 来自 `tag_enum`（`s_cardSetNames`），只读 |
+| 枚举 | ✓ | 140px | — | C# 枚举名，等宽字体。空则留空 |
+| 狂野 | ✓ | 80px | toggle | 狂野模式，点击切换 |
+| 标准 | ✓ | 80px | toggle | 标准模式，点击切换 |
+| 卡牌数 | ✓ | 80px | — | 当前版本该系列的卡牌张数 |
 
-默认按 `release_order` 降序。点击列头切换排序（升/降序互切），当前排序列头高亮。
+默认按 `id` 升序。点击列头切换排序（升/降序互切），当前排序列头高亮。
 
 ### Toggle 交互
 
@@ -42,19 +37,13 @@ URL：`/editor/sets`，无 hash 路由。
 
 切换时短暂显示 spinner（200ms 最小展示），保存成功后消失。
 
-## 筛选栏
+## 搜索栏
 
 | 筛选 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| 搜索 | 文本输入 | 空 | 匹配 set_id、enum_name、系列名。包含即命中，不区分大小写 |
-| is_standard | chip | 全部 | true / false / 全部 |
-| is_wild | chip | 全部 | true / false / 全部 |
-| is_collectible | chip | 全部 | true / false / 全部 |
-| is_expansion | chip | 全部 | true / false / 全部 |
+| 搜索 | 文本输入 | 空 | 匹配系列名、enum_name。包含即命中，不区分大小写 |
 
-搜索框 300ms 防抖触发过滤。chip 点击即时触发。
-
-修改筛选条件时，若有未保存的 toggle 修改，先保存再执行筛选。
+即时触发过滤，无防抖。
 
 ## 自动保存
 
@@ -79,13 +68,9 @@ URL：`/editor/sets`，无 hash 路由。
 
 | 参数 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `search` | string | 空 | 匹配 set_id / enum_name / 系列名 |
-| `is_standard` | string | 空 | `true` / `false`。空 = 全部 |
-| `is_wild` | string | 空 | `true` / `false`。空 = 全部 |
-| `is_collectible` | string | 空 | `true` / `false`。空 = 全部 |
-| `is_expansion` | string | 空 | `true` / `false`。空 = 全部 |
-| `sort` | string | `release_order` | 排序字段 |
-| `order` | string | `desc` | asc / desc |
+| `search` | string | 空 | 匹配系列名、enum_name |
+| `sort` | string | `id` | 排序字段 |
+| `order` | string | `asc` | asc / desc |
 
 返回：
 
@@ -93,17 +78,12 @@ URL：`/editor/sets`，无 hash 路由。
 {
   "sets": [
     {
-      "set_id": 1952,
+      "id": 1952,
       "name": "安戈洛龟途",
       "enum_name": "THE_LOST_CITY",
       "is_wild": true,
       "is_standard": true,
-      "release_order": 1422,
-      "is_collectible": true,
-      "is_expansion": true,
-      "craftable_when_wild": false,
-      "set_filter_event": "always",
-      "standard_event": "pre_set_rotation_2027"
+      "card_count": 42
     }
   ],
   "total": 197
@@ -127,26 +107,15 @@ URL：`/editor/sets`，无 hash 路由。
 - `is_standard` 若提供，必须为 boolean
 - 不提供则不变
 
-写入方式：直接 UPDATE PG `set_registry` 表。
-
-```sql
-UPDATE set_registry
-SET is_wild = COALESCE(%s, is_wild),
-    is_standard = COALESCE(%s, is_standard)
-WHERE set_id = %s
-```
+写入方式：调用 `set_registry` 单例的 `set_wild()` / `set_standard()`。
 
 成功返回 200：
 
 ```json
-{
-  "set_id": 1952,
-  "is_wild": true,
-  "is_standard": true
-}
+{"ok": true}
 ```
 
-set_id 不存在 → 404。
+404 仅在提供了合法 bool 值且 set 不存在时返回。
 
 ## 读写边界
 
@@ -154,4 +123,5 @@ set_id 不存在 → 404。
 |----|--------|
 | `is_wild` | **编辑器（本页）** |
 | `is_standard` | **编辑器（本页）** |
+| `card_count` | **API 实时计算** — 只读展示 |
 | 其余全部列 | **流水线** — 编辑器只读展示 |

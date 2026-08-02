@@ -1,12 +1,13 @@
-# card_snapshot — 三表快照构建
+# card_snapshot — 四表快照构建
 
-管线每版本运行完成后，从 card_asset_data + card_tag + card_text 三表读取数据，构建 JSONB 快照写入 `card_snapshot` 表。
+管线每版本运行完成后，从 card_asset_data + card_set + card_tag + card_text 四表读取数据，构建 JSONB 快照写入 `card_snapshot` 表。
 
 `card_snapshot` 是管线中最后写 PG 的步骤（排在 card_text 之后），确保所有前置表数据已完整写入后再做快照。
 
 > **前置依赖**：
 > - `pipeline/version/` — version 表必须有当前版本行
 > - `pipeline/card_asset_data/` — card_asset_data 表必须有同版本数据
+> - `pipeline/card_set/` — card_set 表必须有同版本数据
 > - `pipeline/card_tag/` — card_tag 表必须有同版本数据
 > - `pipeline/card_text/` — card_text 表必须有同版本数据
 
@@ -16,6 +17,7 @@
 |--------|------|------|
 | `version_id` | PG `version` 表 | 取最新 |
 | card_asset_data | PG | 读取同版本全部行 |
+| card_set | PG | 读取同版本 `(m_id, set_id)` |
 | card_tag | PG | 读取同版本 `(dbf_id, tag_id, value)` |
 | card_text | PG | 读取同版本 `(dbf_id, text_builder_type, raw_text, html_text, plain_text, export_text)` |
 
@@ -86,7 +88,15 @@ SELECT * FROM card_text WHERE version_id = %s;
 
 按 dbf_id 索引为 `{dbf_id: {text_builder_type, raw_text, html_text, plain_text, export_text}}` dict。locale_text 列转为 `{locale: text}` dict。零行 → fatal。
 
-### 8. 构建 JSONB
+### 8. 读取 card_set
+
+```sql
+SELECT * FROM card_set WHERE version_id = %s;
+```
+
+构建 `{m_id: set_id}` dict。零行 → fatal。
+
+### 9. 构建 JSONB
 
 遍历 card_asset_data 的每行，组装 snapshot：
 
@@ -103,10 +113,11 @@ snap_data = {
     "card": card_dict,
     "tags": tags_by_card.get(m_id, {}),
     "text": text_by_card.get(m_id),
+    "set_id": set_by_card.get(m_id),
 }
 ```
 
-### 9. 写入
+### 10. 写入
 
 ```python
 INSERT INTO card_snapshot (version_id, m_id, data) VALUES %s
@@ -123,7 +134,7 @@ ON CONFLICT DO NOTHING
 
 | 级别 | 场景 |
 |------|------|
-| **fatal** | version 表无数据 / card_asset_data 无同版本数据 / card_tag 无同版本数据 / card_text 无同版本数据 / PG 连接失败 |
+| **fatal** | version 表无数据 / card_asset_data 无同版本数据 / card_set 无同版本数据 / card_tag 无同版本数据 / card_text 无同版本数据 / PG 连接失败 |
 | **error** | 行构建异常（record skipped） |
 
 ---
@@ -133,17 +144,19 @@ ON CONFLICT DO NOTHING
 - **首次运行（分区不存在）**：步骤 4 创建分区，然后写入
 - **版本更新**：新 version_id → 步骤 4 创建新分区 → 写入
 - **重复运行**：步骤 3 检测到已有数据 → 跳过
-- **部分表有数据**：三个前置表任一为零行 → fatal。快照要求三表数据完整
+- **部分表有数据**：四个前置表任一为零行 → fatal。快照要求四表数据完整
 - **card_text 某卡无数据**：该卡的 `text` 键为 null（正常现象，极少数 builder type 无匹配渲染器）
+- **card_set 含非法 m_id**：只快照 card_asset_data 中存在的合法 m_id 的 card_set 行，不存在的 m_id 忽略
 
 ## 与其他资产的关系
 
 | 资产 | 关系 |
 |------|------|
 | `pipeline/card_asset_data/` | 数据依赖——读取 card_asset_data 表 |
+| `pipeline/card_set/` | 数据依赖——读取 card_set 表 |
 | `pipeline/card_tag/` | 数据依赖——读取 card_tag 表 |
 | `pipeline/card_text/` | 数据依赖——读取 card_text 表 |
-| `recover.py` | 消费 snapshot 数据，恢复三表 |
+| `recover.py` | 消费 snapshot 数据，恢复四表 |
 | `pipeline/card_image/` | 顺序锁——card_image 依赖 card_snapshot（确保 snapshot 在卡图前完成） |
 
 ## 管道恢复策略

@@ -33,8 +33,6 @@ ctx.related             # list[int] — 关联（衍生/召唤/变形）dbf_id �
 ctx.stats             # list[dict]  — 属性 stat 列表（含条件过滤）
 ctx.identity          # list[dict]  — 身份 chip 列表
 ctx.tags              # list[dict]  — 所有 tag，含 label 富化
-ctx.status            # str         — "new" | "changed" | "unchanged"
-ctx.diff_tags         # list[dict]  — 版本间变化的 tag（仅 status=changed 时非空）
 ```
 
 ## 数据来源
@@ -47,7 +45,7 @@ FROM card_tag
 WHERE dbf_id = %s AND version_id = %s
 ```
 
-返回 `{tag_id: (origin_value, is_power_keyword, is_reference)}`，三字段全量保存。
+返回 `{tag_id: TagValue(origin_value, is_power_keyword, is_reference)}`，`TagValue` 是三字段 namedtuple，全量保存。
 
 ### asset — `card_asset_data` 表
 
@@ -65,7 +63,7 @@ SELECT * FROM card_text
 WHERE dbf_id = %s AND version_id = %s
 ```
 
-`raw_text` / `html_text` / `export_text` / `plain_text` 均保留完整 `{locale: text}`。`text_builder_name` 通过 `get_builder_type_names()` 解析。
+`raw_text` / `html_text` / `export_text` / `plain_text` 均保留完整 `{locale: text}`。`text_builder_name` 通过 `get_builder_type_names()` 解析。`api.py` 最终只返回 `zhCN` 单字符串。
 
 ### set_info — `set_registry` 表 + `tag_enum` join
 
@@ -78,7 +76,7 @@ LEFT JOIN tag_enum te ON te.value = sr.set_id
 WHERE sr.set_id = %s
 ```
 
-`name` 保留完整 `{locale: text}`。其余列为 `set_registry` 原生字段。
+`name` 保留完整 `{locale: text}`。`api.py` 最终只返回 `zhCN` 单字符串。
 ```
 
 ### version_name — `version` 表
@@ -120,7 +118,6 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 | 费用 | 48 | 非 BG 随从 |
 | 攻击力 | 47 | 卡牌类型为武器/随从/佣兵 或 value > 0 |
 | 生命值 | 45 | 卡牌类型为英雄/随从/武器/地标/佣兵 或 value > 0 |
-| 耐久度 | 54 | 卡牌类型为武器 或 value > 0 |
 | 护甲 | 292 | 卡牌类型为英雄 或 value > 0 |
 | 鲜血符文 | 2196 | value > 0 |
 | 冰霜符文 | 2197 | value > 0 |
@@ -151,14 +148,15 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 - `bitfield` → 拆位，逐个 `tag_enum` 查 label
 - 其他 → `None`
 
-## 派生属性：status / diff_tags
+## status / diff_tags（API handler 内计算）
 
-查上一个版本（`version_id - 1` 或 `ORDER BY id DESC LIMIT 2` 拿前两个），比较 tag 值：
+`status` 和 `diff_tags` 不在 `CardRecord` 上，由 `api.py` 的 handler 在请求内计算。逻辑：
 
-- 不存在上一版本 → `"new"`
-- 上一版本没这张卡 → `"new"`
+查最新两个版本（`ORDER BY id DESC LIMIT 2`），比较 tag 值：
+
+- 只有一个版本或上一版本没这张卡 → `"new"`
 - tag 值完全相同 → `"unchanged"`
-- 有差异 → `"changed"`，同时生成 `diff_tags`（每条含 `id, name, old, new, old_label, new_label`）
+- 有差异 → `"changed"`，同时生成 `diff_tags`（每条含 `id, name, old, new`，enum/bitfield 类型的 tag 额外带 `old_label, new_label`）
 
 ## 标签解析器（label resolver）
 

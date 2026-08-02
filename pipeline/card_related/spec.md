@@ -7,7 +7,7 @@
 > **前置依赖**：
 > - `infra/dbf/` — 从 dbf.unity3d 提取 asset
 > - `pipeline/version/` — version 行必须已存在
-> - `pipeline/card_raw/` — card_raw 表必须有同版本数据，用于孤儿检测
+> - `pipeline/card_asset_data/` — card_asset_data 表必须有同版本数据，用于孤儿检测
 
 ## 输入
 
@@ -15,7 +15,7 @@
 |--------|------|------|
 | RELATED_CARDS asset | `infra/dbf/` | `read_records("RELATED_CARDS")` |
 | `version_name` + `core_hash` | PG `version` 表 | 写 `pipeline_meta` 用 |
-| 有效 `dbf_id` 集合 | PG `card_raw` 表 | `SELECT dbf_id FROM card_raw WHERE version_id = %s` |
+| 有效 `dbf_id` 集合 | PG `card_asset_data` 表 | `SELECT m_id FROM card_asset_data WHERE version_id = %s` |
 
 ## 输出 — card_related 表
 
@@ -46,10 +46,10 @@ SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1;
 ### 3. 加载有效 dbf_id 集合
 
 ```sql
-SELECT dbf_id FROM card_raw WHERE version_id = %s;
+SELECT m_id FROM card_asset_data WHERE version_id = %s;
 ```
 
-构建 `set[int]` 用于孤儿检测。card_raw 无数据 → fatal。
+构建 `set[int]` 用于孤儿检测。card_asset_data 无数据 → fatal。
 
 ### 4. 解析 RELATED_CARDS
 
@@ -88,10 +88,10 @@ ON CONFLICT (table_name) DO UPDATE SET
 
 | 级别 | 场景 |
 |------|------|
-| **fatal** | version 表无数据 / RELATED_CARDS asset 缺失 / card_raw 无同版本数据 / PG 连接失败 |
-| **error** | 孤儿记录（`m_cardId` 不在 card_raw 中） |
+| **fatal** | version 表无数据 / RELATED_CARDS asset 缺失 / card_asset_data 无同版本数据 / PG 连接失败 |
+| **error** | 孤儿记录（`m_cardId` 不在 card_asset_data 中） |
 
 ## 边界情况
 
 - **某卡无关联**：该卡不产生任何行（正常，不 log）
-- **card_raw 被重建**：重跑本管道即可，TRUNCATE 自动清空旧数据
+- **card_asset_data 被重建**：重跑本管道即可，TRUNCATE 自动清空旧数据

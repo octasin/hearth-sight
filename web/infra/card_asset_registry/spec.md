@@ -66,7 +66,7 @@ class CardAssetRegistry(TomlStore):
 ## 单例
 
 ```python
-from src.infra.card_asset_registry import card_asset_registry
+from src.server.infra.card_asset_registry import card_asset_registry
 ```
 
-模块级单例。路径 `config/card_asset_registry.toml`。
+模块级单例。路径 `config/card_asset_registry.toml`，实现在 `src/server/infra/card_asset_registry.py`。
