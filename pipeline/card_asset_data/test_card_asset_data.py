@@ -223,7 +223,6 @@ class TestCreateTable:
         ddl = cur.execute.call_args[0][0]
         assert "CREATE TABLE card_asset_data" in ddl
         assert "version_id INTEGER NOT NULL" in ddl
-        assert "set_id INTEGER" in ddl
         assert "PRIMARY KEY (version_id, m_id)" in ddl
         assert "PARTITION BY LIST (version_id)" in ddl
         # Columns appear in dict insertion order: m_id, m_name, m_cost

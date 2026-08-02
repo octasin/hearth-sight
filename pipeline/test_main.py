@@ -81,3 +81,68 @@ class TestTopologicalOrder:
         step_map = {name: (display, deps, path) for name, display, deps, path in STEPS}
         order = _topological_order(step_map)
         assert order[-1] == "card_image"
+
+
+class TestTopologicalOrderEdgeCases:
+    def test_circular_dependency_raises_runtime_error(self):
+        """A→B→A cycle raises RuntimeError with a descriptive message."""
+        step_map = {
+            "A": ("Alpha", ["B"], "src.pipeline.A"),
+            "B": ("Beta", ["A"], "src.pipeline.B"),
+        }
+        with pytest.raises(RuntimeError, match="Circular dependency"):
+            _topological_order(step_map)
+
+    def test_empty_step_map_returns_empty_list(self):
+        """No steps in map → empty order."""
+        order = _topological_order({})
+        assert order == []
+
+    def test_single_node_no_dependencies(self):
+        """One step with no dependencies → single-element list."""
+        step_map = {
+            "only_step": ("Only", [], "src.pipeline.only_step"),
+        }
+        order = _topological_order(step_map)
+        assert order == ["only_step"]
+
+    def test_custom_step_map_linear_chain(self):
+        """Linear chain: C depends on B, B depends on A."""
+        step_map = {
+            "A": ("Alpha", [], "src.pipeline.A"),
+            "B": ("Beta", ["A"], "src.pipeline.B"),
+            "C": ("Gamma", ["B"], "src.pipeline.C"),
+        }
+        order = _topological_order(step_map)
+        order_idx = {name: i for i, name in enumerate(order)}
+        assert order_idx["A"] < order_idx["B"] < order_idx["C"]
+        assert set(order) == {"A", "B", "C"}
+
+    def test_custom_step_map_diamond(self):
+        """Diamond dependency: D depends on B and C, both depend on A."""
+        step_map = {
+            "A": ("Alpha", [], "src.pipeline.A"),
+            "B": ("Beta", ["A"], "src.pipeline.B"),
+            "C": ("Gamma", ["A"], "src.pipeline.C"),
+            "D": ("Delta", ["B", "C"], "src.pipeline.D"),
+        }
+        order = _topological_order(step_map)
+        order_idx = {name: i for i, name in enumerate(order)}
+        assert order_idx["A"] < order_idx["B"]
+        assert order_idx["A"] < order_idx["C"]
+        assert order_idx["B"] < order_idx["D"]
+        assert order_idx["C"] < order_idx["D"]
+        assert set(order) == {"A", "B", "C", "D"}
+
+    def test_custom_step_map_multiple_roots(self):
+        """Multiple independent root nodes."""
+        step_map = {
+            "X": ("XRay", [], "src.pipeline.X"),
+            "Y": ("Yankee", [], "src.pipeline.Y"),
+            "Z": ("Zulu", ["X", "Y"], "src.pipeline.Z"),
+        }
+        order = _topological_order(step_map)
+        order_idx = {name: i for i, name in enumerate(order)}
+        assert order_idx["X"] < order_idx["Z"]
+        assert order_idx["Y"] < order_idx["Z"]
+        assert set(order) == {"X", "Y", "Z"}

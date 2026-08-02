@@ -8,8 +8,8 @@ import src.infra.builder_type_registry as btr_mod
 
 @pytest.fixture(autouse=True)
 def clear_cache():
-    """Reset module-level cache before each test."""
-    btr_mod._cache = None
+    """Reset lru_cache before each test."""
+    get_builder_type_names.cache_clear()
 
 
 class TestGetBuilderTypeNames:

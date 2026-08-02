@@ -68,7 +68,7 @@ class TestStepConnect:
         conn.cursor.return_value.__enter__.return_value = cur
 
         with patch("src.pipeline.card_snapshot.main.get_pg_connection_with_retry", return_value=conn), \
-             patch("psycopg2.extras.register_composite"):
+             patch("src.pipeline.card_snapshot.main.register_types"):
             result = step_connect(tracker)
 
         ddl_calls = [c[0][0] for c in cur.execute.call_args_list
@@ -197,11 +197,12 @@ class TestStepWrite:
 
         cad_rows = [(320, 7, 7, {"enUS": "Fire"})]
         cad_colnames = ["version_id", "m_id", "m_ID", "m_name"]
+        set_by_card = {}
         tags_by_card = {7: {"185": 4}}
         text_by_card = {7: {"text_builder_type": 0, "raw_text": {}, "html_text": {}, "plain_text": {}, "export_text": {}}}
 
         with patch("src.pipeline.card_snapshot.main.execute_values") as mock_ev:
-            step_write(conn, 320, cad_rows, cad_colnames, tags_by_card, text_by_card, tracker)
+            step_write(conn, 320, cad_rows, cad_colnames, set_by_card, tags_by_card, text_by_card, tracker)
 
         mock_ev.assert_called_once()
         sql = mock_ev.call_args[0][1]
@@ -221,6 +222,6 @@ class TestStepWrite:
         with patch("src.pipeline.card_snapshot.main.execute_values",
                    side_effect=RuntimeError("write fail")):
             with pytest.raises(RuntimeError):
-                step_write(conn, 320, cad_rows, cad_colnames, {}, {}, tracker)
+                step_write(conn, 320, cad_rows, cad_colnames, {}, {}, {}, tracker)
 
         conn.rollback.assert_called()
