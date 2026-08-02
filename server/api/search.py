@@ -15,6 +15,37 @@ from src.infra.paths import paths
 
 router = APIRouter(prefix="/api")
 
+# 搜索分页防护——防单请求拉全库+大 offset 扫描+灾难性正则拖垮 PG
+_MAX_LIMIT = 200
+_MAX_OFFSET = 10_000
+_SEARCH_TIMEOUT_MS = 5_000  # 单次搜索查询超时（毫秒）
+
+
+def _clamp_pagination(body: dict, diagnostics: dict) -> tuple[int, int]:
+    """校验并钳制分页参数，超出范围写 warnings。"""
+    limit = body.get("limit", 50)
+    offset = body.get("offset", 0)
+    if limit > _MAX_LIMIT:
+        diagnostics.setdefault("warnings", []).append(
+            {"reason": f"limit {limit} 超出上限，已截断为 {_MAX_LIMIT}"}
+        )
+        limit = _MAX_LIMIT
+    if offset > _MAX_OFFSET:
+        diagnostics.setdefault("warnings", []).append(
+            {"reason": f"offset {offset} 超出上限，已截断为 {_MAX_OFFSET}"}
+        )
+        offset = _MAX_OFFSET
+    return limit, offset
+
+
+def _set_statement_timeout(conn):
+    """为搜索连接设置语句超时，防灾难性正则/复杂查询拖垮 PG。"""
+    cur = conn.cursor()
+    try:
+        cur.execute(f"SET LOCAL statement_timeout = {_SEARCH_TIMEOUT_MS}")
+    finally:
+        cur.close()
+
 
 # ── 辅助：TOML 展平格式 → parser 嵌套格式 ─────────────────────────────
 
@@ -35,6 +66,9 @@ def _unwrap_toml_condition(cond: dict) -> dict:
         for k in ("value", "low", "high"):
             if k in cond:
                 atom[k] = cond.pop(k)
+        # "in" op expects `values` list, TOML gives single `value`
+        if atom.get("op") == "in" and "value" in atom:
+            atom["values"] = [atom.pop("value")]
 
     # 公共 atom 字段
     for k in ("negated",):
@@ -453,8 +487,7 @@ async def cards_search(request: Request):
         where, joins, params = build_where(query_conditions, version_id)
         join_sql = "\n".join(joins)
 
-        limit = body.get("limit", 50)
-        offset = body.get("offset", 0)
+        limit, offset = _clamp_pagination(body, diagnostics)
         params["limit"] = limit
         params["offset"] = offset
 
@@ -476,6 +509,7 @@ async def cards_search(request: Request):
 
         conn = connect()
         try:
+            _set_statement_timeout(conn)
             cur = conn.cursor()
             cur.execute(id_sql, params)
             dbf_ids = [r[0] for r in cur.fetchall()]
@@ -499,6 +533,7 @@ async def cards_search(request: Request):
             table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
             conn = connect()
             try:
+                _set_statement_timeout(conn)
                 cur = conn.cursor()
                 cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
                 columns = [desc[0] for desc in cur.description]
@@ -541,6 +576,10 @@ async def cards_search(request: Request):
     order_clause, order_joins = build_order_by(order_fields, version_id, Params())
     all_join_sql = join_sql + "\n" + "\n".join(order_joins) if order_joins else join_sql
 
+    limit, offset = _clamp_pagination(body, diagnostics)
+    params["limit"] = limit
+    params["offset"] = offset
+
     sql = f"""
         SELECT cr.m_id, (cr.m_name)."zhCN" AS name,
                (SELECT ct.value FROM card_tag ct
@@ -556,17 +595,13 @@ async def cards_search(request: Request):
         LIMIT %(limit)s OFFSET %(offset)s
     """
 
-    limit = body.get("limit", 50)
-    offset = body.get("offset", 0)
-    params["limit"] = limit
-    params["offset"] = offset
-
     # 卡牌类型名映射
     from src.server.infra.tag_enum import tag_enum
     type_map = {v[0]: k for k, v in tag_enum.values("s_cardTypeNames").items()}
 
     conn = connect()
     try:
+        _set_statement_timeout(conn)
         cur = conn.cursor()
         cur.execute(sql, params)
         rows = cur.fetchall()

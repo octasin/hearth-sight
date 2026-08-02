@@ -12,6 +12,24 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
 
 from src.server.infra.card_asset_registry import card_asset_registry as _car
+
+# 正则安全限制——防灾难性回溯拖垮 PG
+_MAX_REGEX_LENGTH = 200
+# 嵌套量词模式：捕获组内含量词，自身又跟量词 → 指数级回溯
+_DANGEROUS_REGEX = re.compile(r'\([^)]*[+*?]\{[^}]*\}[^)]*\)[+*?]|\([^)]*[+*?][^)]*\)[+*?]')
+
+
+def _validate_regex(pattern: str) -> bool:
+    """检查正则是否安全可接受。拒绝过长或含嵌套量词的模式。"""
+    if len(pattern) > _MAX_REGEX_LENGTH:
+        return False
+    if _DANGEROUS_REGEX.search(pattern):
+        return False
+    try:
+        re.compile(pattern)
+    except re.error:
+        return False
+    return True
 from src.server.infra.composite_registry import composite_registry as _cr
 from src.server.infra.special_field_registry import special_field_registry as _sfr
 from src.server.infra.tag_enum import tag_enum as _te
@@ -87,12 +105,16 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
             errored = False
             try:
                 cond = _parse_unit(raw)
-            except Exception as e:
+            except Exception:
+                import logging
+                logging.getLogger("hearthstone.search").exception(
+                    "解析异常 group=%d unit=%d", gi, ui
+                )
                 errored = True
                 cond = None
                 warnings.append({
                     "group_idx": gi, "unit_idx": ui,
-                    "reason": f"解析异常: {e}",
+                    "reason": "解析失败",
                 })
             if cond is not None:
                 group_conds.append(cond)
@@ -747,9 +769,7 @@ def _parse_string_value(raw: str) -> list[StringAtom] | None:
     if s.startswith('/'):
         if s.endswith('/') and len(s) > 2:
             pattern = s[1:-1]
-            try:
-                re.compile(pattern)
-            except re.error:
+            if not _validate_regex(pattern):
                 return None
             return [StringAtom(format="regex", negated=negated, value=pattern)]
         return None  # malformed regex attempt
@@ -999,8 +1019,12 @@ def parse_order_by(units: list[dict]) -> tuple[list[OrderField], list[dict]]:
 
         try:
             resolved = _resolve_field(text)
-        except Exception as e:
-            warnings.append({"index": i, "text": text, "reason": f"解析异常: {e}"})
+        except Exception:
+            import logging
+            logging.getLogger("hearthstone.search").exception(
+                "parse_order_by 解析异常: %s", text
+            )
+            warnings.append({"index": i, "text": text, "reason": "排序字段解析失败"})
             continue
 
         if resolved is None:

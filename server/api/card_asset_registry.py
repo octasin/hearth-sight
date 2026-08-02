@@ -3,7 +3,9 @@
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from .deps import require_auth
 
 from src.server.infra.card_asset_registry import card_asset_registry
 
@@ -35,7 +37,7 @@ def get_card_asset_registry():
 
 # ── PATCH /api/card-asset-registry/{field_name} ──
 
-@router.patch("/card-asset-registry/{field_name}")
+@router.patch("/card-asset-registry/{field_name}", dependencies=[Depends(require_auth)])
 async def patch_card_asset_registry(field_name: str, request: Request):
     try:
         body = await request.json()

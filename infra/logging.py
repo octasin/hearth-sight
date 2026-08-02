@@ -137,23 +137,25 @@ def _toast(title: str, body: str):
         pass
     try:
         import subprocess
-        # Escape double-quotes for PowerShell string interpolation
-        safe_title = title.replace('"', '""')
-        safe_body = body.replace('"', '""')
+        # 用环境变量传参，彻底避免 PowerShell 字符串插值注入
+        # 双引号字符串内 $() / $env: / ` 均可被利用执行任意命令
+        env = os.environ.copy()
+        env["_TOAST_TITLE"] = title
+        env["_TOAST_BODY"] = body
         script = (
             f'[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications,'
             f' ContentType = WindowsRuntime] > $null;'
             f'$template = [Windows.UI.Notifications.ToastNotificationManager]::'
             f'GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);'
             f'$textNodes = $template.GetElementsByTagName("text");'
-            f'$textNodes.Item(0).AppendChild($template.CreateTextNode("{safe_title}")) > $null;'
-            f'$textNodes.Item(1).AppendChild($template.CreateTextNode("{safe_body}")) > $null;'
+            f'$textNodes.Item(0).AppendChild($template.CreateTextNode($env:_TOAST_TITLE)) > $null;'
+            f'$textNodes.Item(1).AppendChild($template.CreateTextNode($env:_TOAST_BODY)) > $null;'
             f'$toast = [Windows.UI.Notifications.ToastNotification]::new($template);'
             f'[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("Claude").Show($toast)'
         )
         subprocess.run(
             ["powershell", "-NoProfile", "-Command", script],
-            capture_output=True, timeout=10
+            capture_output=True, timeout=10, env=env
         )
     except Exception:
         pass

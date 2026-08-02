@@ -36,7 +36,7 @@ def diff_texts(normal: str | None, golden: str | None) -> str:
         n_text = normal[i1:i2]
         g_text = golden[j1:j2]
         if tag == "equal":
-            parts.append(n_text)
+            parts.append(_esc(n_text))
         elif n_text and g_text:
             parts.append(
                 '<span class="diff-chip">'

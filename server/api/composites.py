@@ -5,7 +5,9 @@ import tomllib
 from functools import cached_property
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from .deps import require_auth
 
 from src.infra.paths import paths
 from src.server.infra.toml_store import TomlStore
@@ -416,7 +418,7 @@ def get_schema_field(col: str):
     raise HTTPException(404, f"field '{col}' not found")
 
 
-@router.put("/composites/{col}")
+@router.put("/composites/{col}", dependencies=[Depends(require_auth)])
 async def put_schema_field(col: str, request: Request):
     """Create or update a field definition."""
     import json as _json
@@ -493,7 +495,7 @@ async def put_schema_field(col: str, request: Request):
     return {"ok": True, "col": col}
 
 
-@router.delete("/composites/{col}")
+@router.delete("/composites/{col}", dependencies=[Depends(require_auth)])
 def delete_schema_field(col: str):
     data = _schema_registry.data
     if col not in data.get("fields", {}):

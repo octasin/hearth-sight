@@ -3,7 +3,9 @@
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from .deps import require_auth
 
 from src.infra.paths import paths
 from src.infra.pg import connect
@@ -115,7 +117,7 @@ def get_set_cards(set_id: int):
 
 # ── PATCH /api/sets/{id} ────────────────────────────────────────────────────
 
-@router.patch("/sets/{set_id}")
+@router.patch("/sets/{set_id}", dependencies=[Depends(require_auth)])
 async def update_set(set_id: int, request: Request):
     try:
         body = await request.json()

@@ -147,6 +147,12 @@ def step_load_cards(event_map, tracker):
         cards.append((m_id, cleaned))
 
     tracker.info(f"Cleaned {len(cards)} cards")
+    if not cards:
+        tracker.fatal(
+            "CARD asset 无数据 — 请检查 dbf.unity3d 是否完整",
+            "card_asset_data 失败",
+            "CARD asset 返回零行，dbf.unity3d 可能已损坏或版本不兼容",
+        )
     return cards
 
 

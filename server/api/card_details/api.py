@@ -3,7 +3,9 @@
 import tomllib
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from ..deps import require_auth
 
 from src.infra.paths import paths
 from src.infra.pg import pool_connection
@@ -219,7 +221,7 @@ def get_card_detail(dbf_id: int):
         }
 
 
-@router.post("/cards/{dbf_id}/queue-regen")
+@router.post("/cards/{dbf_id}/queue-regen", dependencies=[Depends(require_auth)])
 def queue_regen(dbf_id: int):
     """Add card's dbf_id to the regeneration queue."""
     import tomli_w

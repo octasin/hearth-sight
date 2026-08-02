@@ -79,6 +79,9 @@ def run():
             tracker.info(f"[{display}] running...")
             status = _run_step(name, module_path, tracker)
             results.append((name, status))
+            if status in ("fatal", "exception"):
+                tracker.error(f"Pipeline halted — {display} 失败，后续步骤跳过")
+                break
     finally:
         _report(results, tracker)
         rotate_pipeline_logs(max_keep=5)

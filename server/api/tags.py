@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import psycopg2
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from .deps import require_auth
 
 from src.infra.paths import paths
 from src.infra.pg import connect
@@ -137,7 +139,7 @@ def get_tag(tag_id: int):
 
 # ── PATCH /api/tags/{id} ──────────────────────────────────────────────────────
 
-@router.patch("/tags/{tag_id}")
+@router.patch("/tags/{tag_id}", dependencies=[Depends(require_auth)])
 async def update_tag(tag_id: int, request: Request):
     body = await request.json()
     reg = _tag_registry
