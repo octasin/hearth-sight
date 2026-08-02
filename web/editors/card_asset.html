@@ -37,7 +37,7 @@ input, textarea { font: inherit; outline: none; }
 .search-input {
   width: 100%; max-width: 300px;
   padding: 6px 12px; border: 1px solid var(--color-border);
-  border-radius: 4px; background: rgb(220, 191, 147); font-size: var(--text-sm);
+  border-radius: 4px; background: oklch(0.83 0.06 78); font-size: var(--text-sm);
   color: var(--color-text);
 }
 .search-input:focus { outline: none; border-color: var(--color-accent); }
@@ -83,7 +83,7 @@ tr:hover td { background: var(--color-surface-hover); }
 .cell-input:hover { background: var(--color-surface-hover); }
 .cell-input:focus {
   border-color: var(--color-accent);
-  background: rgb(220, 191, 147);
+  background: oklch(0.83 0.06 78);
 }
 .cell-input::placeholder { color: var(--color-text-muted); }
 
@@ -110,7 +110,7 @@ tr:hover td { background: var(--color-surface-hover); }
 .alias-input:focus { outline: none; }
 
 /* saved flash */
-@keyframes saved-flash { from { background: rgba(74,140,63,.15); } to { background: transparent; } }
+@keyframes saved-flash { from { background: oklch(0.58 0.12 140 / 0.15); } to { background: transparent; } }
 tr.saved td { animation: saved-flash .6s ease-out; }
 </style>
 </head>

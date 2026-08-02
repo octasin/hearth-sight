@@ -28,7 +28,7 @@ body {
 .search-input {
   width: 100%; max-width: 400px;
   padding: 6px 12px; border: 1px solid var(--color-border);
-  border-radius: 4px; background: #fff; font-size: var(--text-sm);
+  border-radius: 4px; background: oklch(1 0 0); font-size: var(--text-sm);
   color: var(--color-text);
 }
 .search-input:focus { outline: none; border-color: var(--color-accent); }
@@ -50,7 +50,7 @@ th:hover { color: var(--color-text); }
 td { padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
 tr.set-row { cursor: pointer; transition: background .1s; }
 tr.set-row:hover { background: var(--color-surface-hover); }
-tr.set-row.expanded { background: rgba(0,0,0,0.03); }
+tr.set-row.expanded { background: oklch(0 0 0 / 0.03); }
 .set-name { font-weight: 500; }
 .set-enum { color: var(--color-text-muted); font-size: var(--text-xs); }
 
@@ -59,14 +59,14 @@ tr.set-row.expanded { background: rgba(0,0,0,0.03); }
 .toggle input { display: none; }
 .toggle-sw {
   width: 32px; height: 18px; border-radius: 9px;
-  background: rgba(0,0,0,0.15); position: relative;
+  background: oklch(0 0 0 / 0.15); position: relative;
   transition: background .15s; cursor: pointer; flex-shrink: 0;
 }
 .toggle-sw::after {
   content: ''; position: absolute; top: 2px; left: 2px;
   width: 14px; height: 14px; border-radius: 50%;
-  background: #fff; transition: left .15s;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+  background: oklch(1 0 0); transition: left .15s;
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.15);
 }
 .toggle input:checked + .toggle-sw { background: var(--color-accent); }
 .toggle input:checked + .toggle-sw::after { left: 16px; }
@@ -78,11 +78,11 @@ tr.set-row.expanded { background: rgba(0,0,0,0.03); }
 .card-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-width: 900px; }
 .card-cell {
   display: flex; flex-direction: column; align-items: center;
-  padding: 6px; border-radius: 6px; background: rgba(0,0,0,0.03);
+  padding: 6px; border-radius: 6px; background: oklch(0 0 0 / 0.03);
 }
 .card-cell img {
   width: 100%; aspect-ratio: 375/518; object-fit: cover;
-  border-radius: 4px; background: rgba(0,0,0,0.06);
+  border-radius: 4px; background: oklch(0 0 0 / 0.06);
 }
 .card-cell-name {
   margin-top: 6px; font-size: 11px; text-align: center;
@@ -92,7 +92,7 @@ tr.set-row.expanded { background: rgba(0,0,0,0.03); }
 .card-cell-id { font-size: 10px; color: var(--color-text-muted); }
 .card-cell-placeholder {
   width: 100%; aspect-ratio: 375/518; border-radius: 4px;
-  background: rgba(0,0,0,0.04); display: flex;
+  background: oklch(0 0 0 / 0.04); display: flex;
   align-items: center; justify-content: center;
   font-size: 10px; color: var(--color-text-muted);
 }

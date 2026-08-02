@@ -3,32 +3,33 @@
 
    所有页面必须 import 此文件。颜色/间距/圆角/字体从变量取，禁止硬编码。
    变量命名全语义化——表达用途而非色值，改色不改名。
+   颜色统一使用 oklch 色彩空间。
    ============================================================ */
 
 :root {
   /* ── 颜色：亮色主题（加深羊皮纸） ── */
-  --color-surface:            #dcbf93;
-  --color-surface-raised:     #f2e4cc;
-  --color-surface-nav:        #2c1a18;
-  --color-surface-hover:      rgba(96,67,38,.08);
-  --color-surface-dark:       #1a0e0a;
+  --color-surface:            oklch(0.83 0.06 78);
+  --color-surface-raised:     oklch(0.92 0.04 81);
+  --color-surface-nav:        oklch(0.18 0.03 20);
+  --color-surface-hover:      oklch(0.38 0.05 63 / 0.08);
+  --color-surface-dark:       oklch(0.10 0.02 23);
 
-  --color-text:               #614326;
-  --color-text-secondary:     #8b7356;
-  --color-text-muted:         rgba(96,67,38,.50);
-  --color-text-inverse:       #ffffff;
+  --color-text:               oklch(0.38 0.05 63);
+  --color-text-secondary:     oklch(0.55 0.04 71);
+  --color-text-muted:         oklch(0.38 0.05 63 / 0.5);
+  --color-text-inverse:       oklch(1 0 0);
 
-  --color-border:             rgba(96,67,38,.35);
-  --color-border-subtle:      rgba(96,67,38,.20);
+  --color-border:             oklch(0.38 0.05 63 / 0.35);
+  --color-border-subtle:      oklch(0.38 0.05 63 / 0.2);
 
-  --color-accent:             #233a6e;
-  --color-accent-highlight:   #fcd144;
+  --color-accent:             oklch(0.30 0.07 265);
+  --color-accent-highlight:   oklch(0.86 0.15 94);
 
   /* ── 颜色：状态色 ── */
-  --color-status-new:         #4a8c3f;
-  --color-status-changed:     #c2780a;
-  --color-status-error:       #e05555;
-  --color-status-pending:     rgba(96,67,38,.25);
+  --color-status-new:         oklch(0.58 0.12 140);
+  --color-status-changed:     oklch(0.60 0.13 75);
+  --color-status-error:       oklch(0.55 0.18 25);
+  --color-status-pending:     oklch(0.38 0.05 63 / 0.25);
 
   /* ── 字体 ── */
   --font-display:  'Belwe Bold', 'Georgia', serif;
@@ -56,7 +57,7 @@
   --radius-pill: 15px;
 
   /* ── 阴影 ── */
-  --shadow-card:       0 2px 8px rgba(60,30,10,.12);
-  --shadow-card-hover: 0 4px 16px rgba(60,30,10,.2);
-  --shadow-panel:      0 0 40px rgba(0,0,0,.4);
+  --shadow-card:       0 2px 8px oklch(0.25 0.03 47 / 0.12);
+  --shadow-card-hover: 0 4px 16px oklch(0.25 0.03 47 / 0.2);
+  --shadow-panel:      0 0 40px oklch(0 0 0 / 0.4);
 }

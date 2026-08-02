@@ -28,14 +28,14 @@ input { font: inherit; outline: none; }
   font-weight: normal; font-style: normal;
 }
 
-.topbar-subtitle { font-size: var(--text-xs); color: rgba(255,255,255,.45); }
+.topbar-subtitle { font-size: var(--text-xs); color: oklch(1 0 0 / 0.45); }
 .topbar-btn {
   padding: 3px 12px; border-radius: var(--radius-xs);
-  border: 1px solid rgba(255,255,255,.2);
-  color: rgba(255,255,255,.7); font-size: var(--text-xs);
+  border: 1px solid oklch(1 0 0 / 0.2);
+  color: oklch(1 0 0 / 0.7); font-size: var(--text-xs);
   transition: all .12s;
 }
-.topbar-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+.topbar-btn:hover { background: oklch(1 0 0 / 0.08); color: oklch(1 0 0); }
 
 .filter-bar { padding: 14px 32px 0; max-width: 1500px; margin: 0 auto; position: sticky; top: 40px; z-index: 20; background: var(--color-surface); }
 .search-input {
@@ -74,7 +74,7 @@ input { font: inherit; outline: none; }
 .tag-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-lg); vertical-align: middle; }
 .tag-table tbody tr { transition: background .08s; }
 .tag-table tbody tr:hover { background: var(--color-surface-hover); cursor: pointer; }
-.tag-table tbody tr.hl { background: rgba(255,213,79,.35) !important; box-shadow: inset 3px 0 0 rgba(255,180,0,.6); }
+.tag-table tbody tr.hl { background: oklch(0.88 0.14 90 / 0.35) !important; box-shadow: inset 3px 0 0 oklch(0.78 0.16 80 / 0.6); }
 
 .td-id { font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text-secondary); width: 64px; }
 .td-status { font-size: var(--text-base); white-space: nowrap; width: 80px; }

@@ -29,7 +29,7 @@ input, select, textarea { font: inherit; outline: none; }
   font-weight: normal; font-style: normal;
 }
 
-.topbar-id { font-family: var(--font-mono); font-size: var(--text-xs); color: rgba(255,255,255,.45); }
+.topbar-id { font-family: var(--font-mono); font-size: var(--text-xs); color: oklch(1 0 0 / 0.45); }
 
 .back-bar {
   display: flex; align-items: center; gap: 12px;
@@ -58,7 +58,7 @@ input, select, textarea { font: inherit; outline: none; }
 }
 .edit-input:focus { border-color: var(--color-text); box-shadow: 0 0 0 3px var(--color-surface-hover); }
 .edit-input::placeholder { color: var(--color-text-muted); }
-select.edit-input { cursor: pointer; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23614326'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px; }
+select.edit-input { cursor: pointer; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='oklch%280.38%200.05%2063%29'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px; }
 textarea.edit-input { resize: vertical; min-height: 72px; }
 
 /* alias chips */
@@ -110,7 +110,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .md-body h3 { font-size: var(--text-base); font-weight: 600; margin: 14px 0 6px; }
 .md-body p { margin: 6px 0; }
 .md-body code { font-family: var(--font-mono); font-size: .9em; background: var(--color-surface-hover); padding: 2px 6px; border-radius: 3px; }
-.md-body pre { background: var(--color-surface-dark); color: #c4b598; padding: 12px; border-radius: var(--radius-sm); overflow-x: auto; margin: 8px 0; line-height: 1.6; font-size: 12px; }
+.md-body pre { background: var(--color-surface-dark); color: oklch(0.77 0.03 83); padding: 12px; border-radius: var(--radius-sm); overflow-x: auto; margin: 8px 0; line-height: 1.6; font-size: 12px; }
 .md-body pre code { background: none; padding: 0; }
 .md-body table { border-collapse: collapse; margin: 8px 0; font-size: var(--text-sm); }
 .md-body th, .md-body td { border: 1px solid var(--color-border-subtle); padding: 5px 10px; text-align: left; }
@@ -123,9 +123,9 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 /* code refs */
 .code-section { margin-bottom: 32px; }
 .code-section-title { font-size: var(--text-sm); font-weight: 600; color: var(--color-text); margin-bottom: 10px; }
-.code-block { background: var(--color-surface-dark); color: #c4b598; padding: 14px 16px; border-radius: var(--radius-sm); overflow-x: auto; font-size: 12px; line-height: 1.8; font-family: var(--font-mono); }
+.code-block { background: var(--color-surface-dark); color: oklch(0.77 0.03 83); padding: 14px 16px; border-radius: var(--radius-sm); overflow-x: auto; font-size: 12px; line-height: 1.8; font-family: var(--font-mono); }
 .code-block span { display: block; white-space: pre; }
-.code-block .hl { background: rgba(252,209,68,.15); color: var(--color-accent-highlight); font-weight: 600; }
+.code-block .hl { background: oklch(0.86 0.15 94 / 0.15); color: var(--color-accent-highlight); font-weight: 600; }
 
 /* cards tab */
 .card-filter-sticky {
@@ -159,12 +159,12 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .card-filter-chip:hover { border-color: var(--color-border); color: var(--color-text); }
 .card-filter-chip.on { background: var(--color-text); color: var(--color-text-inverse); border-color: var(--color-text); }
 
-.badge-green { background: rgba(46,125,50,.7); }
-.badge-red { background: rgba(198,40,40,.7); }
+.badge-green { background: oklch(0.52 0.12 140 / 0.7); }
+.badge-red { background: oklch(0.48 0.18 25 / 0.7); }
 
 /* card detail drawer */
 .drawer-overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,.3);
+  position: fixed; inset: 0; background: oklch(0 0 0 / 0.3);
   z-index: 80; opacity: 0; pointer-events: none; transition: opacity .25s;
 }
 .drawer-overlay.open { opacity: 1; pointer-events: auto; }
@@ -956,12 +956,12 @@ function loadTrendChart() {
       _trendChart.setOption({
         tooltip: {
           trigger: 'axis',
-          backgroundColor: 'rgba(30,30,30,0.92)',
+          backgroundColor: 'oklch(0.18 0 0 / 0.92)',
           borderColor: 'transparent',
-          textStyle: { color: '#fff', fontSize: 12 },
+          textStyle: { color: 'oklch(1 0 0)', fontSize: 12 },
           formatter: function(params) {
             var v = versions[params[0].dataIndex];
-            var lines = ['<span style=\"font-family:monospace;font-size:11px;color:rgba(255,255,255,.5)\">' + v + '</span>'];
+            var lines = ['<span style=\"font-family:monospace;font-size:11px;color:oklch(1 0 0 / 0.5)\">' + v + '</span>'];
             var totalVal = null, totalCards = null;
             for (var i = 0; i < params.length; i++) {
               var p = params[i];
@@ -984,7 +984,7 @@ function loadTrendChart() {
         legend: {
           data: ['总数', '非零', '=1', 'distinct', '总卡数'],
           top: 4,
-          textStyle: { fontSize: 12, color: '#4a3b2a' },
+          textStyle: { fontSize: 12, color: 'oklch(0.32 0.03 65)' },
           itemWidth: 20, itemHeight: 2,
         },
         grid: { left: 52, right: 52, top: 36, bottom: 52 },
@@ -997,7 +997,7 @@ function loadTrendChart() {
             type: 'value', name: '数量',
             nameTextStyle: { fontSize: 10, color: 'var(--color-text-muted)' },
             axisLabel: { fontSize: 11, formatter: function(v) { return v >= 1000 ? (v/1000).toFixed(0)+'k' : v; } },
-            splitLine: { lineStyle: { color: 'rgba(0,0,0,0.06)' } },
+            splitLine: { lineStyle: { color: 'oklch(0 0 0 / 0.06)' } },
           },
           {
             type: 'value', name: 'distinct',
@@ -1010,33 +1010,33 @@ function loadTrendChart() {
           { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: true, moveOnMouseMove: true },
           { type: 'slider', xAxisIndex: 0, height: 20, bottom: 10,
             borderColor: 'transparent',
-            backgroundColor: 'rgba(0,0,0,0.04)',
-            fillerColor: 'rgba(74,140,63,0.12)',
-            handleStyle: { color: '#4a8c3f' },
+            backgroundColor: 'oklch(0 0 0 / 0.04)',
+            fillerColor: 'oklch(0.58 0.12 140 / 0.12)',
+            handleStyle: { color: 'oklch(0.58 0.12 140)' },
             textStyle: { fontSize: 10 },
           },
         ],
         series: [
           { name: '总数', type: 'line', data: allData, yAxisIndex: 0,
-            lineStyle: { color: '#4a8c3f', width: 1.5 }, itemStyle: { color: '#4a8c3f' },
+            lineStyle: { color: 'oklch(0.58 0.12 140)', width: 1.5 }, itemStyle: { color: 'oklch(0.58 0.12 140)' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
           },
           { name: '非零', type: 'line', data: non0Data, yAxisIndex: 0,
-            lineStyle: { color: '#b8860b', width: 1.5, type: 'dashed' }, itemStyle: { color: '#b8860b' },
+            lineStyle: { color: 'oklch(0.58 0.14 80)', width: 1.5, type: 'dashed' }, itemStyle: { color: 'oklch(0.58 0.14 80)' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
           },
           { name: '=1', type: 'line', data: eq1Data, yAxisIndex: 0,
-            lineStyle: { color: '#1e90ff', width: 1 }, itemStyle: { color: '#1e90ff' },
+            lineStyle: { color: 'oklch(0.55 0.18 255)', width: 1 }, itemStyle: { color: 'oklch(0.55 0.18 255)' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 5 },
             areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,
-              [{offset:0, color:'rgba(30,144,255,0.15)'},{offset:1, color:'rgba(30,144,255,0)'}]) },
+              [{offset:0, color:'oklch(0.55 0.18 255 / 0.15)'},{offset:1, color:'oklch(0.55 0.18 255 / 0)'}]) },
           },
           { name: 'distinct', type: 'line', data: distData, yAxisIndex: 1,
-            lineStyle: { color: '#dc143c', width: 2 }, itemStyle: { color: '#dc143c' },
+            lineStyle: { color: 'oklch(0.52 0.22 20)', width: 2 }, itemStyle: { color: 'oklch(0.52 0.22 20)' },
             symbol: 'circle', symbolSize: 3,
           },
           { name: '总卡数', type: 'line', data: totalData, yAxisIndex: 0,
-            lineStyle: { color: '#8b7bb5', width: 1.2, type: 'dashed' }, itemStyle: { color: '#8b7bb5' },
+            lineStyle: { color: 'oklch(0.56 0.09 290)', width: 1.2, type: 'dashed' }, itemStyle: { color: 'oklch(0.56 0.09 290)' },
             symbol: 'none', emphasis: { symbol: 'circle', symbolSize: 4 },
           },
         ]

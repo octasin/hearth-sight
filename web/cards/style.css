@@ -7,11 +7,11 @@
   width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center;
   border: none; background: transparent;
-  color: rgba(255,255,255,.7);
+  color: oklch(1 0 0 / 0.7);
   font-size: 20px; cursor: pointer;
   transition: color .15s;
 }
-.topbar-toggle:hover { color: #fff; }
+.topbar-toggle:hover { color: oklch(1 0 0); }
 
 .search-row {
   display: flex;
@@ -39,7 +39,7 @@
 }
 
 .topbar-title-sep {
-  color: rgba(255,255,255,.3);
+  color: oklch(1 0 0 / 0.3);
   font-size: var(--text-sm);
   margin: 0 4px;
   user-select: none;
@@ -47,7 +47,7 @@
 
 .topbar-view-title {
   font-size: var(--text-sm);
-  color: rgba(255,255,255,.8);
+  color: oklch(1 0 0 / 0.8);
   font-weight: 500;
   max-width: 300px;
   overflow: hidden;
@@ -65,7 +65,7 @@
 
 .sidebar-mask {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,.4);
+  background: oklch(0 0 0 / 0.4);
 }
 
 .view-sidebar {
@@ -113,7 +113,7 @@
 }
 .view-sidebar-item.active {
   color: var(--color-accent);
-  background: rgba(35, 58, 110, 0.08);
+  background: oklch(0.30 0.07 265 / 0.08);
   font-weight: 500;
 }
 
@@ -137,7 +137,7 @@
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
-  border-right: 1px solid rgba(255,255,255,.1);
+  border-right: 1px solid oklch(1 0 0 / 0.1);
 }
 .card-table td {
   padding: 6px 12px;
@@ -291,7 +291,7 @@
 }
 .order-chip-delete:hover {
   background: var(--color-status-error);
-  color: #fff;
+  color: oklch(1 0 0);
 }
 
 .order-add-btn {
@@ -485,16 +485,16 @@
   background: var(--color-surface);
 }
 .chip-kind-field {
-  border-color: rgba(35,58,110,.3);
-  background: rgba(35,58,110,.06);
+  border-color: oklch(0.30 0.07 265 / 0.3);
+  background: oklch(0.30 0.07 265 / 0.06);
 }
 .chip-kind-scope {
-  border-color: rgba(35,58,110,.3);
-  background: rgba(35,58,110,.06);
+  border-color: oklch(0.30 0.07 265 / 0.3);
+  background: oklch(0.30 0.07 265 / 0.06);
 }
 .chip-kind-error {
   border-color: var(--color-status-error);
-  background: rgba(224,85,85,.08);
+  background: oklch(0.55 0.18 25 / 0.08);
   color: var(--color-status-error);
 }
 
@@ -546,7 +546,7 @@
 }
 .chip-delete:hover {
   background: var(--color-status-error);
-  color: #fff;
+  color: oklch(1 0 0);
 }
 
 /* error chip 的 raw 文本 */
@@ -615,17 +615,17 @@
   border: none;
   border-radius: var(--radius-xs);
   background: var(--color-accent);
-  color: #fff;
+  color: oklch(1 0 0);
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: background .15s;
 }
 .search-btn:hover {
-  background: #1a2d5a;
+  background: oklch(0.25 0.06 265);
 }
 .search-btn:active {
-  background: #0f1e3d;
+  background: oklch(0.18 0.05 265);
 }
 
 /* ── 卡图结果 ───────────────────────────────────────────────────────── */
@@ -637,17 +637,17 @@
 
 /* badge 配色 */
 .badge-cost {
-  background: rgba(53,110,186,.5) !important;
+  background: oklch(0.50 0.12 250 / 0.5) !important;
 }
 .badge-type {
-  background: rgba(96,67,38,.55) !important;
+  background: oklch(0.38 0.05 63 / 0.55) !important;
 }
 
 /* ── 状态指示 ────────────────────────────────────────────────────────── */
 
 .nav-status {
   font-size: var(--text-xs);
-  color: rgba(255,255,255,.45);
+  color: oklch(1 0 0 / 0.45);
 }
 .nav-status.warn {
   color: var(--color-accent-highlight);
@@ -680,7 +680,7 @@
 
 .card-drawer-mask {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,.4);
+  background: oklch(0 0 0 / 0.4);
 }
 
 .card-drawer-panel {
