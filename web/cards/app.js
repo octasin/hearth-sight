@@ -33,6 +33,7 @@
   var _tableOffset = 0;
   var _tableTotal  = 0;
   var _tableLoading = false;
+  var _tableColumns = null;
   var _orderFields   = []; // [{text: "费用", desc: false}, ...]
   var _orderDragging = -1; // 拖拽中 chip 的 index
 
@@ -451,8 +452,9 @@
       _tableTotal = data.total || 0;
 
       if (_tableOffset === 0) {
+        _tableColumns = tableData.columns;
         cardGrid.style.display = 'block';
-        cardGrid.innerHTML = renderTable(tableData.columns, tableData.rows);
+        cardGrid.innerHTML = renderTable(_tableColumns, tableData.rows);
         _updateSticky();
         _setupTableScroll();
         _setupTableClick();
@@ -496,7 +498,7 @@
     if (!tbody) return;
     var h = '';
     for (var j = 0; j < rows.length; j++) {
-      h += _renderTableRow(null, rows[j]);
+      h += _renderTableRow(_tableColumns, rows[j]);
     }
     tbody.insertAdjacentHTML('beforeend', h);
     _updateSticky();
@@ -566,7 +568,11 @@
     } else {
       for (var i = 0; i < cols.length; i++) {
         var val = row[cols[i].key];
-        h += '<td>' + esc(val != null ? String(val) : '') + '</td>';
+        if (cols[i].html) {
+          h += '<td>' + (val != null ? String(val) : '') + '</td>';
+        } else {
+          h += '<td>' + esc(val != null ? String(val) : '') + '</td>';
+        }
       }
     }
     h += '</tr>';
@@ -655,6 +661,7 @@
         renderOrderChips();
       });
       chip.appendChild(delBtn);
+    }
 
       orderChips.appendChild(chip);
     }

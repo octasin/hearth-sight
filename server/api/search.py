@@ -4,6 +4,7 @@ import tomllib
 
 from fastapi import APIRouter, Request
 
+from src.server.api.text_diff import diff_texts
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
 from src.server.infra.tag_registry import tag_registry
@@ -509,9 +510,24 @@ async def cards_search(request: Request):
             finally:
                 conn.close()
 
+        # ── 列变换 ──
+        columns_config = _load_table_view_config(view.get("table_config", view_id))
+        for col in columns_config:
+            transform = col.get("transform")
+            if transform == "text_diff":
+                sources = col.get("diff_sources", [])
+                if len(sources) == 2:
+                    normal_key, golden_key = sources
+                    for row in rows:
+                        row[col["key"]] = diff_texts(
+                            row.get(normal_key), row.get(golden_key)
+                        )
+                        row.pop(normal_key, None)
+                        row.pop(golden_key, None)
+
         return {
             "table": {
-                "columns": _load_table_view_config(view.get("table_config", view_id)),
+                "columns": columns_config,
                 "rows": rows,
             },
             "total": total,

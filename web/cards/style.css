@@ -171,6 +171,39 @@
   color: var(--color-text);
 }
 
+/* ── 文本差异 chip ──────────────────────────────────────────────────────── */
+
+.diff-chip {
+  display: inline;
+  vertical-align: baseline;
+}
+
+.diff-chip-item {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border-radius: 3px;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: pre-wrap;
+}
+
+.diff-chip-item.diff-normal {
+  /* 中性灰调，高亮度接近底色，视觉退后 */
+  background: oklch(0.95 0.005 90);
+  border: 1px solid oklch(0.85 0.01 90 / 40%);
+  color: oklch(0.5 0.005 90);
+}
+
+.diff-chip-item.diff-golden {
+  /* 金色：高亮度暖金底 + 同色系中暗文字 */
+  background: oklch(0.95 0.08 88);
+  border: 1px solid oklch(0.85 0.1 88);
+  color: oklch(0.5 0.08 88);
+  font-weight: 600;
+}
+
 /* ── 排序面板 ──────────────────────────────────────────────────────────── */
 
 .order-panel {
