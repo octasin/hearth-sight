@@ -1,6 +1,6 @@
 """Tests for version history diff — pure-function comparison helpers.
 
-Mock tag_enum / set_registry to avoid PG connections.
+Mock resolve_tag_label_joined to avoid PG connections.
 """
 
 from types import SimpleNamespace
@@ -27,99 +27,84 @@ _TAG_META = {
 }
 
 
+def _null_label(tag_id: int, value):
+    return None
+
+
 # ── _diff_tags ──────────────────────────────────────────────────────────────
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_only_changed():
     """Same value → excluded; different → included; new → included."""
     old = {48: 3, 202: 4}
     new = {48: 3, 202: 5, 199: 7}  # 48 same, 202 changed, 199 added
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
 
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert len(result) == 2
     ids = {r["tag_id"] for r in result}
     assert ids == {202, 199}
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_removed():
     """Tag present only in old → included as changed (new_value=None)."""
     old = {48: 3}
     new = {}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert len(result) == 1
     assert result[0]["tag_id"] == 48
     assert result[0]["old_value"] == 3
     assert result[0]["new_value"] is None
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_no_changes_empty():
     """All tags identical → empty result."""
     old = {48: 3, 202: 4}
     new = {48: 3, 202: 4}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert result == []
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_metadata_populated():
     """Tag result has name, display_name, type from tag_registry."""
     old = {}
     new = {48: 3}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert result[0]["name"] == "COST"
     assert result[0]["display_name"] == "费用"
     assert result[0]["type"] == "scalar"
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_scalar_no_label():
     """Scalar tag — old_label / new_label are None."""
     old = {48: 2}
     new = {48: 3}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert result[0]["old_label"] is None
     assert result[0]["new_label"] is None
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined",
+       lambda tid, val: "随从" if val == 4 else None)
 def test_tags_enum_resolve_label():
-    """Enum tag — label resolved via tag_enum.get_label."""
+    """Enum tag — label resolved via resolve_tag_label_joined."""
     old = {}
     new = {202: 4}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: "随从" if val == 4 else None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert result[0]["new_label"] == "随从"
     assert result[0]["old_label"] is None
 
 
+@patch("src.server.infra.tag_label.resolve_tag_label_joined", _null_label)
 def test_tags_unknown_tag_id_metadata():
     """Tag id not in tag_registry → empty name/display_name, type 'unknown'."""
     old = {}
     new = {99999: 1}
-    mock_te = SimpleNamespace()
-    mock_te.get_label = lambda v, val: None
-    mock_te.parse_bitfield = lambda v, val: []
-
-    result = _diff_tags(old, new, _TAG_META, mock_te)
+    result = _diff_tags(old, new, _TAG_META)
     assert result[0]["name"] == ""
     assert result[0]["display_name"] == ""
     assert result[0]["type"] == "unknown"
