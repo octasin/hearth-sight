@@ -230,7 +230,7 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 
 **字符级 diff**（`text_diff.py` → `diff_version_text()`）：
 - **text 字段**：`html_text` / `raw_text` / `plain_text` / `export_text` 的变更经过字符级 `SequenceMatcher` diff
-- **asset 字段**：`string` / `locale_string` 类型的字段（如 `m_name`、`m_noteMiniGuid`）同样经过字符级 diff
+- **asset 字段**：`string` / `locale_string` 类型的字段（如 `m_name`）经过字符级 diff；`m_noteminiguid` 跳过，仅显示原始值对比
 - `number` 类型字段不生成 `diff_html`，仅返回 `old_value` / `new_value`
 - 输出合并后的 HTML 字符串存入 `diff_html` 字段，保留 new 版本的 `<b>/<i>` 标签
 - 差异段用 `<span class="diff-chip"><span class="diff-chip-item diff-old">旧</span><span class="diff-chip-item diff-new">新</span></span>` 标记
@@ -238,9 +238,11 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 - 与金卡文本 diff（`diff_html_text`）共享底层 diff 引擎（`_strip_tags` / `_build_segments` / `_merge_short_gaps`），使用独立的 CSS class（`diff-old` / `diff-new` vs `diff-normal` / `diff-golden`）
 
 **前端交互**：
-- 版本历史默认全部展开（`history-entry.open`）
-- 顶部提供「全部折叠/全部展开」切换按钮
-- Set section 仅在有变化时渲染（`changed: false` 时从 history entry 中省略）
+- 版本历史以紧凑统一表格展示，列：`版本 | 来源 | 字段 | 值比较`
+- 版本列通过 rowspan 合并同版本对的行，block 间用分隔线区分
+- 变更条目分两类：**Base**（Card Asset: `m_noteminiguid` / `m_name`；Set: `set id`；Card Text: `m_cardtextbuildertype` / `raw_text` / `html_text`）和 **Tag**（所有 tag 变更）
+- 切换到「版本差异」或「版本历史」tab 时左侧卡图面板自动隐藏，表格撑满全宽
+- 无折叠交互，所有变更直接可见
 
 ### 纯函数 vs 集成测试
 
