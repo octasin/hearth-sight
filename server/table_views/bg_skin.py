@@ -5,16 +5,17 @@
 """
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 # 皮肤 → 父英雄: tag 2039
 # 父英雄 → 各项属性 tags
 PARENT_TAG_IDS = [
-    3166, 3167,                # duos_exclusive, duos_disabled
+    GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
     # 种族池 boolean（顺序必须与 PG 函数 CONCAT 顺序一致）
     2347, 1688, 1595, 1593, 1592, 1845, 2272, 1594, 1591, 2630, 1596, 3436,
-    2703, 3131, 3132, 3133,    # 禁用种族 enum_set
-    292, 2954, 3206,           # 护甲值
-    380, 1078, 2153,           # 技能卡引用
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
+    GameTag.ARMOR, GameTag.BG_LOW_ARMOR, GameTag.BG_DUOS_ARMOR,           # 护甲值
+    GameTag.HERO_POWER, GameTag.BG_HERO_COST, GameTag.BG_SKIN_PARENT,           # 技能卡引用
 ]
 
 # 种族池顺序必须与 PG 函数中 CONCAT 的 CASE WHEN 顺序完全一致
@@ -49,9 +50,9 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
     for pid in parent_ids:
         pt = parent_tags.get(pid, {})
-        hp = pt.get(380, 0) or 0
-        hover = pt.get(1078, 0) or 0
-        transformed = pt.get(2153, 0) or 0
+        hp = pt.get(GameTag.HERO_POWER, 0) or 0
+        hover = pt.get(GameTag.BG_HERO_COST, 0) or 0
+        transformed = pt.get(GameTag.BG_SKIN_PARENT, 0) or 0
         if hp:
             hp_ids.add(hp)
         if hover:
@@ -104,9 +105,9 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         pt = parent_tags.get(pid, {}) if pid else {}
 
         # 分类
-        if pt.get(3166, 0):
+        if pt.get(GameTag.BG_DUOS_EXCLUSIVE, 0):
             cat = '<span class="cat-chip cat-duos">duos</span>'
-        elif pt.get(3167, 0):
+        elif pt.get(GameTag.BG_DUOS_DISABLED, 0):
             cat = '<span class="cat-chip cat-solos">solos</span>'
         else:
             cat = '<span class="cat-chip cat-all">all</span>'
@@ -133,20 +134,20 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # 护甲
-        armor = pt.get(292, 0) or 0
-        low_armor = pt.get(2954, 0) or 0
-        duos_armor = pt.get(3206, 0) or 0
+        armor = pt.get(GameTag.ARMOR, 0) or 0
+        low_armor = pt.get(GameTag.BG_LOW_ARMOR, 0) or 0
+        duos_armor = pt.get(GameTag.BG_DUOS_ARMOR, 0) or 0
 
         # 英雄技能
-        hp_id = pt.get(380, 0) or 0
+        hp_id = pt.get(GameTag.HERO_POWER, 0) or 0
         hp_name = (hp_names.get(hp_id) or ("", ""))[0] or ""
         hp_cost = hp_costs.get(hp_id, 0) or 0
         hp_text = hp_texts.get(hp_id, "") or ""
 
         # 描述: 技能文本 + （可选）升级/变形后技能
         desc = hp_text
-        hover_id = pt.get(1078, 0) or 0
-        transformed_hero = pt.get(2153, 0) or 0
+        hover_id = pt.get(GameTag.BG_HERO_COST, 0) or 0
+        transformed_hero = pt.get(GameTag.BG_SKIN_PARENT, 0) or 0
 
         if hover_id:
             hover_name = (hover_names.get(hover_id) or ("", ""))[0] or ""

@@ -1,6 +1,7 @@
 """bg_quests.py — card_view_bg_quests 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 # 种族池 boolean tag → 标签名（按 card_race.sort_order 排序）
 # ban 列 tag → 列名后缀，按 card_race.sort_order
@@ -20,7 +21,7 @@ BAN_COLS = [
 TAG_IDS = (
     list(common.BOUND_LABELS.keys())
     + common.BANNED_TAG_IDS
-    + [2674, 2795, 535, 2642]        # 最小值, 最大值, 基础值, 系数
+    + [GameTag.BG_QUEST_TRIBE_COEFFICIENT, GameTag.BG_REWARD_COEFFICIENT, GameTag.QUEST_PROGRESS_TOTAL, GameTag.BG_QUEST_BASE_COEFFICIENT]        # 最小值, 最大值, 基础值, 系数
     + [t for _, t in BAN_COLS]       # ban 系数
 )
 
@@ -70,8 +71,8 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "禁用种族": banned_races,
             "最小值": t.get(2674),        # 无 tag 留空
             "最大值": t.get(2795),        # 无 tag 留空
-            "基础值": t.get(535, 0) or 0,
-            "系数": f'{t[2642]}%' if t.get(2642) is not None else "",
+            "基础值": t.get(GameTag.QUEST_PROGRESS_TOTAL, 0) or 0,
+            "系数": f'{t[GameTag.BG_QUEST_BASE_COEFFICIENT]}%' if t.get(2642) is not None else "",
             **ban_values,
             "描述": texts.get(dbf) or "",
         })

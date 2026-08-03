@@ -1,15 +1,16 @@
 """all_cards.py — card_view_all_cards 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 
 # 所需 tag_id 列表
 TAG_IDS = [
-    48, 47, 45, 292,          # cost, atk, health, armor
-    199, 202, 203, 200,       # class, card_type, rarity, race
-    476, 1635,                # multi_class, spell_school
-    1440, 2196, 2197, 2198,   # tech_level, blood, frost, unholy
-    2954, 3206,               # bg_low_armor, bg_duos_armor
+    GameTag.COST, GameTag.ATK, GameTag.HEALTH, GameTag.ARMOR,          # cost, atk, health, armor
+    GameTag.CLASS, GameTag.CARD_TYPE, GameTag.RARITY, GameTag.RACE,       # class, card_type, rarity, race
+    GameTag.MULTI_CLASS, GameTag.SPELL_SCHOOL,                # multi_class, spell_school
+    GameTag.TECH_LEVEL, GameTag.DK_BLOOD, GameTag.DK_FROST, GameTag.DK_UNHOLY,   # tech_level, blood, frost, unholy
+    GameTag.BG_LOW_ARMOR, GameTag.BG_DUOS_ARMOR,               # bg_low_armor, bg_duos_armor
 ]
 
 
@@ -34,21 +35,21 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         ct = t.get(202)
         rv = t.get(203)
         cv = t.get(199)
-        mc = t.get(476, 0) or 0
+        mc = t.get(GameTag.MULTI_CLASS, 0) or 0
         race_v = t.get(200)
         ss = t.get(1635)
 
         # ── stats ──
-        blood = t.get(2196, 0) or 0
-        frost = t.get(2197, 0) or 0
-        unholy = t.get(2198, 0) or 0
-        tech = t.get(1440, 0) or 0
-        cost = t.get(48, 0) or 0
-        atk = t.get(47, 0) or 0
-        hp = t.get(45, 0) or 0
-        armor = t.get(292, 0) or 0
-        low_a = t.get(2954, 0) or 0
-        duos_a = t.get(3206, 0) or 0
+        blood = t.get(GameTag.DK_BLOOD, 0) or 0
+        frost = t.get(GameTag.DK_FROST, 0) or 0
+        unholy = t.get(GameTag.DK_UNHOLY, 0) or 0
+        tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+        cost = t.get(GameTag.COST, 0) or 0
+        atk = t.get(GameTag.ATK, 0) or 0
+        hp = t.get(GameTag.HEALTH, 0) or 0
+        armor = t.get(GameTag.ARMOR, 0) or 0
+        low_a = t.get(GameTag.BG_LOW_ARMOR, 0) or 0
+        duos_a = t.get(GameTag.BG_DUOS_ARMOR, 0) or 0
 
         parts = []
         if blood:

@@ -1,8 +1,9 @@
 """bg_darkmoon.py — card_view_bg_darkmoon 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
-TAG_IDS = [1735, 1440, 202, 47, 45]   # 宝藏等级, 星级, card_type, 攻击, 生命
+TAG_IDS = [GameTag.BG_DARKMOON_POOL, GameTag.TECH_LEVEL, GameTag.CARD_TYPE, GameTag.ATK, GameTag.HEALTH]   # 宝藏等级, 星级, card_type, 攻击, 生命
 
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -19,14 +20,14 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # 攻击/生命仅在 card_type = 4 (minion) 时显示
-        is_minion = t.get(202, 0) == 4
+        is_minion = t.get(GameTag.CARD_TYPE, 0) == 4
 
         rows.append({
             "dbf_id": dbf,
             "guid": nm[1] or "",
             "名称": nm[0] or "",
-            "宝藏等级": t.get(1735, 0) or 0,
-            "星级": t.get(1440, 0) or 0,
+            "宝藏等级": t.get(GameTag.BG_DARKMOON_POOL, 0) or 0,
+            "星级": t.get(GameTag.TECH_LEVEL, 0) or 0,
             "攻击": t.get(47) if is_minion else None,
             "生命": t.get(45) if is_minion else None,
             "卡牌描述": texts.get(dbf) or "",

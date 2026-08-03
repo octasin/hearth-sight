@@ -1,17 +1,18 @@
 """bg_heroes.py — card_view_bg_heroes 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 
 TAG_IDS = [
-    3166, 3167,                # duos_exclusive, duos_disabled
+    GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    2703, 3131, 3132, 3133,    # 禁用种族 enum_set
-    292, 2954, 3206,           # 护甲
-    380,                       # 英雄技能 tag
-    1078,                      # 升级技能 tag
-    2153,                      # 变形英雄 tag
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
+    GameTag.ARMOR, GameTag.BG_LOW_ARMOR, GameTag.BG_DUOS_ARMOR,           # 护甲
+    GameTag.HERO_POWER,                       # 英雄技能 tag
+    GameTag.BG_HERO_COST,                      # 升级技能 tag
+    GameTag.BG_SKIN_PARENT,                      # 变形英雄 tag
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -32,11 +33,11 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
     for dbf in dbf_ids:
         t = tags.get(dbf, {})
         if t.get(380):
-            hp_dbf_ids.add(t[380])
+            hp_dbf_ids.add(t[GameTag.HERO_POWER])
         if t.get(1078):
-            upgraded_hp_ids.add(t[1078])
+            upgraded_hp_ids.add(t[GameTag.BG_HERO_COST])
         if t.get(2153):
-            transformed_hero_ids.add(t[2153])
+            transformed_hero_ids.add(t[GameTag.BG_SKIN_PARENT])
 
     # 查变形英雄的 tag 380 → 变形英雄技能牌 dbf_id
     transformed_hp_map: dict[int, int] = {}
@@ -72,9 +73,9 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # 分类
-        if t.get(3166, 0):
+        if t.get(GameTag.BG_DUOS_EXCLUSIVE, 0):
             cat = '<span class="cat-chip cat-duos">duos</span>'
-        elif t.get(3167, 0):
+        elif t.get(GameTag.BG_DUOS_DISABLED, 0):
             cat = '<span class="cat-chip cat-solos">solos</span>'
         else:
             cat = '<span class="cat-chip cat-all">all</span>'
@@ -94,12 +95,12 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # 护甲
-        armor_6k = t.get(292, 0) or 0
-        armor_low = t.get(2954, 0) or 0
-        armor_duos = t.get(3206, 0) or 0
+        armor_6k = t.get(GameTag.ARMOR, 0) or 0
+        armor_low = t.get(GameTag.BG_LOW_ARMOR, 0) or 0
+        armor_duos = t.get(GameTag.BG_DUOS_ARMOR, 0) or 0
 
         # 英雄技能
-        hp_id = t.get(380, 0) or 0
+        hp_id = t.get(GameTag.HERO_POWER, 0) or 0
         hp_name = hp_asset.get(hp_id, ("", ""))[0] or ""
         hp_cost = hp_costs.get(hp_id, 0) or 0
         hp_text = hp_texts.get(hp_id, "")
@@ -107,14 +108,14 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         # 描述：技能描述 + 升级/变形技能
         desc_parts = [hp_text]
 
-        upgraded_id = t.get(1078, 0) or 0
+        upgraded_id = t.get(GameTag.BG_HERO_COST, 0) or 0
         if upgraded_id:
             up_name = hp_asset.get(upgraded_id, ("", ""))[0] or ""
             up_cost = hp_costs.get(upgraded_id, 0) or 0
             up_text = hp_texts.get(upgraded_id, "")
             desc_parts.append(f"{up_name} / {up_cost}费 / {up_text}")
         else:
-            th_id = t.get(2153, 0) or 0
+            th_id = t.get(GameTag.BG_SKIN_PARENT, 0) or 0
             if th_id and th_id in transformed_hp_map:
                 th_hp_id = transformed_hp_map[th_id]
                 th_name = hp_asset.get(th_hp_id, ("", ""))[0] or ""

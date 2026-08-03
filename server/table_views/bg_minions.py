@@ -1,16 +1,17 @@
 """bg_minions.py — card_view_bg_minions 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 
 TAG_IDS = [
-    3166, 3167,                # duos_exclusive, duos_disabled
-    200,                        # race
+    GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
+    GameTag.RACE,                        # race
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    2703, 3131, 3132, 3133,    # 禁用种族 enum_set
-    1440, 47, 45,              # tech_level, atk, health
-    1429, 1471,                # 金卡 (triple, base)
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
+    GameTag.TECH_LEVEL, GameTag.ATK, GameTag.HEALTH,              # tech_level, atk, health
+    GameTag.BG_TRIPLE_CARD, GameTag.BG_TRIPLE_TARGET,                # 金卡 (triple, base)
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -45,9 +46,9 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # 分类
-        if t.get(3166, 0):
+        if t.get(GameTag.BG_DUOS_EXCLUSIVE, 0):
             cat = '<span class="cat-chip cat-duos">duos</span>'
-        elif t.get(3167, 0):
+        elif t.get(GameTag.BG_DUOS_DISABLED, 0):
             cat = '<span class="cat-chip cat-solos">solos</span>'
         else:
             cat = '<span class="cat-chip cat-all">all</span>'
@@ -81,12 +82,12 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned.sort(key=lambda x: (x[1], x[2]))
         banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
-        tech = t.get(1440, 0) or 0
-        atk = t.get(47, 0) or 0
-        hp = t.get(45, 0) or 0
+        tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+        atk = t.get(GameTag.ATK, 0) or 0
+        hp = t.get(GameTag.HEALTH, 0) or 0
 
         # 金卡检查：查三连目标卡的 tag 1471 是否指回当前卡
-        triple_val = t.get(1429, 0) or 0
+        triple_val = t.get(GameTag.BG_TRIPLE_CARD, 0) or 0
         if not triple_val:
             golden_check = "无金卡"
         elif triple_tags.get(triple_val, {}).get(1471) == dbf:

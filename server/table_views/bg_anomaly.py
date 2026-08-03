@@ -1,12 +1,13 @@
 """bg_anomaly.py — card_view_bg_anomaly 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 # 种族池 boolean tag → 标签名（按 card_race.sort_order 排序）
 TAG_IDS = (
     list(common.BOUND_LABELS.keys())
     + common.BANNED_TAG_IDS
-    + [3017, 3059]                     # 刷出权重[>6k], 刷出权重[<6k]
+    + [GameTag.BG_ANOMALY_WEIGHT_HIGH, GameTag.BG_ANOMALY_WEIGHT_LOW]                     # 刷出权重[>6k], 刷出权重[<6k]
 )
 
 

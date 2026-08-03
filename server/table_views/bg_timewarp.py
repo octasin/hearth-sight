@@ -1,16 +1,17 @@
 """bg_timewarp.py — card_view_bg_timewarp 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 TAG_IDS = [
-    4466, 4467,                 # 类型：小型 / 大型
-    4462,                        # 转型
-    1440, 47, 45, 48,           # tech_level, atk, health, cost
-    202, 200,                    # 卡牌类型, 随从类型
-    4479,                        # 刷出权重
+    GameTag.BG_TIMEWARP_SMALL, GameTag.BG_TIMEWARP_LARGE,                 # 类型：小型 / 大型
+    GameTag.BG_TIMEWARP_POOL,                        # 转型
+    GameTag.TECH_LEVEL, GameTag.ATK, GameTag.HEALTH, GameTag.COST,           # tech_level, atk, health, cost
+    GameTag.CARD_TYPE, GameTag.RACE,                    # 卡牌类型, 随从类型
+    GameTag.BG_TIMEWARP_WEIGHT,                        # 刷出权重
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    2703, 3131, 3132, 3133,    # 禁用种族 enum_set
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -27,8 +28,8 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # ── 类型: 4466=小型, 4467=大型 ──
-        is_small = t.get(4466, 0) or 0
-        is_large = t.get(4467, 0) or 0
+        is_small = t.get(GameTag.BG_TIMEWARP_SMALL, 0) or 0
+        is_large = t.get(GameTag.BG_TIMEWARP_LARGE, 0) or 0
         type_parts = []
         if is_small and is_large:
             type_parts.append('<span class="type-chip type-small">小型</span>')
@@ -42,22 +43,22 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         # ── 转型: 4462 ──
         transform_str = (
             '<span class="sub-chip sub-transform">转型</span>'
-            if (t.get(4462, 0) or 0)
+            if (t.get(GameTag.BG_TIMEWARP_POOL, 0) or 0)
             else ""
         )
 
         # ── 属性值: 1440=星级, 48=费用, 47=攻击, 45=生命 ──
-        tech = t.get(1440, 0) or 0
-        cost = t.get(48, 0) or 0
-        atk = t.get(47, 0) or 0
-        hp = t.get(45, 0) or 0
+        tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+        cost = t.get(GameTag.COST, 0) or 0
+        atk = t.get(GameTag.ATK, 0) or 0
+        hp = t.get(GameTag.HEALTH, 0) or 0
         if atk > 0 or hp > 0:
             stat_str = f"{tech}星{cost}费{atk}攻{hp}血"
         else:
             stat_str = f"{tech}星{cost}费"
 
         # ── 卡牌类型: tag 202 → enum_label("s_cardTypeNames") ──
-        card_type_v = t.get(202, 0) or 0
+        card_type_v = t.get(GameTag.CARD_TYPE, 0) or 0
         if card_type_v:
             ct_label = common.enum_label("s_cardTypeNames", card_type_v)
             card_type_str = (

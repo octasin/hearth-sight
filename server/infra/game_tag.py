@@ -46,12 +46,56 @@ class GameTag(IntEnum):
 
 
     QUEST_PROGRESS_TOTAL = 535 # 任务数量要求
-    # ── BG 任务（不在 C# GAME_TAG 中）──
-    BG_QUEST_POOL = 2466  # 酒馆任务池
-    BG_REWARD_POOL = 2641  # 酒馆奖励池
-    BG_QUEST_BASE_COEFFICIENT = 2642  # 酒馆任务·基础系数
-    BG_REWARD_BASE_COEFFICIENT = 2467  # 酒馆任务·奖励基础系数
-    BG_QUEST_REWARD_WEIGHT = 2653  # 酒馆任务·奖励刷出概率
+
+    # ── BG 通用 ──
+    BG_DUOS_EXCLUSIVE = 3166
+    BG_DUOS_DISABLED = 3167
+    BG_TRIPLE_CARD = 1429
+    BG_TRIPLE_TARGET = 1471
+
+    # ── BG 英雄 / 皮肤 ──
+    HERO_POWER = 380
+    BG_HERO_COST = 1078
+    BG_SKIN_PARENT = 2153
+    BG_SKIN_HERO = 2039
+    HERO_SKIN_ID = 3564
+
+    # ── BG 伙伴 ──
+    BG_BUDDY_POOL = 2130
+
+    # ── BG 畸变 ──
+    BG_ANOMALY_WEIGHT_HIGH = 3017
+    BG_ANOMALY_WEIGHT_LOW = 3059
+
+    # ── BG 饰品 ──
+    BG_TRINKET_WEIGHT = 3443
+    BG_LESSER_TRINKET_POOL = 3519
+    BG_GREATER_TRINKET_POOL = 3524
+    BG_TRINKET_POOL = 3551
+
+    # ── BG 时空扭曲 ──
+    BG_TIMEWARP_POOL = 4462
+    BG_TIMEWARP_SMALL = 4466
+    BG_TIMEWARP_LARGE = 4467
+    BG_TIMEWARP_WEIGHT = 4479
+
+    # ── BG 禁用种族（复合 tag，不在 C# GAME_TAG 中）──
+    BG_BANNED_RACE_1 = 2703
+    BG_BANNED_RACE_2 = 3131
+    BG_BANNED_RACE_3 = 3132
+    BG_BANNED_RACE_4 = 3133
+
+    # ── BG 暗月 ──
+    BG_DARKMOON_POOL = 1735
+
+    # ── BG 任务 / 奖励 ──
+    BG_QUEST_POOL = 2466
+    BG_REWARD_POOL = 2641
+    BG_QUEST_BASE_COEFFICIENT = 2642
+    BG_REWARD_BASE_COEFFICIENT = 2467
+    BG_QUEST_REWARD_WEIGHT = 2653
+    BG_QUEST_TRIBE_COEFFICIENT = 2674
+    BG_REWARD_COEFFICIENT = 2795
 
     # 酒馆任务·种族系数（不在 C# GAME_TAG 中，按 card_race sort_order 排列）
     BG_QUEST_NO_UNDEAD = 2652    # 亡灵

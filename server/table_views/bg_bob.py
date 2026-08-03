@@ -1,8 +1,9 @@
 """bg_bob.py — card_view_bg_bob 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
-TAG_IDS = [203]   # rarity
+TAG_IDS = [GameTag.RARITY]   # rarity
 
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:

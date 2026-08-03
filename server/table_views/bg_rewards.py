@@ -1,6 +1,7 @@
 """bg_rewards.py — card_view_bg_rewards 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 # 种族池 boolean tag → 标签名（按 card_race.sort_order 排序）
 # ban 列 tag → 列名后缀，按 card_race.sort_order
@@ -20,7 +21,7 @@ BAN_COLS = [
 TAG_IDS = (
     list(common.BOUND_LABELS.keys())
     + common.BANNED_TAG_IDS
-    + [2653, 2467]                    # 刷出权重, 基础系数
+    + [GameTag.BG_QUEST_REWARD_WEIGHT, GameTag.BG_REWARD_BASE_COEFFICIENT]                    # 刷出权重, 基础系数
     + [t for _, t in BAN_COLS]       # ban 权重系数
 )
 
@@ -69,7 +70,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "种族池": race_pool,
             "禁用种族": banned_races,
             "刷出权重": t.get(2653),       # 无 tag 留空
-            "基础系数": f'{t[2467]}%' if t.get(2467) is not None else "",
+            "基础系数": f'{t[GameTag.BG_REWARD_BASE_COEFFICIENT]}%' if t.get(2467) is not None else "",
             **ban_values,
             "描述": texts.get(dbf) or "",
         })

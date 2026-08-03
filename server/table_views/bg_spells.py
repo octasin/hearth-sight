@@ -1,13 +1,14 @@
 """bg_spells.py — card_view_bg_spells 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 TAG_IDS = [
-    3166, 3167,                 # 分类：duos_exclusive / duos_disabled
-    1440, 48,                   # 星级, 费用
+    GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                 # 分类：duos_exclusive / duos_disabled
+    GameTag.TECH_LEVEL, GameTag.COST,                   # 星级, 费用
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    2703, 3131, 3132, 3133,    # 禁用种族池 enum_set
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族池 enum_set
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -24,9 +25,9 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # ── 分类: 3166=双打专属, 3167=双打禁用 ──
-        if t.get(3166, 0):
+        if t.get(GameTag.BG_DUOS_EXCLUSIVE, 0):
             cat = '<span class="cat-chip cat-duos">duos</span>'
-        elif t.get(3167, 0):
+        elif t.get(GameTag.BG_DUOS_DISABLED, 0):
             cat = '<span class="cat-chip cat-solos">solos</span>'
         else:
             cat = '<span class="cat-chip cat-all">all</span>'
@@ -49,8 +50,8 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned.sort(key=lambda x: (x[1], x[2]))
         banned_str = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
-        tech = t.get(1440, 0) or 0
-        cost = t.get(48, 0) or 0
+        tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+        cost = t.get(GameTag.COST, 0) or 0
 
         rows.append({
             "dbf_id": dbf,

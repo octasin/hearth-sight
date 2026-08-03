@@ -8,6 +8,8 @@ batch 查询函数 + enum 标签函数。
 
 from typing import Any
 
+from src.server.infra.game_tag import GameTag
+
 # ── 缓存（模块级单例，由 load_caches 初始化） ──
 
 _enum_labels: dict[str, dict[int, str]] = {}
@@ -175,7 +177,10 @@ BOUND_LABELS_ORDER: list[tuple[int, str]] = [
 
 BOUND_LABELS: dict[int, str] = dict(BOUND_LABELS_ORDER)
 
-BANNED_TAG_IDS: list[int] = [2703, 3131, 3132, 3133]
+BANNED_TAG_IDS: list[int] = [
+    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2,
+    GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,
+]
 
 
 def build_race_pool(tags: dict[int, int]) -> str:

@@ -1,12 +1,13 @@
 """bg_trinkets.py — card_view_bg_trinkets 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 # 种族池 boolean tag → 标签名（按 card_race.sort_order 排序）
 TAG_IDS = (
     list(common.BOUND_LABELS.keys())
     + common.BANNED_TAG_IDS
-    + [1635, 3443, 3551, 3519, 3524]   # 类型, 子类型(3), 刷出权重
+    + [GameTag.SPELL_SCHOOL, GameTag.BG_TRINKET_WEIGHT, GameTag.BG_TRINKET_POOL, GameTag.BG_LESSER_TRINKET_POOL, GameTag.BG_GREATER_TRINKET_POOL]   # 类型, 子类型(3), 刷出权重
 )
 
 
@@ -52,11 +53,11 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # 子类型: 独立 chip，可重叠
         sub_parts = []
-        if t.get(3443, 0):
+        if t.get(GameTag.BG_TRINKET_WEIGHT, 0):
             sub_parts.append('<span class="sub-chip sub-discount">折扣</span>')
-        if t.get(3551, 0):
+        if t.get(GameTag.BG_TRINKET_POOL, 0):
             sub_parts.append('<span class="sub-chip sub-multi">多种族</span>')
-        if t.get(3519, 0):
+        if t.get(GameTag.BG_LESSER_TRINKET_POOL, 0):
             sub_parts.append('<span class="sub-chip sub-norace">无种族</span>')
         sub_chips = "".join(sub_parts)
 

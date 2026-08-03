@@ -1,9 +1,10 @@
 """hero_skin.py — card_view_hero_skin 的 Python 替代。"""
 
 from . import common
+from src.server.infra.game_tag import GameTag
 
 
-TAG_IDS = [3564, 203, 199]  # mythic, rarity, class
+TAG_IDS = [GameTag.HERO_SKIN_ID, GameTag.RARITY, GameTag.CLASS]  # mythic, rarity, class
 
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -18,7 +19,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         t = tags.get(dbf, {})
         nm = names.get(dbf, ("", ""))
 
-        mythic = t.get(3564, 0) or 0
+        mythic = t.get(GameTag.HERO_SKIN_ID, 0) or 0
         rv = t.get(203)
         cv = t.get(199)
 
