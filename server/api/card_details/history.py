@@ -22,27 +22,14 @@ def _tag_meta(tag_id: int, tag_registry_data: dict) -> dict[str, str]:
     }
 
 
-def _resolve_label(tag_id: int, value: int | None, tag_registry_data: dict, tag_enum) -> str | None:
-    if value is None:
-        return None
-    meta = _tag_meta(tag_id, tag_registry_data)
-    variant = meta["enum_ref"] or meta["bit_enum"]
-    if not variant:
-        return None
-    if meta["type"] == "bitfield":
-        bits = tag_enum.parse_bitfield(variant, value)
-        return " | ".join(b["label"] for b in bits) if bits else None
-    label = tag_enum.get_label(variant, value)
-    return label if label else None
-
-
 def _diff_tags(
     old_tags: dict[int, int],
     new_tags: dict[int, int],
     tag_registry_data: dict,
-    tag_enum,
 ) -> list[dict[str, Any]]:
     """Compare tags between two versions.  Only returns entries that changed."""
+    from src.server.infra.tag_label import resolve_tag_label_joined
+
     all_ids = set(old_tags) | set(new_tags)
     result: list[dict[str, Any]] = []
 
@@ -61,8 +48,8 @@ def _diff_tags(
             "changed": True,
             "old_value": old_val,
             "new_value": new_val,
-            "old_label": _resolve_label(tid, old_val, tag_registry_data, tag_enum),
-            "new_label": _resolve_label(tid, new_val, tag_registry_data, tag_enum),
+            "old_label": resolve_tag_label_joined(tid, old_val),
+            "new_label": resolve_tag_label_joined(tid, new_val),
         })
 
     return result
@@ -194,7 +181,6 @@ def build_history(dbf_id: int, conn) -> dict[str, Any]:
     """
     import psycopg2.extras
     from src.infra.builder_type_registry import get_builder_type_names
-    from src.server.infra.tag_enum import tag_enum
     from src.server.infra.tag_registry import tag_registry
     from src.server.infra.set_registry import set_registry
 
@@ -300,7 +286,6 @@ def build_history(dbf_id: int, conn) -> dict[str, Any]:
             tags_by_version.get(fid, {}),
             tags_by_version.get(tid, {}),
             tag_meta_data,
-            tag_enum,
         )
         asset = _diff_asset(
             asset_by_version.get(fid, {}),

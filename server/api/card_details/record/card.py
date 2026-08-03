@@ -19,8 +19,6 @@ from src.server.infra.game_tag import CardSet, CardType, GameTag
 from src.server.infra.keyword_text import keyword_text
 from src.server.infra.set_registry import set_registry
 from src.server.infra.tag_enum import tag_enum
-from src.server.infra.tag_label import resolve_tag_label
-from src.server.infra.tag_registry import tag_registry
 from .composite import Composites
 from .special import SpecialFields
 
@@ -325,39 +323,3 @@ class CardRecord:
     @cached_property
     def special(self) -> SpecialFields:
         return SpecialFields(self)
-
-    # ── 展示层 ──
-
-    @cached_property
-    def stats(self) -> list[dict[str, Any]]:
-        from ..display.stats import build_stats
-        return build_stats(self)
-
-    @cached_property
-    def identity(self) -> list[dict[str, Any]]:
-        from ..display.identity import build_identity
-        return build_identity(self)
-
-    # ── 标签富化 ──
-
-    @cached_property
-    def tags(self) -> list[dict[str, Any]]:
-        tag_meta = tag_registry.data.get("tags", {})
-        result: list[dict[str, Any]] = []
-        for tid, tag in self.raw_tags.items():
-            tid_str = str(tid)
-            meta = tag_meta.get(tid_str, {})
-            tag_type = meta.get("type", "unknown")
-            result.append({
-                "id": tid,
-                "value": tag.origin_value,
-                "is_power_keyword": tag.is_power_keyword,
-                "is_reference": tag.is_reference,
-                "name": meta.get("game_tag_name", ""),
-                "type": tag_type,
-                "enum_ref": meta.get("enum_ref") or None,
-                "bit_enum": meta.get("bit_enum") or None,
-                "display_name": meta.get("name", ""),
-                "value_label": resolve_tag_label(tid, tag.origin_value),
-            })
-        return result

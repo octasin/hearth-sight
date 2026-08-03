@@ -13,7 +13,6 @@ from src.server.api.text_diff import diff_html_text
 from src.server.infra.game_tag import CardType
 from src.server.infra.card_asset_registry import card_asset_registry as _card_asset_registry
 from src.server.infra.set_registry import set_registry as _set_registry
-from src.server.infra.tag_enum import tag_enum as _tag_enum
 from src.server.infra.tag_label import resolve_tag_label
 from src.server.infra.tag_registry import tag_registry as _tag_registry
 
@@ -124,32 +123,22 @@ def get_card_detail(dbf_id: int):
                 (dbf_id, prev_id),
             )
             if cur.fetchone():
-                cur.execute(
-                    """SELECT tag_id, origin_value FROM card_tag
-                       WHERE dbf_id = %s AND version_id = %s""",
-                    (dbf_id, prev_id),
-                )
-                prev_tags = {row[0]: row[1] for row in cur.fetchall()}
-
-                curr_tags = {tag["id"]: tag["value"] for tag in tags}
-                if curr_tags != prev_tags:
+                prev_card = CardRecord(dbf_id, prev_id, conn=conn)
+                diff = CardDiff(card, prev_card)
+                changed_entries = [t for t in diff.tags if t["changed"]]
+                if changed_entries:
                     status = "changed"
-                    for tag in tags:
-                        tid = tag["id"]
-                        old_val = prev_tags.get(tid)
-                        new_val = tag["value"]
-                        if old_val != new_val:
-                            diff_entry = {
-                                "id": tid,
-                                "name": tag["name"],
-                                "old": old_val,
-                                "new": new_val,
-                            }
-                            variant = tag.get("enum_ref") or tag.get("bit_enum")
-                            if variant:
-                                diff_entry["old_label"] = _tag_enum.get_label(variant, old_val) if old_val is not None else None
-                                diff_entry["new_label"] = _tag_enum.get_label(variant, new_val)
-                            diff_tags.append(diff_entry)
+                    diff_tags = [
+                        {
+                            "id": t["tag_id"],
+                            "name": t["name"],
+                            "old": t["old_value"],
+                            "new": t["new_value"],
+                            "old_label": t.get("old_label"),
+                            "new_label": t.get("new_label"),
+                        }
+                        for t in changed_entries
+                    ]
                 else:
                     status = "unchanged"
 

@@ -7,31 +7,9 @@ rejected units produce warnings and are excluded from output.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
 
-from src.server.infra.card_asset_registry import card_asset_registry as _car
-
-# 正则安全限制——防灾难性回溯拖垮 PG
-_MAX_REGEX_LENGTH = 200
-# 嵌套量词模式：捕获组内含量词，自身又跟量词 → 指数级回溯
-_DANGEROUS_REGEX = re.compile(r'\([^)]*[+*?]\{[^}]*\}[^)]*\)[+*?]|\([^)]*[+*?][^)]*\)[+*?]')
-
-
-def _validate_regex(pattern: str) -> bool:
-    """检查正则是否安全可接受。拒绝过长或含嵌套量词的模式。"""
-    if len(pattern) > _MAX_REGEX_LENGTH:
-        return False
-    if _DANGEROUS_REGEX.search(pattern):
-        return False
-    try:
-        re.compile(pattern)
-    except re.error:
-        return False
-    return True
-from src.server.infra.composite_registry import composite_registry as _cr
-from src.server.infra.special_field_registry import special_field_registry as _sfr
 from src.server.infra.tag_enum import tag_enum as _te
 from src.server.infra.tag_registry import tag_registry as _tr
 from src.server.search.condition import (
@@ -56,6 +34,22 @@ from src.server.search.condition import (
     TagEnumCondition,
     TagNumberCondition,
 )
+from src.server.search.field_resolver import _FieldResolved, _resolve_field
+from src.server.search.tokenizer import (
+    _KNOWN_LOCALES,
+    _QUOTE_PAIRS,
+    _find_arrow,
+    _find_colon,
+    _resolve_tag_for_hop,
+    _split_inner,
+    _strip_quotes,
+)
+from src.server.search.value_parser import (
+    _parse_boolean_value,
+    _parse_label_value,
+    _parse_string_value,
+    parse_number_value,
+)
 
 NumberAtomOp: TypeAlias = Literal["in", "gt", "gte", "lt", "lte", "between"]
 
@@ -68,22 +62,6 @@ class _ScopeMarker:
 # 内部使用的 unit 类型：Condition 或 scope 展开标记
 _Unit: TypeAlias = Condition | _ScopeMarker
 
-# ── 引号对 ────────────────────────────────────────────────────────────
-
-_QUOTE_PAIRS = {
-    '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
-    '\u201e': '\u201d', '\u00ab': '\u00bb',
-}
-
-
-def _strip_quotes(s: str) -> str:
-    """去掉首尾匹配的引号。"""
-    if len(s) < 2:
-        return s
-    for open_q, close_q in _QUOTE_PAIRS.items():
-        if s.startswith(open_q) and s.endswith(close_q):
-            return s[len(open_q):-len(close_q)]
-    return s
 
 # ── 顶层入口 ──────────────────────────────────────────────────────────
 
@@ -197,118 +175,7 @@ def _parse_unit(raw: str) -> _Unit | None:
     return _build_field(field_name, rest, locale)
 
 
-# ── Hop 语法: <- / -> ──────────────────────────────────────────────────
-
-
-def _find_arrow(text: str) -> tuple[int, str] | None:
-    """找到顶层 `->` 或 `<-` 的位置与方向。跳过引号和「」内部。"""
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch == '-' and i + 1 < n and text[i + 1] == '>':
-            return (i, "forward")
-        if ch == '<' and i + 1 < n and text[i + 1] == '-':
-            return (i, "backward")
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            i += 1
-            while i < n and text[i] != close:
-                i += 1
-            i += 1
-            continue
-        if ch == '\u300c':
-            i += 1
-            while i < n and text[i] != '\u300d':
-                i += 1
-            if i < n:
-                i += 1
-            continue
-        i += 1
-    return None
-
-
-def _resolve_tag_for_hop(name: str) -> int | None:
-    """按名字查找 tag_id（用于 hop 跳转）。查 tag_registry 的 name / aliases。
-
-    返回 tag_id 或 None（未找到）。
-    """
-    return _tr.find_tag(name)
-
-
-# ── 冒号查找 ──────────────────────────────────────────────────────────
-
-
-def _find_colon(text: str) -> int:
-    """找到顶层冒号位置（跳过引号和「」内部）。未找到返回 -1。"""
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch in (':', '\uff1a'):
-            return i
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            i += 1
-            while i < n and text[i] != close:
-                i += 1
-            i += 1
-            continue
-        if ch == '\u300c':
-            i += 1
-            while i < n and text[i] != '\u300d':
-                i += 1
-            if i < n:
-                i += 1
-            continue
-        i += 1
-    return -1
-
-
 # ── Scope ─────────────────────────────────────────────────────────────
-
-
-def _split_inner(text: str) -> list[list[str]]:
-    """在 scope 内部按空格和 & 切分为 OR/AND 分组。"""
-    groups: list[list[str]] = []
-    current: list[str] = []
-    buf: list[str] = []
-    i, n = 0, len(text)
-
-    while i < n:
-        ch = text[i]
-
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            buf.append(ch); i += 1
-            while i < n:
-                buf.append(text[i])
-                if text[i] == close:
-                    i += 1; break
-                i += 1
-            continue
-
-        if ch == '&':
-            t = ''.join(buf).strip()
-            if t: current.append(t)
-            buf = []; i += 1
-            continue
-
-        if ch == ' ':
-            t = ''.join(buf).strip()
-            if t: current.append(t)
-            if current:
-                groups.append(current)
-                current = []
-            buf = []; i += 1
-            while i < n and text[i] == ' ':
-                i += 1
-            continue
-
-        buf.append(ch); i += 1
-
-    t = ''.join(buf).strip()
-    if t: current.append(t)
-    if current: groups.append(current)
-    return groups
 
 
 def _build_scope(field_name: str, rest: str, scope_idx: int,
@@ -367,130 +234,6 @@ def _build_field(field_name: str, value: str,
 
 def _build_fulltext(value: str) -> FulltextCondition:
     return {"type": "fulltext", "value": _strip_quotes(value)}
-
-
-# ── 字段名 → 类型解析 ─────────────────────────────────────────────────
-
-
-class _FieldResolved:
-    """字段名 → 搜索 type + 上下文信息的解析结果。"""
-
-    def __init__(
-        self,
-        cond_type: str,
-        *,
-        tag_id: int | None = None,
-        db_column: str | None = None,
-        composite_label: str | None = None,
-        sources: list[dict[str, Any]] | None = None,
-        field_key: str | None = None,
-    ):
-        self.cond_type = cond_type
-        self.tag_id = tag_id
-        self.db_column = db_column
-        self.composite_label = composite_label
-        self.sources = sources
-        self.field_key = field_key
-
-
-def _resolve_field(name: str) -> _FieldResolved | None:
-    """按优先级解析字段名 → _FieldResolved。
-
-    顺序: tag_raw(tag{id}) → tag → card_asset → composite → special
-    """
-    lower = name.lower()
-
-    # 0. tag{id} → tag_raw.number
-    m = re.match(r'^tag(\d+)$', lower)
-    if m:
-        return _FieldResolved("tag_raw.number", tag_id=int(m.group(1)))
-
-    # 1. tag_registry
-    tag_id = _tr.find_tag(name)
-    if tag_id is not None:
-        tag_meta = _tr.data["tags"].get(str(tag_id), {})
-        tag_type = tag_meta.get("type", "unknown")
-
-        # type → search condition type
-        if tag_type == "bool":
-            return _FieldResolved("tag.boolean", tag_id=tag_id)
-        elif tag_type == "enum":
-            return _FieldResolved("tag.enum", tag_id=tag_id)
-        elif tag_type == "bitfield":
-            return _FieldResolved("tag.bitfield", tag_id=tag_id)
-        else:
-            # scalar, card_id, deck_id, subset_id, tag_id, unknown
-            return _FieldResolved("tag.number", tag_id=tag_id)
-
-    # 2. card_asset_registry
-    # 先尝试裸列名（大小写不敏感匹配 PG 列名）
-    bare_col = _find_bare_column(name)
-    if bare_col is not None:
-        field_meta = _car.data["fields"][bare_col]
-        asset_type = field_meta.get("type", "string")
-        return _FieldResolved(
-            _asset_cond_type(asset_type),
-            db_column=bare_col,
-        )
-
-    field_name = _car.find_field(name)
-    if field_name is not None:
-        field_meta = _car.data["fields"].get(field_name, {})
-        asset_type = field_meta.get("type", "string")
-        return _FieldResolved(
-            _asset_cond_type(asset_type),
-            db_column=field_name,
-        )
-
-    # 3. composite_registry
-    for f in _cr.data.get("fields", []):
-        if f.get("label", "").lower() == lower:
-            return _FieldResolved(
-                "composite.label",
-                composite_label=f["label"],
-                sources=f.get("sources", []),
-            )
-
-    # 4. special_field_registry
-    for field_key, finfo in _sfr.data.get("fields", {}).items():
-        if finfo.get("label", "").lower() == lower:
-            return _resolve_special(field_key, finfo)
-        for alias in finfo.get("aliases", []):
-            if alias.lower() == lower:
-                return _resolve_special(field_key, finfo)
-
-    return None
-
-
-def _find_bare_column(name: str) -> str | None:
-    """大小写不敏感匹配 card_asset_data 裸列名。未找到返回 None。"""
-    lower = name.lower()
-    for col in _car.data.get("fields", {}):
-        if col.lower() == lower:
-            return col
-    return None
-
-
-def _asset_cond_type(asset_type: str) -> str:
-    """card_asset type → Condition type。"""
-    if asset_type == "locale_string":
-        return "card_asset.locale_string"
-    elif asset_type == "number":
-        return "card_asset.number"
-    else:
-        return "card_asset.string"
-
-
-def _resolve_special(field_key: str, _finfo: dict) -> _FieldResolved:
-    """special field → Condition type 映射。"""
-    if field_key in ("classes", "race", "keywords", "ref_keywords", "set"):
-        return _FieldResolved(f"special.{field_key}", field_key=field_key)
-    elif field_key in ("standard", "wild"):
-        return _FieldResolved(f"special.{field_key}", field_key=field_key)
-    elif field_key == "plain_text":
-        return _FieldResolved("special.plain_text", field_key=field_key)
-    # fallback
-    return _FieldResolved(f"special.{field_key}", field_key=field_key)
 
 
 # ── 条件构建 ──────────────────────────────────────────────────────────
@@ -602,202 +345,6 @@ def _build_special_label(
     # fallback
     return SpecialKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
 
-
-# ── 右值解析──────────────────────────────────────────────────────────
-
-
-def parse_number_value(raw: str) -> list[NumberAtom] | None:
-    """解析数值右值 → NumberAtom 列表。
-
-    支持: n, !n, n|m|..., >n, >=n, <n, <=n, n~m, null,
-          以及 ! 前缀变体。
-    """
-    if not raw:
-        return None
-
-    # 顶层 ! 取反
-    negated = False
-    s = raw
-    if s.startswith('!') or s.startswith('\uff01'):
-        negated = True
-        s = s[1:]
-
-    if not s:
-        return None
-
-    # null
-    if s.lower() == "null":
-        return [NumberAtom(op="in", negated=negated, values=[None])]
-
-    # 比较运算符 > >= < <=
-    m = re.match(r'^(>=|<=|>|<)(.+)$', s)
-    if m:
-        _OP_MAP: dict[str, NumberAtomOp] = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
-        op = _OP_MAP[m.group(1)]
-        rest = m.group(2)
-        if not rest or not re.match(r'^\d+$', rest):
-            return None
-        return [NumberAtom(op=op, negated=negated, value=int(rest))]
-
-    # | 分割多值
-    parts = s.split("|")
-    atoms: list[NumberAtom] = []
-    for p in parts:
-        p = p.strip()
-        if not p:
-            continue
-
-        # null in multi-value
-        if p.lower() == "null":
-            atoms.append(NumberAtom(op="in", negated=negated, values=[None]))
-            continue
-
-        # ~ 范围
-        range_m = re.match(r'^(\d+)~(\d+)$', p)
-        if range_m:
-            atoms.append(NumberAtom(
-                op="between", negated=negated,
-                low=int(range_m.group(1)), high=int(range_m.group(2)),
-            ))
-            continue
-
-        # 比较运算符 > >= < <=
-        comp_m = re.match(r'^(>=|<=|>|<)(\d+)$', p)
-        if comp_m:
-            _op_map: dict[str, NumberAtomOp] = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
-            atoms.append(NumberAtom(
-                op=_op_map[comp_m.group(1)], negated=negated,
-                value=int(comp_m.group(2)),
-            ))
-            continue
-
-        # 纯数字
-        if re.match(r'^\d+$', p):
-            atoms.append(NumberAtom(op="in", negated=negated, values=[int(p)]))
-            continue
-
-        return None
-
-    if not atoms:
-        return None
-
-    # 合并 in atoms 的 values
-    return _merge_in_atoms(atoms, negated)
-
-
-def _merge_in_atoms(atoms: list[NumberAtom], default_negated: bool) -> list[NumberAtom]:
-    """合并同一 negated 状态的 in atoms 到单个 atom。"""
-    merged: list[NumberAtom] = []
-    in_vals: list[int | None] = []
-    in_neg: bool | None = None
-
-    def flush_in() -> None:
-        if in_vals or in_neg is not None:
-            merged.append(NumberAtom(
-                op="in",
-                negated=in_neg if in_neg is not None else default_negated,
-                values=list(in_vals),
-            ))
-
-    for a in atoms:
-        if a["op"] == "in":
-            if in_neg is None:
-                in_neg = a["negated"]
-            if a["negated"] == in_neg:
-                in_vals.extend(a["values"])
-            else:
-                flush_in()
-                in_vals = list(a["values"])
-                in_neg = a["negated"]
-        else:
-            flush_in()
-            in_vals = []
-            in_neg = None
-            merged.append(a)
-
-    flush_in()
-    return merged
-
-
-def _parse_label_value(raw: str) -> list[LabelAtom] | None:
-    """解析标签右值 → LabelAtom 列表。
-
-    支持: 标签名, !标签名, 标签|标签, !标签|标签
-    """
-    if not raw:
-        return None
-
-    negated = False
-    s = raw
-    if s.startswith('!') or s.startswith('\uff01'):
-        negated = True
-        s = s[1:]
-
-    s = _strip_quotes(s)
-
-    if not s:
-        return None
-
-    labels = [lbl.strip() for lbl in s.split("|") if lbl.strip()]
-    if not labels:
-        return None
-
-    return [LabelAtom(negated=negated, labels=labels)]
-
-
-def _parse_string_value(raw: str) -> list[StringAtom] | None:
-    """解析字符串右值 → StringAtom 列表。
-
-    支持: value (substring), !value, =value (exact), !=value,
-          /regex/ (regex), !/regex/
-    """
-    if not raw:
-        return None
-
-    negated = False
-    s = raw
-    if s.startswith('!') or s.startswith('\uff01'):
-        negated = True
-        s = s[1:]
-
-    if not s:
-        return None
-
-    s = _strip_quotes(s)
-
-    # regex: /pattern/
-    if s.startswith('/'):
-        if s.endswith('/') and len(s) > 2:
-            pattern = s[1:-1]
-            if not _validate_regex(pattern):
-                return None
-            return [StringAtom(format="regex", negated=negated, value=pattern)]
-        return None  # malformed regex attempt
-
-    # exact: =value
-    if s.startswith('='):
-        return [StringAtom(format="exact", negated=negated, value=s[1:])]
-
-    # substring (default)
-    return [StringAtom(format="substring", negated=negated, value=s)]
-
-
-def _parse_boolean_value(raw: str) -> bool | None:
-    """解析布尔右值 → bool。"""
-    v = raw.strip().lower()
-    if v in ("true", "1"):
-        return True
-    if v in ("false", "0"):
-        return False
-    return None
-
-
-# ── 已知 locale ───────────────────────────────────────────────────────
-
-_KNOWN_LOCALES = {
-    "zhcn", "enus", "dede", "eses", "frfr", "itit", "jajp",
-    "koko", "plpl", "ptbr", "ruru", "thth", "zhcn", "zhtw",
-}
 
 # ── Scope 展开 ────────────────────────────────────────────────────────
 
