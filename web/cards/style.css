@@ -363,6 +363,50 @@
   font-size: 14px;
 }
 
+/* ── 补全下拉 ── */
+
+.ac-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 48px;
+  min-width: 200px;
+  max-width: 360px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-card);
+  max-height: 220px;
+  overflow-y: auto;
+  z-index: 50;
+  display: none;
+}
+.ac-dropdown.show { display: block; }
+
+.ac-dropdown-item {
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  transition: background .1s;
+}
+.ac-dropdown-item:hover,
+.ac-dropdown-item.active {
+  background: var(--color-surface-hover);
+}
+.ac-dropdown-item .ac-name {
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.ac-dropdown-item .ac-type {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
 /* ── Chip 面板 ───────────────────────────────────────────────────────── */
 
 .chip-panel {

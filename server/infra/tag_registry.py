@@ -104,6 +104,38 @@ class TagRegistry(TomlStore):
 
     # ── overload ──
 
+    def prefix_search(self, prefix: str, limit: int = 8) -> list[dict]:
+        """前缀匹配字段名。返回 [{name, type, detail}]，按 name 排序。"""
+        plow = prefix.lower()
+        matches: list[dict] = []
+        seen: set[str] = set()
+
+        for tid_str, meta in self.data.get("tags", {}).items():
+            tid = int(tid_str)
+            display = meta.get("name") or meta.get("game_tag_name") or tid_str
+
+            # Collect all names for this tag (original case)
+            names: list[str] = []
+            if meta.get("name"):
+                names.append(meta["name"])
+            if meta.get("game_tag_name"):
+                names.append(meta["game_tag_name"])
+            for alias in meta.get("aliases", []):
+                if alias:
+                    names.append(alias)
+
+            for n in names:
+                if n.lower() not in seen and n.lower().startswith(plow):
+                    seen.add(n.lower())
+                    matches.append({
+                        "name": n,
+                        "type": "tag",
+                        "detail": f"tag #{tid} {display}",
+                    })
+
+        matches.sort(key=lambda m: m["name"].lower())
+        return matches[:limit]
+
     def reload(self) -> None:
         super().reload()
         try:

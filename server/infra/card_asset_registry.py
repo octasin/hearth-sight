@@ -98,6 +98,32 @@ class CardAssetRegistry(TomlStore):
 
     # ── overload ──
 
+    def prefix_search(self, prefix: str, limit: int = 8) -> list[dict]:
+        """前缀匹配字段名。返回 [{name, type, detail}]，按 name 排序。"""
+        plow = prefix.lower()
+        matches: list[dict] = []
+        seen: set[str] = set()
+
+        for field_name, meta in self.data.get("fields", {}).items():
+            names: list[str] = []
+            if meta.get("name"):
+                names.append(meta["name"])
+            for alias in meta.get("aliases", []):
+                if alias:
+                    names.append(alias)
+
+            for n in names:
+                if n.lower() not in seen and n.lower().startswith(plow):
+                    seen.add(n.lower())
+                    matches.append({
+                        "name": n,
+                        "type": "card_asset",
+                        "detail": field_name,
+                    })
+
+        matches.sort(key=lambda m: m["name"].lower())
+        return matches[:limit]
+
     def reload(self) -> None:
         super().reload()
         try:

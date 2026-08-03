@@ -59,6 +59,10 @@ from src.server.infra.tag_registry import tag_registry  # 已经是加载好的�
 **我要按名字找 tag_id**
 → `tag_registry.find("战吼")` 返回 `int | None`
 
+**我要按前缀搜索字段名（补全）**
+→ 四个 registry 都有 `prefix_search(prefix, limit=8)` → `[{name, type, detail}]`：
+  `tag_registry.prefix_search("费")` — 返回 `[{name: "费用", type: "tag", detail: "tag #48 费用"}]`
+
 **我要按名字找 card_asset 字段名**
 → `card_asset_registry.find("攻击力")` 返回 `str | None`
 

@@ -23,6 +23,7 @@
   var orderAddBtn = document.getElementById('order-add-btn');
   var orderInput = document.getElementById('order-input');
 
+  var _searchAC = null;  // SearchAutocomplete 实例
   var _lastGroups  = null;
   var _gridCtrl    = null;
   var _lastQuery   = null;
@@ -823,6 +824,9 @@
 
   // 初始化侧栏
   loadSidebar();
+
+  // ── 初始化补全下拉 ──
+  _searchAC = new SearchAutocomplete(input, document.getElementById('ac-dropdown'));
 
   // ═══════════════════════════════════════════════════════════════════
   // Drawer

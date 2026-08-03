@@ -7,6 +7,8 @@ from fastapi import APIRouter, Request
 from src.server.api.text_diff import diff_html_text
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
+from src.server.infra.composite_registry import composite_registry
+from src.server.infra.special_field_registry import special_field_registry
 from src.server.infra.tag_registry import tag_registry
 from src.server.search.parser import (
     parse, parse_order_by, _find_colon, _split_inner,
@@ -268,7 +270,110 @@ def _process_groups(raw_groups: list[list[str]]) -> dict:
     }
 
 
+def _resolve_enum_variant(field_name: str) -> str | None:
+    """解析字段名 → tag_enum variant 名。非 enum/bitfield 字段返回 None。"""
+    from src.server.search.field_resolver import _resolve_field
+
+    resolved = _resolve_field(field_name)
+    if resolved is None:
+        return None
+
+    # tag enum / bitfield
+    if resolved.tag_id is not None:
+        tag_meta = tag_registry.data["tags"].get(str(resolved.tag_id), {})
+        return tag_meta.get("enum_ref") or tag_meta.get("bit_enum") or None
+
+    # special fields → variant
+    si = resolved.field_key
+    if si == "classes":
+        return "s_classNames"
+    elif si == "race":
+        return "s_raceNames"
+    elif si in ("keywords", "ref_keywords"):
+        return "_keywords"  # 特殊标记，不走 tag_enum
+
+    return None
+
+
 # ── API ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/search/fields")
+async def search_fields(q: str = "", limit: int = 8):
+    """字段名前缀补全。依次查询 tag / card_asset / composite / special 四个 registry。
+
+    Query:
+      q: 前缀搜索词
+      limit: 最多返回条数（默认 8）
+
+    Response:
+      {"fields": [{"name": "费用", "type": "tag", "detail": "tag #48 COST"}, ...]}
+    """
+    if not q or not q.strip():
+        return {"fields": []}
+
+    prefix = q.strip()
+    limit = max(1, min(limit, 20))
+
+    results: list[dict] = []
+    results.extend(tag_registry.prefix_search(prefix, limit))
+    results.extend(card_asset_registry.prefix_search(prefix, limit))
+    results.extend(composite_registry.prefix_search(prefix, limit))
+    results.extend(special_field_registry.prefix_search(prefix, limit))
+
+    results.sort(key=lambda m: m["name"].lower())
+    return {"fields": results[:limit]}
+
+
+@router.get("/search/values")
+async def search_values(field: str = "", q: str = "", limit: int = 8):
+    """右值 label 前缀补全。根据字段名解析 enum variant，返回匹配的 label。
+
+    Query:
+      field: 字段名（如 "职业"、"稀有度"、"法术派系"）
+      q:     前缀搜索词
+      limit: 最多返回条数（默认 8）
+
+    Response:
+      {"values": [{"label": "法师", "value": 4}, ...]}
+    """
+    if not field or not field.strip():
+        return {"values": []}
+
+    field_name = field.strip()
+    limit = max(1, min(limit, 20))
+    q_lower = (q or "").strip().lower()
+
+    variant = _resolve_enum_variant(field_name)
+    if variant is None:
+        return {"values": []}
+
+    if variant == "_keywords":
+        from src.server.infra.keyword_text import keyword_text as _kt
+        all_labels = {v.name: k for k, v in _kt._by_tag_id.items()}
+        if not q_lower:
+            results = [{"label": name, "value": tid} for name, tid in sorted(all_labels.items())[:limit]]
+        else:
+            results = [{"label": name, "value": tid}
+                       for name, tid in sorted(all_labels.items())
+                       if name.lower().startswith(q_lower)][:limit]
+        return {"values": results}
+
+    from src.server.infra.tag_enum import tag_enum
+    all_labels = tag_enum.labels(variant)
+    if not all_labels:
+        return {"values": []}
+
+    results: list[dict] = []
+    for v, locales in all_labels.items():
+        label_zh = locales.get("zhCN", "")
+        if not label_zh:
+            continue
+        if not q_lower or label_zh.lower().startswith(q_lower):
+            results.append({"label": label_zh, "value": v})
+
+    results.sort(key=lambda m: m["label"])
+    return {"values": results[:limit]}
 
 
 @router.post("/search/parse")
