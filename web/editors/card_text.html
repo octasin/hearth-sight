@@ -10,9 +10,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/tabs.css">
 <link rel="stylesheet" href="/web/shared/layout.css">
 <link rel="stylesheet" href="/web/detail/style.css">
 <link rel="stylesheet" href="/web/shared/card_grid.css">
+<link rel="stylesheet" href="/web/shared/card_drawer.css">
+<link rel="stylesheet" href="/web/shared/identity_chips.css">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -96,21 +99,17 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   background: var(--color-surface-hover); padding: 2px 8px; border-radius: var(--radius-pill);
 }
 
-/* ── Tabs ── */
+/* ── Tabs (overrides) ── */
 .detail-tabs {
-  display: flex; gap: 0;
-  border-bottom: 1px solid var(--color-border);
   padding: 0 20px;
+  border-bottom-color: var(--color-border);
   background: var(--color-surface);
 }
 .detail-tab {
-  padding: 7px 16px; cursor: pointer; user-select: none;
-  font-size: var(--text-sm); color: var(--color-text-muted);
-  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  padding: 7px 16px;
   transition: all .12s;
 }
-.detail-tab:hover { color: var(--color-text); }
-.detail-tab.active { color: var(--color-text); border-bottom-color: var(--color-text); font-weight: 500; }
+.detail-tab.active { font-weight: 500; }
 
 .tab-pane { display: none; }
 .tab-pane.active { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-height: 0; }
@@ -131,46 +130,6 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   line-height: 1.4;
 }
 .code-block .hl { background: oklch(0.86 0.15 94 / 0.25); color: var(--color-accent-highlight); display: inline-block; width: 100%; }
-
-/* card detail drawer */
-.drawer-overlay {
-  position: fixed; inset: 0; background: oklch(0 0 0 / 0.3);
-  z-index: 80; opacity: 0; pointer-events: none; transition: opacity .25s;
-}
-.drawer-overlay.open { opacity: 1; pointer-events: auto; }
-.drawer {
-  position: fixed; top: 0; right: 0; bottom: 0;
-  width: 1050px; max-width: 100vw;
-  background: var(--color-surface); color: var(--color-text);
-  z-index: 90; transform: translateX(100%);
-  transition: transform .25s ease;
-  display: flex; flex-direction: column;
-  box-shadow: var(--shadow-panel);
-}
-.drawer.open { transform: translateX(0); }
-.drawer-header {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-border-subtle);
-  flex-shrink: 0;
-}
-.drawer-title {
-  font-family: var(--font-display); font-size: var(--text-lg);
-  color: var(--color-text);
-}
-.drawer-close {
-  width: 32px; height: 32px; border-radius: 50%;
-  background: var(--color-surface-hover); color: var(--color-text-muted);
-  font-size: 18px; display: flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: all .15s;
-}
-.drawer-close:hover { background: var(--color-border-subtle); color: var(--color-text); }
-
-.drawer .card-detail {
-  border: none; border-radius: 0; box-shadow: none;
-  flex: 1; min-height: 0;
-}
-.drawer .card-detail-image { width: 300px; }
 </style>
 </head>
 <body>
@@ -231,6 +190,8 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   <div id="drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
 </div>
 
+<script src="/web/shared/escape.js"></script>
+<script src="/web/shared/card_drawer.js"></script>
 <script>
 // ── State ──
 var S = {
@@ -248,14 +209,23 @@ loadBtypes();
 // ── Builder types ──
 function loadBtypes() {
   fetch('/api/card-text-debug/types')
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      if (!r.ok) throw new Error('API 返回 ' + r.status);
+      return r.json();
+    })
     .then(function(data) {
-      S.btypes = data.types;
+      S.btypes = data.types || [];
       renderSidebar();
       if (initBtype != null) {
-        var found = data.types.some(function(bt) { return bt.type === initBtype; });
+        var found = S.btypes.some(function(bt) { return bt.type === initBtype; });
         if (found) selectBtype(initBtype);
       }
+    })
+    .catch(function(err) {
+      console.error('加载 builder 类型失败:', err.message);
+      S.btypes = [];
+      var el = document.getElementById('btype-list');
+      el.innerHTML = '<div style="padding:16px;color:var(--color-text-muted);font-size:var(--text-sm)">加载失败</div>';
     });
 }
 
@@ -329,7 +299,7 @@ function initCardGrid() {
         + '<div class=no-img-spacer></div>'
         + '</div></span>';
     },
-    onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
+    onClick: function(c) { CardDrawer.open(c.dbf_id); },
     onContextMenu: function(c) { window.open('/web/detail/index.html?dbf=' + c.dbf_id, '_blank'); },
     scrollContainer: document.getElementById('images-scroll'),
   });
@@ -410,42 +380,7 @@ function showDetail(show) {
 }
 
 // ── Card detail drawer ──
-var drawerOverlay = document.getElementById('drawer-overlay');
-var drawer = document.getElementById('drawer');
-var drawerContent = document.getElementById('drawer-content');
-var drawerTitle = document.getElementById('drawer-title');
-
-function openCardDrawer(dbfId, cardName) {
-  drawerTitle.textContent = '#' + dbfId;
-  drawerOverlay.classList.add('open');
-  drawer.classList.add('open');
-  CardDetail.render(drawerContent, dbfId, {defaultTab: 'text'});
-}
-
-function closeCardDrawer() {
-  drawerOverlay.classList.remove('open');
-  drawer.classList.remove('open');
-  CardDetail.clear(drawerContent);
-}
-
-document.getElementById('drawer-close-btn').addEventListener('click', closeCardDrawer);
-drawerOverlay.addEventListener('click', closeCardDrawer);
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape' && drawer.classList.contains('open')) closeCardDrawer();
-});
-window.addEventListener('mousedown', function(e) {
-  if ((e.button === 3 || e.button === 4) && drawer.classList.contains('open')) {
-    e.preventDefault();
-  }
-}, {capture: true, passive: false});
-window.addEventListener('mouseup', function(e) {
-  if ((e.button === 3 || e.button === 4) && drawer.classList.contains('open')) {
-    e.preventDefault();
-    closeCardDrawer();
-  }
-}, {capture: true, passive: false});
-
-function esc(s) { var d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
+CardDrawer.init({defaultTab: 'text'});
 
 function highlightCS(code) {
   return code.split('\n').map(function(line) {

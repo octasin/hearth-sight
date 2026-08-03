@@ -133,10 +133,9 @@ tr.set-row.expanded { background: oklch(0 0 0 / 0.03); }
   </table>
 </div>
 
+<script src="/web/shared/escape.js"></script>
 <script>
 var S = { sets: [], expandedId: null };
-
-function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function toggleSet(setId, field) {
   var s = S.sets.find(function(x) { return x.id === setId; });

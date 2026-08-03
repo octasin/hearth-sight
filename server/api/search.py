@@ -8,7 +8,9 @@ from src.server.api.text_diff import diff_html_text
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
 from src.server.infra.tag_registry import tag_registry
-from src.server.search.parser import parse, parse_order_by
+from src.server.search.parser import (
+    parse, parse_order_by, _find_colon, _split_inner,
+)
 from src.server.search.sql_builder import build_where, build_order_by, Params
 from src.infra.pg import connect
 from src.infra.paths import paths
@@ -98,14 +100,6 @@ def _load_table_view_config(config_name: str) -> list[dict]:
     return columns
 
 
-# ── 常量 ───────────────────────────────────────────────────────────────────
-
-_QUOTE_PAIRS = {
-    '"': '"', '\u201c': '\u201d', '\u201d': '\u201c',
-    '\u201e': '\u201d', '\u00ab': '\u00bb',
-}
-
-
 # ── 辅助：输入格式归一化 ──────────────────────────────────────────────────
 
 
@@ -136,76 +130,7 @@ def _normalize_input(or_groups: list) -> tuple[list[list[str]], list[list[bool]]
 
 
 # ── 分类：原始字符串 → 结构化 unit（前端 chip 渲染用）───────────────────
-
-
-def _find_colon(text: str) -> int:
-    """找到顶层冒号位置（跳过引号和「」内部）。未找到返回 -1。"""
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch in (':', '\uff1a'):
-            return i
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            i += 1
-            while i < n and text[i] != close:
-                i += 1
-            i += 1
-            continue
-        if ch == '\u300c':
-            i += 1
-            while i < n and text[i] != '\u300d':
-                i += 1
-            if i < n:
-                i += 1
-            continue
-        i += 1
-    return -1
-
-
-def _split_inner(text: str) -> list[list[str]]:
-    """在 scope 内部按 & 和空格切分。"""
-    groups: list[list[str]] = []
-    current: list[str] = []
-    buf: list[str] = []
-    i, n = 0, len(text)
-
-    while i < n:
-        ch = text[i]
-
-        if ch in _QUOTE_PAIRS:
-            close = _QUOTE_PAIRS[ch]
-            buf.append(ch); i += 1
-            while i < n:
-                buf.append(text[i])
-                if text[i] == close:
-                    i += 1; break
-                i += 1
-            continue
-
-        if ch == '&':
-            t = ''.join(buf).strip()
-            if t: current.append(t)
-            buf = []; i += 1
-            continue
-
-        if ch == ' ':
-            t = ''.join(buf).strip()
-            if t: current.append(t)
-            if current:
-                groups.append(current)
-                current = []
-            buf = []; i += 1
-            while i < n and text[i] == ' ':
-                i += 1
-            continue
-
-        buf.append(ch); i += 1
-
-    t = ''.join(buf).strip()
-    if t: current.append(t)
-    if current: groups.append(current)
-    return groups
+# _find_colon / _split_inner 从 search/parser.py 导入
 
 
 def _classify(raw: str) -> dict:

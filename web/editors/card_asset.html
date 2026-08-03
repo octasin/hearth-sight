@@ -143,6 +143,7 @@ tr.saved td { animation: saved-flash .6s ease-out; }
   </table>
 </div>
 
+<script src="/web/shared/escape.js"></script>
 <script>
 // ── State ──
 let allFields = [];
@@ -270,10 +271,6 @@ function render() {
       dirtyFields.add(input.dataset.field);
     });
   });
-}
-
-function esc(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 }
 
 // ── Save ──

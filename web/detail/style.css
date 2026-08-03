@@ -195,34 +195,6 @@
 .status-badge.changed { background: oklch(0.95 0.02 80); color: oklch(0.55 0.11 75); }
 .status-badge.unchanged { background: oklch(0.97 0 0); color: oklch(0.65 0 0); }
 
-/* ── Tab bar ── */
-.detail-tabs {
-  display: flex; gap: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--color-border-subtle);
-  flex-shrink: 0;
-}
-.detail-tab {
-  padding: 8px 16px;
-  font-size: var(--text-sm); font-weight: 500;
-  color: var(--color-text-muted);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  cursor: pointer; user-select: none;
-  white-space: nowrap;
-}
-.detail-tab.active {
-  color: var(--color-text); font-weight: 600;
-  border-bottom-color: var(--color-text);
-}
-
-/* Tab content area */
-.detail-tab-content {
-  flex: 1; min-height: 0;
-  display: flex; flex-direction: column;
-  overflow: hidden;
-}
-
 /* Tab panes inside detail-tab-content */
 .cd-pane { display: none; }
 .cd-pane.active { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
@@ -253,7 +225,6 @@
   padding: 3px 12px;
   border-radius: var(--radius-pill);
   font-size: var(--text-sm); font-weight: 500;
-  color: var(--color-text);
   border: 1px solid oklch(0.38 0.05 63 / 0.12);
 }
 

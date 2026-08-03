@@ -2,12 +2,8 @@
 FastAPI server — tag editor + card browser.
 
 启动方式：
-  - 正常模式：  uv run uvicorn src.server.main:app --port 8000
-  - 调试模式：  DEBUG=1 uv run uvicorn src.server.main:app --port 8000
-    调试模式激活 /api/card-text-debug 路由（暴露服务端+反编译源码）。
+    uv run uvicorn src.server.main:app --port 8000
 """
-
-import os
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -31,10 +27,9 @@ app.include_router(card_asset_registry_router)
 app.include_router(search_router)
 app.include_router(views_router)
 
-# card-text-debug 仅在 DEBUG=1 时注册——暴露服务端+反编译源码
-if os.environ.get("DEBUG") == "1":
-    from .api.card_text_debug import router as card_text_debug_router
-    app.include_router(card_text_debug_router)
+from .api.card_text_debug import router as card_text_debug_router
+
+app.include_router(card_text_debug_router)
 
 
 @app.on_event("startup")

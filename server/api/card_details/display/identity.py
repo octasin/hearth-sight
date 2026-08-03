@@ -1,8 +1,7 @@
 """Identity chip 规则——每个 chip 用 @identity_rule 注册。
 
-颜色用 CSS oklab() 格式：bg L=0.95，color L=0.34。
-色表存 (L, a, b)，调色在 lab/sandbox/style_guide/class_colors.html，
-定稿后用脚本转成 OKLab 更新下表。
+颜色由前端 CSS class 控制，后端只传分类名和 CSS class 名。
+色值定义在 src/web/shared/identity_chips.css，改色无需动后端。
 """
 
 from __future__ import annotations
@@ -39,94 +38,24 @@ def identity_rule(fn: Callable) -> Callable:
     return fn
 
 
-# ── OKLab 颜色表：(a, b)，bg L=0.95，color L=0.34 ──
-# 2026-07-30: 从 Card_Inhand_Minion_*.png 卡框纹理自动提取
+# ── CSS class 映射 ──
 
-_CLASS_COLORS: dict[str, tuple[float, float]] = {
-    "死亡骑士": (-0.0603, -0.0485),
-    "德鲁伊":   (0.0313, 0.0601),
-    "猎人":     (-0.0603, 0.0663),
-    "法师":     (0.0009, -0.0749),
-    "圣骑士":   (0.0415, 0.1109),
-    "牧师":     (-0.0070, -0.0127),
-    "潜行者":   (0.0015, -0.0105),
-    "萨满祭司": (0.0066, -0.0766),
-    "术士":     (0.0538, -0.0471),
-    "战士":     (0.0985, 0.0586),
-    "恶魔猎手": (-0.0979, 0.1385),
-    "中立":     (0.0159, 0.0420),
-}
-
-_TYPE_COLORS: dict[str, tuple[float, float]] = {
-    "英雄":   (0.0075, 0.1313),
-    "随从":   (-0.0285, 0.0333),
-    "法术":   (-0.0342, -0.0921),
-    "武器":   (0.0629, 0.1038),
-    "地标":   (0.0177, 0.0742),
-    "英雄技能": (0.0069, 0.1125),
-}
-
-_RARITY_COLORS: dict[str, tuple[float, float]] = {
-    "免费": (0.0000, 0.0000),
-    "普通": (0.0000, 0.0000),
-    "稀有": (-0.0437, -0.0996),
-    "史诗": (0.1448, -0.1317),
-    "传说": (0.0327, 0.1233),
-}
-
-# 种族色 = 对应职业色
-_RACE_COLORS: dict[str, tuple[float, float]] = {
-    "亡灵":   (-0.0603, -0.0485),  # → 死亡骑士
-    "元素":   (0.0009, -0.0749),   # → 法师
-    "机械":   (0.0415, 0.1109),    # → 圣骑士
-    "鱼人":   (0.0066, -0.0766),   # → 萨满祭司
-    "恶魔":   (0.0538, -0.0471),   # → 术士
-    "野猪人": (0.0313, 0.0601),    # → 德鲁伊
-    "纳迦":   (-0.0979, 0.1385),   # → 恶魔猎手
-    "野兽":   (-0.0603, 0.0663),   # → 猎人
-    "龙":     (0.0985, 0.0586),    # → 战士
-    "海盗":   (0.0015, -0.0105),   # → 潜行者
-}
-
-_SCHOOL_COLORS: dict[str, tuple[float, float]] = {
-    "奥术": (0.0875, -0.0577),
-    "火焰": (0.1142, 0.0874),
-    "冰霜": (-0.0764, -0.0452),
-    "自然": (-0.1410, 0.1042),
-    "神圣": (-0.0237, 0.0729),
-    "暗影": (0.0638, -0.1697),
-    "邪能": (-0.1468, 0.1183),
-}
-
-# 系列无 per-label 色，用 rgba 兜底
-_SERIES_FALLBACK = "rgba(200,170,100,.35)"
-
-_LABEL_MAP: dict[str, dict[str, tuple[float, float]]] = {
-    "职业": _CLASS_COLORS,
-    "类型": _TYPE_COLORS,
-    "稀有度": _RARITY_COLORS,
-    "种族": _RACE_COLORS,
-    "法术派系": _SCHOOL_COLORS,
+_CATEGORY_PREFIX: dict[str, str] = {
+    "职业": "class",
+    "类型": "type",
+    "稀有度": "rarity",
+    "种族": "race",
+    "法术派系": "school",
+    "系列": "set",
 }
 
 
-def _oklab_css(l: float, a: float, b: float) -> str:
-    return f"oklab({l:.3f} {a:.3f} {b:.3f})"
-
-
-def _get_chip_colors(category: str, label: str) -> dict[str, str]:
-    """返回 chip 的 bg/color CSS oklab() 字符串。系列 fallback 到 rgba。"""
+def _chip_class(category: str, label: str) -> str:
+    """将 category + label 映射到 identity_chips.css 中的 class 名。"""
     if category == "系列":
-        return {"bg": _SERIES_FALLBACK}
-    label_map = _LABEL_MAP.get(category, {})
-    ab = label_map.get(label)
-    if ab is None:
-        return {}
-    a, b = ab
-    return {
-        "bg": _oklab_css(0.95, a, b),
-        "color": _oklab_css(0.34, a, b),
-    }
+        return "ic-set"
+    prefix = _CATEGORY_PREFIX.get(category, "")
+    return f"ic-{prefix}-{label}"
 
 
 # ── 入口 ──
@@ -142,7 +71,7 @@ def build_identity(card: CardRecord) -> list[dict[str, Any]]:
         else:
             chips.append(result)
     for c in chips:
-        c.update(_get_chip_colors(c["category"], c["label"]))
+        c["css_class"] = _chip_class(c["category"], c["label"])
     return chips
 
 

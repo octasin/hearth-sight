@@ -94,7 +94,7 @@
           if (badges && badges.length) {
             badgesHtml = '<div class="card-cell-badges">';
             for (var b = 0; b < badges.length; b++) {
-              badgesHtml += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + _esc(badges[b].text) + '</span>';
+              badgesHtml += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + esc(badges[b].text) + '</span>';
             }
             badgesHtml += '</div>';
           }
@@ -165,7 +165,7 @@
       if (!badges || !badges.length) continue;
       var html = '<div class="card-cell-badges">';
       for (var b = 0; b < badges.length; b++) {
-        html += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + _esc(badges[b].text) + '</span>';
+        html += '<span class="card-cell-badge' + (badges[b].cls ? ' ' + badges[b].cls : '') + '">' + esc(badges[b].text) + '</span>';
       }
       html += '</div>';
       cells[i].insertAdjacentHTML('afterbegin', html);
@@ -206,8 +206,6 @@
   };
 
   // ── Helpers ──
-  function _esc(s) { var d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
-
   function findScrollParent(el) {
     while (el && el !== document.documentElement) {
       var s = window.getComputedStyle(el);

@@ -156,7 +156,7 @@ function initCardGrid() {
       }
       return h;
     },
-    onClick: function(c) { openCardDrawer(c.dbf_id, c.name || ('#' + c.dbf_id)); },
+    onClick: function(c) { CardDrawer.open(c.dbf_id); },
     onContextMenu: function(c) { window.open('/web/detail/index.html?dbf=' + c.dbf_id, '_blank'); },
     onFirstLoad: function(data) {
       window._valDist = data.value_distribution || {};

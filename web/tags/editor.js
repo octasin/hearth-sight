@@ -334,40 +334,4 @@ function loadCodeRefs() {
 }
 
 // ── Card detail drawer ──
-var drawerOverlay = document.getElementById('drawer-overlay');
-var drawer = document.getElementById('drawer');
-var drawerContent = document.getElementById('drawer-content');
-var drawerTitle = document.getElementById('drawer-title');
-
-function openCardDrawer(dbfId, cardName) {
-  drawerTitle.textContent = '#' + dbfId;
-  drawerOverlay.classList.add('open');
-  drawer.classList.add('open');
-  CardDetail.render(drawerContent, dbfId, {defaultTab: 'raw'});
-}
-
-function closeCardDrawer() {
-  drawerOverlay.classList.remove('open');
-  drawer.classList.remove('open');
-  CardDetail.clear(drawerContent);
-}
-
-document.getElementById('drawer-close-btn').addEventListener('click', closeCardDrawer);
-drawerOverlay.addEventListener('click', closeCardDrawer);
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape' && drawer.classList.contains('open')) closeCardDrawer();
-});
-window.addEventListener('mousedown', function(e) {
-  if ((e.button === 3 || e.button === 4) && drawer.classList.contains('open')) {
-    e.preventDefault();
-  }
-}, {capture: true, passive: false});
-window.addEventListener('mouseup', function(e) {
-  if ((e.button === 3 || e.button === 4) && drawer.classList.contains('open')) {
-    e.preventDefault();
-    closeCardDrawer();
-  }
-}, {capture: true, passive: false});
-
-// ── Helpers ──
-function esc(s) { var d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
+CardDrawer.init({defaultTab: 'raw'});

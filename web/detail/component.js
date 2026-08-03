@@ -14,12 +14,7 @@
   'use strict';
 
   // ── Helpers ──
-  function esc(s) {
-    if (s == null) return '';
-    var d = document.createElement('div');
-    d.textContent = String(s);
-    return d.innerHTML;
-  }
+  // esc() defined in shared/escape.js
 
   function txt(s) { return document.createTextNode(String(s ?? '')); }
 
@@ -146,10 +141,7 @@
     if (data.identity && data.identity.length) {
       html += '<div class="display-chips">';
       data.identity.forEach(function (c) {
-        var style = '';
-        if (c.bg) style += 'background:' + c.bg + ';';
-        if (c.color) style += 'color:' + c.color + ';';
-        html += '<span class="display-chip" title="' + esc(c.category) + '" style="' + style + '">' + esc(c.label) + '</span>';
+        html += '<span class="display-chip ' + c.css_class + '" title="' + esc(c.category) + '">' + esc(c.label) + '</span>';
       });
       html += '</div>';
     }
@@ -166,10 +158,7 @@
           html += '<div class="bg-race-row">';
           html += '<span class="bg-race-label">' + esc(label) + '</span>';
           chips.forEach(function (c) {
-            var style = '';
-            if (c.bg) style += 'background:' + c.bg + ';';
-            if (c.color) style += 'color:' + c.color + ';';
-            html += '<span class="display-chip" style="' + style + '">' + esc(c.label) + '</span>';
+            html += '<span class="display-chip ' + c.css_class + '">' + esc(c.label) + '</span>';
           });
           html += '</div>';
         });
