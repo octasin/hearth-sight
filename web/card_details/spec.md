@@ -11,8 +11,21 @@
 
 ## API
 
+### 主端点
+
 ```python
 ctx = CardRecord(dbf_id, version_id)
+```
+
+| 端点 | 用途 |
+|------|------|
+| `GET /api/cards/{dbf_id}` | 单卡全数据（最新版本）— 含 asset/data/text/set/tags/stats/identity/diff_tags |
+| `GET /api/cards/{dbf_id}/diff?from=X&to=Y` | `CardDiff` — 任意两版本的 tag/asset/text/set 全量对比 |
+| `GET /api/cards/{dbf_id}/versions` | 该卡存在的所有版本列表 |
+| `GET /api/cards/{dbf_id}/history` | `build_history()` — 全量版本历史，仅含相邻版本对中有变化的条目 |
+| `POST /api/cards/{dbf_id}/queue-regen` | 加入卡图修复队列（需 API Key） |
+
+### CardRecord 属性
 ctx.raw_tags          # {tag_id: origin_value}
 ctx.asset             # card_asset_data 全列（dict）
 ctx.card_text         # card_text 行（dict | None）
@@ -157,6 +170,86 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 - 只有一个版本或上一版本没这张卡 → `"new"`
 - tag 值完全相同 → `"unchanged"`
 - 有差异 → `"changed"`，同时生成 `diff_tags`（每条含 `id, name, old, new`，enum/bitfield 类型的 tag 额外带 `old_label, new_label`）
+
+## 版本对比端点
+
+### GET /api/cards/{dbf_id}/diff
+
+对比指定卡牌在两个版本间的差异。`from` 为旧版本（baseline），`to` 为新版本（target）。响应中 `old_value` / `old_label` 来自 `from`，`new_value` / `new_label` 来自 `to`。
+
+由 `CardDiff`（`diff.py`）实现，比较四个维度：
+
+| section | 比较内容 | 输出 |
+|---------|---------|------|
+| `tags` | `card_tag` 全量 tag，union 两个版本的所有 tag_id | 每条含 `tag_id, name, display_name, type, changed, old_value, new_value, old_label, new_label` |
+| `asset` | `card_asset_data` 全量字段 | 每条含 `field, changed, old_value, new_value`。`locale_text` 字段比较指定 locale（默认 `zhCN`） |
+| `text` | `card_text` 的 `raw_text/html_text/plain_text/export_text` + `text_builder_type` | 每条含 `field, locale, changed, old_value, new_value`。`text_builder_type` 附带 `old_label/new_label`（builder type 名称） |
+| `set` | `card_set` 的 `set_id` | `changed, old_set_id, new_set_id, old_name, new_name` |
+
+`has_changes` 为四者 `changed` 的 OR。未变化的条目仍返回但标记 `changed: false`。
+
+### GET /api/cards/{dbf_id}/versions
+
+列出该卡存在的所有版本（`card_asset_data JOIN version`），按 `version.id DESC`。
+
+### GET /api/cards/{dbf_id}/history
+
+全量版本历史——该卡所有相邻版本对中有变化的差异。由 `build_history()`（`history.py`）实现。
+
+**数据源**：`card_tag` / `card_asset_data` / `card_text` / `card_set` 四张表，每条表一次查询拉全版本数据。不走 `card_snapshot`。
+
+**处理流程**：
+1. 查版本列表（`card_asset_data JOIN version WHERE m_id = %s`）
+2. 串行查询四张表，按 `version_id` 分组
+3. Python 侧对相邻 `version_id` 逐对比较
+4. 完全无变化的版本对从 `history` 数组中去除
+5. tags / asset / text 只返回有变化的条目；set 只在变化时返回
+
+**性能特征**：温缓存 ~380ms，与卡牌版本数无关（瓶颈是 PG 分区总数，不是该卡的版本数）。locale_text 复合类型通过 `register_composite` 在 Python 侧提取 `zhCN`，避免 SQL 侧 `(column)."zhCN"` 的昂贵解构。
+
+**响应结构**：
+```json
+{
+  "dbf_id": 123,
+  "versions": [
+    {"version_id": 1, "version_name": "30.0.0"},
+    {"version_id": 2, "version_name": "30.2.0"}
+  ],
+  "history": [
+    {
+      "from": {"version_id": 1, "version_name": "30.0.0"},
+      "to":   {"version_id": 2, "version_name": "30.2.0"},
+      "tags":  [{"tag_id": 48, "name": "COST", "display_name": "费用", "type": "scalar", "changed": true, "old_value": 3, "new_value": 2, "old_label": null, "new_label": null}],
+      "asset": [{"field": "m_name", "changed": true, "old_value": "旧名", "new_value": "新名", "diff_html": "<span class=\"diff-chip\">..."}],
+      "text":  [{"field": "html_text", "changed": true, "old_value": "旧文本", "new_value": "新文本", "diff_html": "<span class=\"diff-chip\">..."}],
+      "set":   {"changed": true, "old_set_id": 3, "new_set_id": 5, "old_name": "经典", "new_name": "纳克萨玛斯"}
+    }
+  ]
+}
+```
+
+**字符级 diff**（`text_diff.py` → `diff_version_text()`）：
+- **text 字段**：`html_text` / `raw_text` / `plain_text` / `export_text` 的变更经过字符级 `SequenceMatcher` diff
+- **asset 字段**：`string` / `locale_string` 类型的字段（如 `m_name`、`m_noteMiniGuid`）同样经过字符级 diff
+- `number` 类型字段不生成 `diff_html`，仅返回 `old_value` / `new_value`
+- 输出合并后的 HTML 字符串存入 `diff_html` 字段，保留 new 版本的 `<b>/<i>` 标签
+- 差异段用 `<span class="diff-chip"><span class="diff-chip-item diff-old">旧</span><span class="diff-chip-item diff-new">新</span></span>` 标记
+- 前端渲染 `diff_html` 时不经过 `esc()`，直接 `innerHTML`
+- 与金卡文本 diff（`diff_html_text`）共享底层 diff 引擎（`_strip_tags` / `_build_segments` / `_merge_short_gaps`），使用独立的 CSS class（`diff-old` / `diff-new` vs `diff-normal` / `diff-golden`）
+
+**前端交互**：
+- 版本历史默认全部展开（`history-entry.open`）
+- 顶部提供「全部折叠/全部展开」切换按钮
+- Set section 仅在有变化时渲染（`changed: false` 时从 history entry 中省略）
+
+### 纯函数 vs 集成测试
+
+| 函数 | 测试位置 | 类型 |
+|------|---------|------|
+| `_diff_tags` / `_diff_asset` / `_diff_text` / `_diff_set` | `test_history.py` | 纯函数（无 PG 依赖） |
+| `_enrich_text_diffs` / `_enrich_asset_diffs` | `test_history.py` | 纯函数 |
+| `diff_version_text` / `_version_diff_chip` | `test_text_diff.py` | 纯函数 |
+| `build_history` | `test_history.py` | mock cursor 集成测试 |
 
 ## 标签解析器（label resolver）
 
