@@ -14,6 +14,7 @@ from src.server.infra.game_tag import CardType
 from src.server.infra.card_asset_registry import card_asset_registry as _card_asset_registry
 from src.server.infra.set_registry import set_registry as _set_registry
 from src.server.infra.tag_enum import tag_enum as _tag_enum
+from src.server.infra.tag_label import resolve_tag_label
 from src.server.infra.tag_registry import tag_registry as _tag_registry
 
 from .record import CardRecord
@@ -29,17 +30,6 @@ router = APIRouter(prefix="/api")
 
 _CARD_IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
 _REGEN_QUEUE_PATH = paths.root() / "artifacts" / "card_images" / "regeneration_queue.toml"
-
-
-def _resolve_label(tag_id: int, value: int) -> list | str | None:
-    meta = _tag_registry.data.get("tags", {}).get(str(tag_id), {})
-    tag_type = meta.get("type", "")
-    variant = meta.get("enum_ref") or meta.get("bit_enum", "")
-    if not variant:
-        return None
-    if tag_type == "bitfield":
-        return _tag_enum.parse_bitfield(variant, value)
-    return _tag_enum.get_label(variant, value)
 
 
 @router.get("/cards/{dbf_id}")
@@ -108,7 +98,7 @@ def get_card_detail(dbf_id: int):
                 "enum_ref": meta.get("enum_ref") or None,
                 "bit_enum": meta.get("bit_enum") or None,
                 "display_name": meta.get("name", ""),
-                "value_label": _resolve_label(tid, tag.origin_value),
+                "value_label": resolve_tag_label(tid, tag.origin_value),
             })
 
         # ── Display layers ──

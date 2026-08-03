@@ -3,18 +3,9 @@
 from . import common
 
 # 种族池 boolean tag → 标签名（按 card_race.sort_order 排序）
-BOUND_LABELS = {
-    2347: "亡灵", 1688: "元素", 1595: "机械",
-    1593: "恶魔", 1592: "鱼人", 1845: "野猪人",
-    2272: "纳迦", 1594: "野兽", 1591: "龙",
-    2630: "图腾", 1596: "海盗", 3436: "融合怪",
-}
-
-BANNED_TAG_IDS = [2703, 3131, 3132, 3133]
-
 TAG_IDS = (
-    list(BOUND_LABELS.keys())
-    + BANNED_TAG_IDS
+    list(common.BOUND_LABELS.keys())
+    + common.BANNED_TAG_IDS
     + [1635, 3443, 3551, 3519, 3524]   # 类型, 子类型(3), 刷出权重
 )
 
@@ -34,14 +25,14 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # 种族池
         pool_chips = []
-        for tid, label in BOUND_LABELS.items():
+        for tid, label in common.BOUND_LABELS.items():
             if t.get(tid, 0):
                 pool_chips.append(common.chip_race(label))
         race_pool = "".join(pool_chips) if pool_chips else '<span class="rc rc-中立">中立</span>'
 
         # 禁用种族
         banned: list[tuple[str, int, int]] = []
-        for tid in BANNED_TAG_IDS:
+        for tid in common.BANNED_TAG_IDS:
             bv = t.get(tid, 0) or 0
             if bv > 0:
                 bl = common.enum_label("s_raceNames", bv)

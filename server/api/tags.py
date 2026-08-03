@@ -192,8 +192,7 @@ async def update_tag(tag_id: int, request: Request):
             tag.pop(ref_field, None)
 
     reg.save()
-    from src.server.infra.tag_index import tag_index
-    tag_index.reload()
+    reg.reload()
     return {"ok": True}
 
 

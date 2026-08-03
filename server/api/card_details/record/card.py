@@ -19,6 +19,7 @@ from src.server.infra.game_tag import CardSet, CardType, GameTag
 from src.server.infra.keyword_text import keyword_text
 from src.server.infra.set_registry import set_registry
 from src.server.infra.tag_enum import tag_enum
+from src.server.infra.tag_label import resolve_tag_label
 from src.server.infra.tag_registry import tag_registry
 from .composite import Composites
 from .special import SpecialFields
@@ -35,18 +36,6 @@ class TagValue(NamedTuple):
 
 
 _ZERO_TAG = TagValue(0, False, False)
-
-
-def _resolve_label(tag_id: int, value: int) -> list | str | None:
-    """将 tag 值翻译为人类可读 label（enum → str, bitfield → list[dict]）。"""
-    meta = tag_registry.data.get("tags", {}).get(str(tag_id), {})
-    tag_type = meta.get("type", "")
-    variant = meta.get("enum_ref") or meta.get("bit_enum", "")
-    if not variant:
-        return None
-    if tag_type == "bitfield":
-        return tag_enum.parse_bitfield(variant, value)
-    return tag_enum.get_label(variant, value)
 
 
 class CardRecord:
@@ -369,6 +358,6 @@ class CardRecord:
                 "enum_ref": meta.get("enum_ref") or None,
                 "bit_enum": meta.get("bit_enum") or None,
                 "display_name": meta.get("name", ""),
-                "value_label": _resolve_label(tid, tag.origin_value),
+                "value_label": resolve_tag_label(tid, tag.origin_value),
             })
         return result

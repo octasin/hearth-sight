@@ -10,22 +10,10 @@ from collections.abc import Callable
 from typing import Any, TYPE_CHECKING
 
 from src.server.infra.game_tag import GameTag
-from src.server.infra.tag_registry import tag_registry
+from src.server.infra.tag_label import resolve_tag_label
 
 if TYPE_CHECKING:
     from ..record import CardRecord
-
-
-def _resolve(tag_id: int, value: int) -> str | list | None:
-    from src.server.infra.tag_enum import tag_enum
-    meta = tag_registry.data.get("tags", {}).get(str(tag_id), {})
-    tag_type = meta.get("type", "")
-    variant = meta.get("enum_ref") or meta.get("bit_enum", "")
-    if not variant:
-        return None
-    if tag_type == "bitfield":
-        return tag_enum.parse_bitfield(variant, value)
-    return tag_enum.get_label(variant, value)
 
 
 # ── 注册表 ──
@@ -102,7 +90,7 @@ def card_set_chip(card: CardRecord) -> dict | None:
 def card_type_chip(card: CardRecord) -> dict | None:
     if not card.has_tag(GameTag.CARD_TYPE):
         return None
-    label = _resolve(GameTag.CARD_TYPE, card.get_tag(GameTag.CARD_TYPE))
+    label = resolve_tag_label(GameTag.CARD_TYPE, card.get_tag(GameTag.CARD_TYPE))
     if label:
         return {"category": "类型", "label": label}
     return None
@@ -112,7 +100,7 @@ def card_type_chip(card: CardRecord) -> dict | None:
 def rarity_chip(card: CardRecord) -> dict | None:
     if card.get_tag(GameTag.RARITY) <= 0:
         return None
-    label = _resolve(GameTag.RARITY, card.get_tag(GameTag.RARITY))
+    label = resolve_tag_label(GameTag.RARITY, card.get_tag(GameTag.RARITY))
     if label:
         return {"category": "稀有度", "label": label}
     return None
@@ -130,7 +118,7 @@ def race_chip(card: CardRecord) -> list[dict] | None:
 def spell_school_chip(card: CardRecord) -> dict | None:
     if card.get_tag(GameTag.SPELL_SCHOOL) <= 0:
         return None
-    label = _resolve(GameTag.SPELL_SCHOOL, card.get_tag(GameTag.SPELL_SCHOOL))
+    label = resolve_tag_label(GameTag.SPELL_SCHOOL, card.get_tag(GameTag.SPELL_SCHOOL))
     if label:
         return {"category": "法术派系", "label": label}
     return None

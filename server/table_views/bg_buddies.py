@@ -2,12 +2,6 @@
 
 from . import common
 
-BOUND_LABELS = {
-    1591: "龙", 1592: "鱼人", 1593: "恶魔", 1594: "野兽",
-    1595: "机械", 1596: "海盗", 1688: "元素", 1845: "野猪人",
-    2272: "纳迦", 2347: "亡灵", 2630: "图腾", 3436: "融合怪",
-}
-
 # Hero 侧 tag（种族池、禁用种族、分类）
 HERO_TAG_IDS = [
     3166, 3167,                # duos_exclusive, duos_disabled
@@ -89,7 +83,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # 禁用种族 (来自英雄)
         banned: list[tuple[str, int, int]] = []
-        for tid in (2703, 3131, 3132, 3133):
+        for tid in common.BANNED_TAG_IDS:
             bv = ht.get(tid, 0) or 0
             if bv > 0:
                 bl = common.enum_label("s_raceNames", bv)

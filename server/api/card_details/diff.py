@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from src.infra.locale_text import LOCALES
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.set_registry import set_registry
-from src.server.infra.tag_enum import tag_enum
+from src.server.infra.tag_label import resolve_tag_label_joined
 from src.server.infra.tag_registry import tag_registry
 from .record import CardRecord
 
@@ -33,21 +33,6 @@ def _tag_meta(tag_id: int) -> _TagMeta:
         enum_ref=meta.get("enum_ref") or "",
         bit_enum=meta.get("bit_enum") or "",
     )
-
-
-def _resolve_label(tag_id: int, value: int | None) -> str | None:
-    """Resolve a single tag value to human-readable label."""
-    if value is None:
-        return None
-    meta = _tag_meta(tag_id)
-    variant = meta.enum_ref or meta.bit_enum
-    if not variant:
-        return None
-    if meta.tag_type == "bitfield":
-        bits = tag_enum.parse_bitfield(variant, value)
-        return " | ".join(b["label"] for b in bits) if bits else None
-    label = tag_enum.get_label(variant, value)
-    return label if label else None
 
 
 class CardDiff:
@@ -110,8 +95,8 @@ class CardDiff:
                 "changed": changed,
                 "old_value": r_val,
                 "new_value": l_val,
-                "old_label": _resolve_label(tid, r_val),
-                "new_label": _resolve_label(tid, l_val),
+                "old_label": resolve_tag_label_joined(tid, r_val),
+                "new_label": resolve_tag_label_joined(tid, l_val),
             })
 
         return result

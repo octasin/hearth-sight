@@ -123,7 +123,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # 禁用种族
         banned: list[tuple[str, int, int]] = []
-        for tid in (2703, 3131, 3132, 3133):
+        for tid in common.BANNED_TAG_IDS:
             bv = pt.get(tid, 0) or 0
             if bv > 0:
                 bl = common.enum_label("s_raceNames", bv)

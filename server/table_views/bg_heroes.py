@@ -14,13 +14,6 @@ TAG_IDS = [
     2153,                      # 变形英雄 tag
 ]
 
-BOUND_LABELS = {
-    1591: "龙", 1592: "鱼人", 1593: "恶魔", 1594: "野兽",
-    1595: "机械", 1596: "海盗", 1688: "元素", 1845: "野猪人",
-    2272: "纳迦", 2347: "亡灵", 2630: "图腾", 3436: "融合怪",
-}
-
-
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
     if not dbf_ids:
         return []
@@ -91,7 +84,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # 禁用种族
         banned: list[tuple[str, int, int]] = []
-        for tid in (2703, 3131, 3132, 3133):
+        for tid in common.BANNED_TAG_IDS:
             bv = t.get(tid, 0) or 0
             if bv > 0:
                 bl = common.enum_label("s_raceNames", bv)

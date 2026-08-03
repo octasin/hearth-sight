@@ -175,6 +175,8 @@ BOUND_LABELS_ORDER: list[tuple[int, str]] = [
 
 BOUND_LABELS: dict[int, str] = dict(BOUND_LABELS_ORDER)
 
+BANNED_TAG_IDS: list[int] = [2703, 3131, 3132, 3133]
+
 
 def build_race_pool(tags: dict[int, int]) -> str:
     """按 PG 固定顺序构建种族池 HTML。空则返回中立。"""
