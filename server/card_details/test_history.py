@@ -436,13 +436,22 @@ def test_enrich_text_diffs_no_changes_no_diff_html():
 
 
 def test_enrich_asset_string_field():
-    """String asset field gets diff_html."""
+    """String asset field gets diff_html (m_noteminiguid is the exception — tested separately)."""
     entries = [
-        {"field": "m_noteMiniGuid", "changed": True, "old_value": "abc", "new_value": "abd"},
+        {"field": "m_name", "changed": True, "old_value": "abc", "new_value": "abd"},
     ]
     _enrich_asset_diffs(entries)
     assert "diff_html" in entries[0]
     assert "diff-old" in entries[0]["diff_html"]
+
+
+def test_enrich_asset_skip_noteminiguid():
+    """m_noteminiguid should NOT get diff_html even though it's a string field."""
+    entries = [
+        {"field": "m_noteminiguid", "changed": True, "old_value": "abc123", "new_value": "def456"},
+    ]
+    _enrich_asset_diffs(entries)
+    assert "diff_html" not in entries[0]
 
 
 def test_enrich_asset_locale_string_field():
