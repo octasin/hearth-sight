@@ -14,8 +14,7 @@ from src.server.api.card_details.display.identity import (
     rarity_chip,
     race_chip,
     spell_school_chip,
-    _get_chip_colors,
-    _oklab_css,
+    _chip_class,
 )
 from src.server.infra.game_tag import GameTag
 
@@ -250,7 +249,7 @@ def test_spell_school_missing():
 
 
 def test_build_identity_multiple_chips():
-    """build_identity collects chips from all rules and adds colors."""
+    """build_identity collects chips from all rules and adds css_class."""
     card = StubCard(
         special_fields={
             "classes": {"label": "职业", "type": "enum", "value": ["法师"]},
@@ -279,17 +278,18 @@ def test_build_identity_multiple_chips():
     assert "类型" in categories
     assert "稀有度" in categories
 
-    # Every chip should have bg key (from _get_chip_colors)
+    # Every chip should have css_class key
     for c in chips:
-        assert "bg" in c, f"chip {c} missing bg"
+        assert "css_class" in c, f"chip {c} missing css_class"
+        assert c["css_class"].startswith("ic-")
 
 
 def test_build_identity_series_fallback():
-    """系列 chips use rgba fallback color."""
+    """系列 chips get generic ic-set class (no per-label color)."""
     card = StubCard(set_info={"name": {"zhCN": "经典"}})
     chips = build_identity(card)
     series_chip = next(c for c in chips if c["category"] == "系列")
-    assert series_chip["bg"] == "rgba(200,170,100,.35)"
+    assert series_chip["css_class"] == "ic-set"
 
 
 def test_build_identity_empty():
@@ -300,52 +300,54 @@ def test_build_identity_empty():
 
 
 def test_build_identity_class_color():
-    """Class chips get oklch colors from CLASS_COLORS table."""
+    """Class chips get CSS class with ic-class- prefix."""
     card = StubCard(special_fields={
         "classes": {"label": "职业", "type": "enum", "value": ["法师"]},
     })
     chips = build_identity(card)
     mage = next(c for c in chips if c["label"] == "法师")
-    assert mage["bg"].startswith("oklab(")
-    assert mage["color"].startswith("oklab(")
+    assert mage["css_class"] == "ic-class-法师"
 
 
 def test_build_identity_race_color():
-    """Race chips get oklch colors."""
+    """Race chips get CSS class with ic-race- prefix."""
     card = StubCard(special_fields={
         "race": {"label": "种族", "type": "enum", "value": ["亡灵"]},
     })
     chips = build_identity(card)
     undead = next(c for c in chips if c["label"] == "亡灵")
-    assert undead["bg"].startswith("oklab(")
+    assert undead["css_class"] == "ic-race-亡灵"
 
 
 def test_build_identity_type_color():
-    """Type chips get oklch colors from TYPE_COLORS table."""
+    """Type chips get CSS class with ic-type- prefix."""
     card = StubCard(tags={GameTag.CARD_TYPE: 4})
     with patch("src.server.api.card_details.display.identity._resolve",
                return_value="随从"):
         chips = build_identity(card)
     minion = next(c for c in chips if c["label"] == "随从")
-    assert minion["bg"].startswith("oklab(")
+    assert minion["css_class"] == "ic-type-随从"
 
 
-# ── _oklab_css ────────────────────────────────────────────────────────────
+# ── _chip_class ────────────────────────────────────────────────────────────
 
 
-def test_oklab_css_format():
-    """Use values with unambiguous fixed-point rounding."""
-    css = _oklab_css(0.5, 0.125, -0.0625)
-    assert css == "oklab(0.500 0.125 -0.062)"
+def test_chip_class_normal():
+    """Normal category gets ic-{prefix}-{label}."""
+    assert _chip_class("职业", "法师") == "ic-class-法师"
+    assert _chip_class("类型", "随从") == "ic-type-随从"
+    assert _chip_class("稀有度", "传说") == "ic-rarity-传说"
+    assert _chip_class("种族", "亡灵") == "ic-race-亡灵"
+    assert _chip_class("法术派系", "火焰") == "ic-school-火焰"
 
 
-def test_oklab_css_rounding():
-    """Typical ab values from color tables still produce valid css."""
-    css = _oklab_css(0.34, -0.0603, -0.0485)
-    assert css.startswith("oklab(")
-    assert css.endswith(")")
-    parts = css[6:-1].split()
-    assert len(parts) == 3
-    # All parts should be valid float strings
-    for p in parts:
-        float(p)
+def test_chip_class_set():
+    """系列 category always returns ic-set regardless of label."""
+    assert _chip_class("系列", "经典") == "ic-set"
+    assert _chip_class("系列", "纳斯利亚堡的悬案") == "ic-set"
+
+
+def test_chip_class_unknown_category():
+    """Unknown category returns ic--{label} (empty prefix)."""
+    result = _chip_class("未知", "某某")
+    assert result == "ic--某某"
