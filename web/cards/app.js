@@ -22,8 +22,10 @@
   var orderChips = document.getElementById('order-chips');
   var orderAddBtn = document.getElementById('order-add-btn');
   var orderInput = document.getElementById('order-input');
+  var versionSelect = document.getElementById('version-select');
 
   var _searchAC = null;  // SearchAutocomplete 实例
+  var _versionId = null; // 当前选中版本（null=最新）
   var _lastGroups  = null;
   var _gridCtrl    = null;
   var _lastQuery   = null;
@@ -369,6 +371,7 @@
         if (_viewHasTable) body.format = 'grid';
         if (groups.length) body.or_groups = groups;
         if (_orderFields.length) body.order_by = _orderFields;
+        if (_versionId) body.version_id = _versionId;
         return fetch('/api/cards/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -466,6 +469,7 @@
     if (_activeView) body.view = _activeView;
     if (groups.length) body.or_groups = groups;
     if (_orderFields.length) body.order_by = _orderFields;
+    if (_versionId) body.version_id = _versionId;
 
     fetch('/api/cards/search', {
       method: 'POST',
@@ -824,6 +828,27 @@
 
   // 初始化侧栏
   loadSidebar();
+
+  // ── 版本选择器 ──
+  function loadVersions() {
+    fetch('/api/versions')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        var versions = data.versions || [];
+        var html = '';
+        for (var i = 0; i < versions.length; i++) {
+          var v = versions[i];
+          html += '<option value="' + v.id + '">' + esc(v.name) + '</option>';
+        }
+        versionSelect.innerHTML = html;
+        versionSelect.value = versions[0] ? versions[0].id : '';
+      });
+  }
+  versionSelect.addEventListener('change', function() {
+    _versionId = versionSelect.value ? parseInt(versionSelect.value) : null;
+    doSearch();
+  });
+  loadVersions();
 
   // ── 初始化补全下拉 ──
   _searchAC = new SearchAutocomplete(input, document.getElementById('ac-dropdown'));

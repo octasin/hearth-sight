@@ -38,6 +38,27 @@
   border-color: var(--color-border);
 }
 
+.version-select {
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  outline: none;
+  max-width: 180px;
+}
+.version-select:hover {
+  border-color: var(--color-border);
+}
+.version-select:focus {
+  border-color: var(--color-accent);
+}
+
 .topbar-title-sep {
   color: oklch(1 0 0 / 0.3);
   font-size: var(--text-sm);

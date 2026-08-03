@@ -295,6 +295,25 @@ def _resolve_enum_variant(field_name: str) -> str | None:
     return None
 
 
+# ── 版本缓存 ──────────────────────────────────────────────────────────────
+
+_latest_version_id: int | None = None
+
+
+def _get_latest_version_id() -> int:
+    global _latest_version_id
+    if _latest_version_id is not None:
+        return _latest_version_id
+    conn = connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        _latest_version_id = cur.fetchone()[0]
+        return _latest_version_id
+    finally:
+        conn.close()
+
+
 # ── API ─────────────────────────────────────────────────────────────────
 
 
@@ -493,14 +512,10 @@ async def cards_search(request: Request):
     else:
         return {"cards": [], "total": 0, "diagnostics": diagnostics}
 
-    # 获取当前版本
-    conn = connect()
-    try:
-        cur = conn.cursor()
-        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
-        version_id = cur.fetchone()[0]
-    finally:
-        conn.close()
+    # 版本：请求可指定 version_id，否则用缓存的最新版本
+    version_id = body.get("version_id")
+    if version_id is None:
+        version_id = _get_latest_version_id()
 
     # ── 排序 ──
     order_raw = body.get("order_by", [])
