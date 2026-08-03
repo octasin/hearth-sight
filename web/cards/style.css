@@ -38,24 +38,26 @@
   border-color: var(--color-border);
 }
 
-.version-select {
+.version-ac-wrap {
+  position: relative;
   flex-shrink: 0;
+}
+.version-ac-input {
+  width: 130px;
   height: 44px;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
   color: var(--color-text-secondary);
   font-family: var(--font-body);
   font-size: var(--text-xs);
-  cursor: pointer;
   outline: none;
-  max-width: 180px;
 }
-.version-select:hover {
-  border-color: var(--color-border);
+.version-ac-input::placeholder {
+  color: var(--color-text-muted);
 }
-.version-select:focus {
+.version-ac-input:focus {
   border-color: var(--color-accent);
 }
 

@@ -22,10 +22,12 @@
   var orderChips = document.getElementById('order-chips');
   var orderAddBtn = document.getElementById('order-add-btn');
   var orderInput = document.getElementById('order-input');
-  var versionSelect = document.getElementById('version-select');
+  var versionAcInput = document.getElementById('version-ac-input');
+  var versionAcDropdown = document.getElementById('version-ac-dropdown');
 
   var _searchAC = null;  // SearchAutocomplete 实例
   var _versionId = null; // 当前选中版本（null=最新）
+  var _versions = [];    // 缓存版本列表 [{id, name}]
   var _lastGroups  = null;
   var _gridCtrl    = null;
   var _lastQuery   = null;
@@ -829,26 +831,79 @@
   // 初始化侧栏
   loadSidebar();
 
-  // ── 版本选择器 ──
-  function loadVersions() {
+  // ── 版本选择器（本地前缀匹配） ──
+  (function() {
+    var matches = [], activeIdx = -1;
+
+    function filter() {
+      var q = versionAcInput.value.trim().toLowerCase();
+      if (!q) { versionAcDropdown.classList.remove('show'); return; }
+      matches = [];
+      for (var i = 0; i < _versions.length; i++) {
+        if (_versions[i].name.toLowerCase().indexOf(q) === 0) matches.push(_versions[i]);
+        if (matches.length >= 8) break;
+      }
+      activeIdx = 0;
+      render();
+    }
+    function render() {
+      if (!matches.length) {
+        versionAcDropdown.innerHTML = '<div style="padding:6px 10px;font-size:var(--text-xs);color:var(--color-text-muted);text-align:center;">无匹配版本</div>';
+      } else {
+        var html = '';
+        for (var i = 0; i < matches.length; i++) {
+          var v = matches[i], cls = i === activeIdx ? 'ac-dropdown-item active' : 'ac-dropdown-item';
+          html += '<div class="' + cls + '" data-id="' + v.id + '" data-name="' + esc(v.name) + '">'
+            + '<span class="ac-name">' + esc(v.name) + '</span></div>';
+        }
+        versionAcDropdown.innerHTML = html;
+      }
+      versionAcDropdown.classList.add('show');
+    }
+    function select(v) {
+      _versionId = v.id;
+      versionAcInput.value = v.name;
+      versionAcDropdown.classList.remove('show');
+      matches = []; activeIdx = -1;
+      doSearch();
+    }
+
+    versionAcInput.addEventListener('input', filter);
+    versionAcInput.addEventListener('focus', filter);
+    versionAcInput.addEventListener('keydown', function(e) {
+      if (!versionAcDropdown.classList.contains('show')) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = (activeIdx + 1) % matches.length; render(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = (activeIdx - 1 + matches.length) % matches.length; render(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        var idx = activeIdx >= 0 ? activeIdx : 0;
+        if (idx < matches.length) select(matches[idx]);
+      }
+      else if (e.key === 'Escape') { versionAcDropdown.classList.remove('show'); versionAcInput.blur(); }
+    });
+    versionAcInput.addEventListener('blur', function() {
+      setTimeout(function() { versionAcDropdown.classList.remove('show'); }, 150);
+    });
+    versionAcDropdown.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      var item = e.target.closest('.ac-dropdown-item');
+      if (!item) return;
+      select({id: parseInt(item.dataset.id), name: item.dataset.name});
+    });
+    // 点击外部关闭
+    document.addEventListener('mousedown', function(e) {
+      if (!document.getElementById('version-ac-wrap').contains(e.target)) {
+        versionAcDropdown.classList.remove('show');
+      }
+    });
+
+    // 加载版本列表
     fetch('/api/versions')
       .then(function(r) { return r.json(); })
       .then(function(data) {
-        var versions = data.versions || [];
-        var html = '';
-        for (var i = 0; i < versions.length; i++) {
-          var v = versions[i];
-          html += '<option value="' + v.id + '">' + esc(v.name) + '</option>';
-        }
-        versionSelect.innerHTML = html;
-        versionSelect.value = versions[0] ? versions[0].id : '';
+        _versions = data.versions || [];
       });
-  }
-  versionSelect.addEventListener('change', function() {
-    _versionId = versionSelect.value ? parseInt(versionSelect.value) : null;
-    doSearch();
-  });
-  loadVersions();
+  })();
 
   // ── 初始化补全下拉 ──
   _searchAC = new SearchAutocomplete(input, document.getElementById('ac-dropdown'));
