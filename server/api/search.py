@@ -580,24 +580,19 @@ async def cards_search(request: Request):
     params["limit"] = limit
     params["offset"] = offset
 
+    # 卡牌类型名映射
+    from src.server.infra.tag_enum import tag_enum
+    type_map = {v[0]: k for k, v in tag_enum.values("s_cardTypeNames").items()}
+
+    # 避免关联子查询（每条一行 PK lookup × 320 分区 = 极慢）
     sql = f"""
-        SELECT cr.m_id, (cr.m_name)."zhCN" AS name,
-               (SELECT ct.value FROM card_tag ct
-                WHERE ct.version_id = cr.version_id AND ct.dbf_id = cr.m_id
-                  AND ct.tag_id = 48) AS cost,
-               (SELECT ct.value FROM card_tag ct
-                WHERE ct.version_id = cr.version_id AND ct.dbf_id = cr.m_id
-                  AND ct.tag_id = 202) AS card_type_id
+        SELECT cr.m_id, (cr.m_name)."zhCN" AS name
         FROM card_asset_data cr
         {all_join_sql}
         WHERE {where}
         ORDER BY {order_clause}
         LIMIT %(limit)s OFFSET %(offset)s
     """
-
-    # 卡牌类型名映射
-    from src.server.infra.tag_enum import tag_enum
-    type_map = {v[0]: k for k, v in tag_enum.values("s_cardTypeNames").items()}
 
     conn = connect()
     try:
@@ -617,6 +612,25 @@ async def cards_search(request: Request):
                         if k not in ("limit", "offset")}
         cur.execute(count_sql, count_params)
         total = cur.fetchone()[0]
+
+        # 批量查 cost (48) + card_type (202) — 避免每条一行 PK lookup
+        dbf_ids = [r[0] for r in rows]
+        cost_map: dict[int, int | None] = {}
+        type_map_raw: dict[int, int | None] = {}
+        if dbf_ids:
+            cur.execute(
+                "SELECT dbf_id, value FROM card_tag"
+                " WHERE version_id = %s AND tag_id = 48 AND dbf_id = ANY(%s)",
+                (version_id, dbf_ids),
+            )
+            cost_map = {r[0]: r[1] for r in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, value FROM card_tag"
+                " WHERE version_id = %s AND tag_id = 202 AND dbf_id = ANY(%s)",
+                (version_id, dbf_ids),
+            )
+            type_map_raw = {r[0]: r[1] for r in cur.fetchall()}
     finally:
         conn.close()
 
@@ -624,8 +638,8 @@ async def cards_search(request: Request):
         {
             "dbf_id": r[0],
             "name": r[1],
-            "cost": r[2],
-            "card_type": type_map.get(r[3], "") if r[3] is not None else "",
+            "cost": cost_map.get(r[0]),
+            "card_type": type_map.get(type_map_raw.get(r[0], -1), ""),
         }
         for r in rows
     ]

@@ -797,18 +797,24 @@
 
   function openDrawer(card) {
     var drawer = document.getElementById('card-drawer');
+    var overlay = document.getElementById('drawer-overlay');
     var container = document.getElementById('card-drawer-content');
+    var title = document.getElementById('drawer-title');
+    if (title) title.textContent = '#' + card.dbf_id;
     CardDetail.render(container, card.dbf_id);
     drawer.classList.add('open');
+    if (overlay) overlay.classList.add('open');
   }
 
   window._closeDrawer = function() {
     var drawer = document.getElementById('card-drawer');
+    var overlay = document.getElementById('drawer-overlay');
     if (drawer) {
       var container = document.getElementById('card-drawer-content');
       if (container) CardDetail.clear(container);
       drawer.classList.remove('open');
     }
+    if (overlay) overlay.classList.remove('open');
   };
 
   function esc(s) { var d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }

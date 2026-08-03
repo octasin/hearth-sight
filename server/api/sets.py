@@ -64,12 +64,15 @@ def list_sets(
 
 def _get_card_counts(conn) -> dict[int, int]:
     cur = conn.cursor()
-    cur.execute("""
-        SELECT cs.set_id, COUNT(*)
-        FROM card_set cs
-        WHERE cs.version_id = (SELECT MAX(id) FROM version)
-        GROUP BY cs.set_id
-    """)
+    cur.execute("SELECT MAX(id) FROM version")
+    vid = cur.fetchone()[0]
+    cur.execute(
+        "SELECT cs.set_id, COUNT(*)"
+        " FROM card_set cs"
+        " WHERE cs.version_id = %s"
+        " GROUP BY cs.set_id",
+        (vid,),
+    )
     return {row[0]: row[1] for row in cur.fetchall()}
 
 

@@ -402,71 +402,106 @@ def get_tag_cards(
         elif scope == "ref":
             where_parts.append("ct.is_reference")
 
-        # Version filter
+        # Resolve version_id to a constant for partition pruning
         if version_id is not None:
-            v_condition = "ct.version_id = %s"
-            v_params = [version_id]
+            vid = version_id
         else:
-            v_condition = "ct.version_id = (SELECT MAX(id) FROM version)"
-            v_params = []
+            cur.execute("SELECT MAX(id) FROM version")
+            vid = cur.fetchone()[0]
 
+        where_parts.insert(0, "ct.version_id = %s")
+        params.insert(0, vid)
         where_clause = " AND ".join(where_parts)
 
-        # Query cards
-        cur.execute(f"""
-            SELECT ct.dbf_id, ct.origin_value, ct.ref_value,
-                   ct.is_power_keyword, ct.is_reference,
-                   (cr.m_name)."zhCN", cr.m_noteminiguid, cs.set_id,
-                   (ctx.plain_text)."zhCN",
-                   (ctx.html_text)."zhCN" AS html_text,
-                   hp.value AS hero_power_dbf_id
-            FROM card_tag ct
-            JOIN card_asset_data cr ON cr.m_id = ct.dbf_id AND cr.version_id = ct.version_id
-            LEFT JOIN card_set cs ON cs.dbf_id = ct.dbf_id AND cs.version_id = ct.version_id
-            LEFT JOIN card_text ctx ON ctx.dbf_id = ct.dbf_id AND ctx.version_id = ct.version_id
-            LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
-              AND hp.version_id = ct.version_id AND hp.tag_id = 380
-            WHERE {v_condition}
-              AND {where_clause}
-            ORDER BY ct.dbf_id ASC
-            LIMIT %s OFFSET %s
-        """, v_params + params + [limit, offset])
+        # ── Query cards (batch: card_tag → collect dbf_ids → bulk lookup) ──
 
-        cards = []
-        for row in cur.fetchall():
+        cur.execute(
+            f"SELECT ct.dbf_id, ct.origin_value, ct.ref_value,"
+            f" ct.is_power_keyword, ct.is_reference"
+            f" FROM card_tag ct"
+            f" WHERE {where_clause}"
+            f" ORDER BY ct.dbf_id ASC"
+            f" LIMIT %s OFFSET %s",
+            params + [limit, offset],
+        )
+        tag_rows = cur.fetchall()
+        dbf_ids = [r[0] for r in tag_rows]
+
+        # Batch lookups for enrichment (avoids Nested Loop JOIN across 320 partitions)
+        name_map: dict[int, tuple] = {}
+        set_map: dict[int, int] = {}
+        text_map: dict[int, tuple] = {}
+        hp_map: dict[int, int] = {}
+
+        if dbf_ids:
+            cur.execute(
+                "SELECT m_id, (m_name).\"zhCN\", m_noteminiguid FROM card_asset_data"
+                " WHERE version_id = %s AND m_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            name_map = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, set_id FROM card_set"
+                " WHERE version_id = %s AND dbf_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            set_map = {row[0]: row[1] for row in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, (plain_text).\"zhCN\", (html_text).\"zhCN\""
+                " FROM card_text WHERE version_id = %s AND dbf_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            text_map = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, value FROM card_tag"
+                " WHERE version_id = %s AND tag_id = 380 AND dbf_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            hp_map = {row[0]: row[1] for row in cur.fetchall()}
+
+        cards: list[dict] = []
+        for row in tag_rows:
+            dbf = row[0]
+            nm = name_map.get(dbf, (None, None))
             cards.append({
-                "dbf_id": row[0],
+                "dbf_id": dbf,
                 "value": row[1],
                 "ref_value": row[2],
                 "is_power_keyword": row[3],
                 "is_reference": row[4],
-                "name": row[5],
-                "guid": row[6],
-                "set_id": row[7],
-                "text": row[8],
-                "html_text": row[9],
-                "hero_power_dbf_id": row[10],
+                "name": nm[0],
+                "guid": nm[1],
+                "set_id": set_map.get(dbf),
+                "text": text_map.get(dbf, (None,))[0],
+                "html_text": text_map.get(dbf, (None, None))[1],
+                "hero_power_dbf_id": hp_map.get(dbf),
             })
 
         # Value distribution for filter dropdown
-        cur.execute(f"""
-            SELECT ct.origin_value, COUNT(*)
-            FROM card_tag ct
-            WHERE {v_condition}
-              AND ct.tag_id = %s
-            GROUP BY ct.origin_value
-            ORDER BY COUNT(*) DESC
-            LIMIT 50
-        """, v_params + [tag_id])
+        cur.execute(
+            "SELECT ct.origin_value, COUNT(*)"
+            " FROM card_tag ct"
+            " WHERE ct.version_id = %s AND ct.tag_id = %s"
+            " GROUP BY ct.origin_value"
+            " ORDER BY COUNT(*) DESC"
+            " LIMIT 50",
+            (vid, tag_id),
+        )
         value_dist = {str(row[0]): row[1] for row in cur.fetchall()}
 
-        # Total count
-        cur.execute(f"""
-            SELECT COUNT(*) FROM card_tag ct
-            WHERE {v_condition}
-              AND {where_clause}
-        """, v_params + params)
-        total = cur.fetchone()[0]
+        # Total from tag_registry when unfiltered (matches DB COUNT exactly);
+        # fall back to COUNT query only when filters are active (result set is small).
+        if value_filter or scope:
+            cur.execute(
+                f"SELECT COUNT(*) FROM card_tag ct WHERE {where_clause}",
+                params,
+            )
+            total = cur.fetchone()[0]
+        else:
+            total = tag.get("card_count", 0)
 
         # Enrich value labels from tag_enum if available
         value_labels: dict[str, str] = {}

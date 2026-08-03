@@ -66,13 +66,16 @@ def list_builder_types():
     con = connect()
     try:
         cur = con.cursor()
-        cur.execute("""
-            SELECT ct.text_builder_type, COUNT(*) AS card_count
-            FROM card_text ct
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
-            GROUP BY ct.text_builder_type
-            ORDER BY ct.text_builder_type
-        """)
+        cur.execute("SELECT MAX(id) FROM version")
+        vid = cur.fetchone()[0]
+        cur.execute(
+            "SELECT ct.text_builder_type, COUNT(*) AS card_count"
+            " FROM card_text ct"
+            " WHERE ct.version_id = %s"
+            " GROUP BY ct.text_builder_type"
+            " ORDER BY ct.text_builder_type",
+            (vid,),
+        )
         types = [
             {
                 "type": row[0],
@@ -96,47 +99,76 @@ def list_cards(
     con = connect()
     try:
         cur = con.cursor()
-        cur.execute("""
-            SELECT COUNT(*)
-            FROM card_text ct
-            LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id
-              AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
-              AND ct.text_builder_type = %s
-              AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))
-        """, (builder_type,))
-        total = cur.fetchone()[0]
+        cur.execute("SELECT MAX(id) FROM version")
+        vid = cur.fetchone()[0]
 
         offset = (page - 1) * per_page
-        cur.execute("""
-            SELECT ct.dbf_id, (cad.m_name)."zhCN" AS name, cs.set_id, hp.value AS hero_power_dbf_id
-            FROM card_text ct
-            JOIN card_asset_data cad ON cad.m_id = ct.dbf_id AND cad.version_id = ct.version_id
-            LEFT JOIN card_set cs ON cs.dbf_id = ct.dbf_id AND cs.version_id = ct.version_id
-            LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id
-              AND ctype.version_id = ct.version_id AND ctype.tag_id = 202
-            LEFT JOIN card_tag hp ON hp.dbf_id = ct.dbf_id
-              AND hp.version_id = ct.version_id AND hp.tag_id = 380
-            WHERE ct.version_id = (SELECT MAX(id) FROM version)
-              AND ct.text_builder_type = %s
-              AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))
-            ORDER BY ct.dbf_id
-            LIMIT %s OFFSET %s
-        """, (builder_type, per_page, offset))
-        cards = []
-        for row in cur.fetchall():
-            dbf_id = row[0]
-            hp_id = row[3]
-            cards.append({
-                "dbf_id": dbf_id,
-                "name": row[1] or "",
-                "set_id": row[2],
-                "hero_power_dbf_id": hp_id,
-                "has_image": (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists(),
-                "has_hero_image": (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists(),
-                "has_bgs_image": (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists(),
-                "hero_power_has_image": bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists()),
-            })
+
+        # ── card_text first (batch: collect dbf_ids → bulk lookup) ──
+
+        cur.execute(
+            "SELECT ct.dbf_id"
+            " FROM card_text ct"
+            " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
+            "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
+            " WHERE ct.version_id = %s"
+            "   AND ct.text_builder_type = %s"
+            "   AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))"
+            " ORDER BY ct.dbf_id"
+            " LIMIT %s OFFSET %s",
+            (vid, builder_type, per_page, offset),
+        )
+        dbf_ids = [r[0] for r in cur.fetchall()]
+
+        cards: list[dict] = []
+        if dbf_ids:
+            cur.execute(
+                "SELECT m_id, (m_name).\"zhCN\" FROM card_asset_data"
+                " WHERE version_id = %s AND m_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            name_map = {r[0]: r[1] for r in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, set_id FROM card_set"
+                " WHERE version_id = %s AND dbf_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            set_map = {r[0]: r[1] for r in cur.fetchall()}
+
+            cur.execute(
+                "SELECT dbf_id, value FROM card_tag"
+                " WHERE version_id = %s AND tag_id = 380 AND dbf_id = ANY(%s)",
+                (vid, dbf_ids),
+            )
+            hp_map = {r[0]: r[1] for r in cur.fetchall()}
+
+            for dbf_id in dbf_ids:
+                hp_id = hp_map.get(dbf_id)
+                cards.append({
+                    "dbf_id": dbf_id,
+                    "name": name_map.get(dbf_id) or "",
+                    "set_id": set_map.get(dbf_id),
+                    "hero_power_dbf_id": hp_id,
+                    "has_image": (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists(),
+                    "has_hero_image": (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists(),
+                    "has_bgs_image": (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists(),
+                    "hero_power_has_image": bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists()),
+                })
+
+        # Total count
+        cur.execute(
+            "SELECT COUNT(*)"
+            " FROM card_text ct"
+            " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
+            "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
+            " WHERE ct.version_id = %s"
+            "   AND ct.text_builder_type = %s"
+            "   AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))",
+            (vid, builder_type),
+        )
+        total = cur.fetchone()[0]
+
         return {"cards": cards, "total": total, "page": page, "per_page": per_page}
     finally:
         con.close()

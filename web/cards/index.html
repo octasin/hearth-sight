@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/web/shared/layout.css">
 <link rel="stylesheet" href="/web/cards/style.css">
 <link rel="stylesheet" href="/web/shared/card_grid.css">
+<link rel="stylesheet" href="/web/shared/race_colors.css">
 <link rel="stylesheet" href="/web/detail/style.css">
 <style>
   @font-face {
@@ -100,12 +101,13 @@
 <script src="/web/cards/app.js"></script>
 
 <!-- 卡牌详情 Drawer -->
-<div id="card-drawer" class="card-drawer drawer">
-  <div class="card-drawer-mask" onclick="window._closeDrawer && window._closeDrawer()"></div>
-  <div class="card-drawer-panel">
-    <button class="card-drawer-close" onclick="window._closeDrawer && window._closeDrawer()">&times;</button>
-    <div class="card-drawer-content" id="card-drawer-content"></div>
+<div class="drawer-overlay" id="drawer-overlay" onclick="window._closeDrawer && window._closeDrawer()"></div>
+<div id="card-drawer" class="drawer">
+  <div class="drawer-header">
+    <span class="drawer-title" id="drawer-title">卡牌详情</span>
+    <button class="drawer-close" onclick="window._closeDrawer && window._closeDrawer()">&times;</button>
   </div>
+  <div id="card-drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
 </div>
 
 </body>
