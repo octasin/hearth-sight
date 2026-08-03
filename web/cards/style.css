@@ -306,6 +306,11 @@
   border-color: var(--color-border);
 }
 
+.order-input-wrap {
+  position: relative;
+  display: inline;
+}
+
 .order-input {
   width: 140px;
   padding: 4px 8px;

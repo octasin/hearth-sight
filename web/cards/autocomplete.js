@@ -299,4 +299,108 @@
     input.focus();
   };
 
+  // ═══════════════════════════════════════════════════════════════
+  // OrderAutocomplete — 排序输入框字段名补全
+  // ═══════════════════════════════════════════════════════════════
+
+  window.OrderAutocomplete = function(input, dropdownEl) {
+    this._input = input;
+    this._dropdown = dropdownEl;
+    this._matches = [];
+    this._activeIdx = -1;
+    this._timer = null;
+    this._requestId = 0;
+
+    var self = this;
+
+    input.addEventListener('input', function() { self._check(); });
+    input.addEventListener('focus', function() { self._check(); });
+
+    input.addEventListener('keydown', function(e) {
+      if (!dropdownEl.classList.contains('show') || !self._matches.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        self._activeIdx = (self._activeIdx + 1) % self._matches.length;
+        self._updateActive();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        self._activeIdx = (self._activeIdx - 1 + self._matches.length) % self._matches.length;
+        self._updateActive();
+      } else if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault();
+        var idx = self._activeIdx >= 0 ? self._activeIdx : 0;
+        if (idx < self._matches.length) self._selectMatch(self._matches[idx]);
+      } else if (e.key === 'Escape') {
+        self._hideDropdown();
+      }
+    });
+
+    input.addEventListener('blur', function() {
+      setTimeout(function() { self._hideDropdown(); }, 150);
+    });
+
+    dropdownEl.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      var item = e.target.closest('.ac-dropdown-item');
+      if (!item) return;
+      var idx = parseInt(item.dataset.index);
+      if (idx >= 0 && idx < self._matches.length) self._selectMatch(self._matches[idx]);
+    });
+  };
+
+  OrderAutocomplete.prototype._check = function() {
+    var self = this;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(function() {
+      var q = self._input.value.trim();
+      if (!q) { self._hideDropdown(); return; }
+      var reqId = ++self._requestId;
+      fetch('/api/search/fields?q=' + encodeURIComponent(q) + '&limit=' + _MAX_MATCHES)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (reqId !== self._requestId) return;
+          self._matches = (data.fields || []).slice(0, _MAX_MATCHES);
+          self._activeIdx = 0;
+          if (self._matches.length) self._showDropdown();
+          else self._hideDropdown();
+        })
+        .catch(function() { self._hideDropdown(); });
+    }, _DEBOUNCE_MS);
+  };
+
+  OrderAutocomplete.prototype._showDropdown = function() {
+    var rect = this._input.getBoundingClientRect();
+    var html = '';
+    for (var i = 0; i < this._matches.length; i++) {
+      var m = this._matches[i];
+      var cls = i === this._activeIdx ? 'ac-dropdown-item active' : 'ac-dropdown-item';
+      html += '<div class="' + cls + '" data-index="' + i + '">'
+        + '<span class="ac-name">' + esc(m.name) + '</span>'
+        + '<span class="ac-type">' + esc(m.type) + '</span>'
+        + '</div>';
+    }
+    this._dropdown.innerHTML = html;
+    this._dropdown.style.top = (rect.height + 4) + 'px';
+    this._dropdown.style.left = '0';
+    this._dropdown.classList.add('show');
+  };
+
+  OrderAutocomplete.prototype._hideDropdown = function() {
+    this._dropdown.classList.remove('show');
+    this._matches = [];
+    this._activeIdx = -1;
+  };
+
+  OrderAutocomplete.prototype._updateActive = function() {
+    var items = this._dropdown.querySelectorAll('.ac-dropdown-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('active', i === this._activeIdx);
+    }
+  };
+
+  OrderAutocomplete.prototype._selectMatch = function(match) {
+    this._hideDropdown();
+    this._input.value = match.name;
+  };
+
 })();

@@ -907,6 +907,7 @@
 
   // ── 初始化补全下拉 ──
   _searchAC = new SearchAutocomplete(input, document.getElementById('ac-dropdown'));
+  new OrderAutocomplete(orderInput, document.getElementById('order-ac-dropdown'));
 
   // ═══════════════════════════════════════════════════════════════════
   // Drawer
