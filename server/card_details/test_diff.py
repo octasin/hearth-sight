@@ -115,7 +115,7 @@ def test_tags_scalar_no_label():
 
 
 def test_tags_enum_resolve_label():
-    """Enum-type tag gets label via tag_enum.  Mock tag_enum to avoid PG."""
+    """Enum-type tag gets label via resolve_tag_label_joined in tag_label."""
     left = _card(raw_tags={202: _tv(4)})   # CARDTYPE, enum s_cardTypeNames
     right = _card(raw_tags={})
 
@@ -123,7 +123,7 @@ def test_tags_enum_resolve_label():
     mock_te.get_label = lambda variant, value: "随从" if value == 4 else None
     mock_te.parse_bitfield = lambda variant, value: None
 
-    with patch("src.server.api.card_details.diff.tag_enum", mock_te):
+    with patch("src.server.infra.tag_label.tag_enum", mock_te):
         diff = CardDiff(left, right)
         tags = diff.tags
     assert tags[0]["new_label"] == "随从"

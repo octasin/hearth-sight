@@ -134,7 +134,7 @@ def test_card_set_name_not_dict():
 def test_card_type_has_tag():
     """Card with CARD_TYPE tag → chip returned (label from _resolve)."""
     card = StubCard(tags={GameTag.CARD_TYPE: 4})  # 4 = MINION
-    with patch("src.server.api.card_details.display.identity._resolve",
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label",
                return_value="随从"):
         result = card_type_chip(card)
     assert result == {"category": "类型", "label": "随从"}
@@ -150,7 +150,7 @@ def test_card_type_no_tag():
 def test_card_type_resolve_returns_none():
     """_resolve returns None → chip returns None."""
     card = StubCard(tags={GameTag.CARD_TYPE: 4})
-    with patch("src.server.api.card_details.display.identity._resolve",
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label",
                return_value=None):
         result = card_type_chip(card)
     assert result is None
@@ -162,7 +162,7 @@ def test_card_type_resolve_returns_none():
 def test_rarity_has():
     """Card with RARITY > 0 → chip returned."""
     card = StubCard(tags={GameTag.RARITY: 5})  # 5 = LEGENDARY
-    with patch("src.server.api.card_details.display.identity._resolve",
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label",
                return_value="传说"):
         result = rarity_chip(card)
     assert result == {"category": "稀有度", "label": "传说"}
@@ -225,7 +225,7 @@ def test_race_empty():
 def test_spell_school_has():
     """Card with SPELL_SCHOOL > 0 → chip returned."""
     card = StubCard(tags={GameTag.SPELL_SCHOOL: 4})  # 4 = FIRE?
-    with patch("src.server.api.card_details.display.identity._resolve",
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label",
                return_value="火焰"):
         result = spell_school_chip(card)
     assert result == {"category": "法术派系", "label": "火焰"}
@@ -262,7 +262,7 @@ def test_build_identity_multiple_chips():
         },
     )
 
-    with patch("src.server.api.card_details.display.identity._resolve") as mock_resolve:
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label") as mock_resolve:
         mock_resolve.side_effect = lambda tid, val: {
             202: "随从",
             203: "传说",
@@ -322,7 +322,7 @@ def test_build_identity_race_color():
 def test_build_identity_type_color():
     """Type chips get CSS class with ic-type- prefix."""
     card = StubCard(tags={GameTag.CARD_TYPE: 4})
-    with patch("src.server.api.card_details.display.identity._resolve",
+    with patch("src.server.api.card_details.display.identity.resolve_tag_label",
                return_value="随从"):
         chips = build_identity(card)
     minion = next(c for c in chips if c["label"] == "随从")
