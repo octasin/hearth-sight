@@ -1,7 +1,7 @@
 """Tests for text_diff — HTML diff generation, gap merging, HTML escaping."""
 
 import pytest
-from src.server.api.text_diff import diff_texts, _merge_short_gaps, _esc
+from src.server.api.text_diff import diff_texts, diff_html_text, diff_version_text, _merge_short_gaps, _esc
 
 
 # ── _esc ──────────────────────────────────────────────────────────────────
@@ -219,3 +219,66 @@ def test_diff_complex():
     assert "造成" in result
     assert "点伤害，抽" in result
     assert "张牌" in result
+
+
+# ── diff_version_text ──────────────────────────────────────────────────────
+
+
+def test_version_diff_equal():
+    """Same text → returned unchanged."""
+    result = diff_version_text("火球术", "火球术")
+    assert result == "火球术"
+
+
+def test_version_diff_single_char():
+    """Single character change → diff-old / diff-new chips."""
+    result = diff_version_text("造成3点伤害", "造成5点伤害")
+    assert "diff-old" in result
+    assert "diff-new" in result
+    assert "3" in result
+    assert "5" in result
+
+
+def test_version_diff_insert_only():
+    """Text only in new version → diff-new chip."""
+    result = diff_version_text("", "战吼")
+    assert "diff-new" in result
+    assert "战吼" in result
+
+
+def test_version_diff_delete_only():
+    """Text only in old version → diff-old chip."""
+    result = diff_version_text("战吼", "")
+    assert "diff-old" in result
+    assert "战吼" in result
+
+
+def test_version_diff_html_tags_preserved():
+    """HTML tags from new version are preserved in output."""
+    result = diff_version_text("造成3点伤害", "造成<b>5</b>点伤害")
+    assert "<b>" in result
+    assert "</b>" in result
+    assert "diff-old" in result
+    assert "diff-new" in result
+
+
+def test_version_diff_old_html_ignored():
+    """HTML tags in old version should not appear (only new version tags preserved)."""
+    result = diff_version_text("造成<b>3</b>点伤害", "造成<b>5</b>点伤害")
+    # <b> should appear once (from new version), not twice
+    assert result.count("<b>") == 1
+
+
+def test_version_diff_none_inputs():
+    """None treated as empty string."""
+    result = diff_version_text(None, "火球术")
+    assert "diff-new" in result
+    assert "火球术" in result
+
+
+def test_version_diff_escape():
+    """HTML special chars in text are escaped."""
+    result = diff_version_text("<test>", "<changed>")
+    assert "&lt;" in result
+    assert "&gt;" in result
+    assert "diff-old" in result
