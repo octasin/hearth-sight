@@ -1,0 +1,188 @@
+/* chips.css — Chip 面板样式 */
+
+/* ── Chip 面板 ───────────────────────────────────────────────────────── */
+
+.chip-panel {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.chip-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip-row-num {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-subtle);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: background .1s;
+  margin-top: 2px;
+}
+.chip-row-num:hover {
+  background: var(--color-surface-hover);
+}
+
+.chip-row-add {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px dashed var(--color-border-subtle);
+  font-size: 16px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+  transition: opacity .15s, background .1s;
+  margin-top: 2px;
+}
+.chip-row:hover .chip-row-add {
+  opacity: 1;
+}
+.chip-row-add:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+}
+
+/* ── Chip 单体 ───────────────────────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  transition: background .1s, opacity .15s;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.chip:hover {
+  background: var(--color-surface-hover);
+}
+
+/* chip 类型配色 */
+.chip-kind-fulltext {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.chip-kind-field {
+  border-color: oklch(0.30 0.07 265 / 0.3);
+  background: oklch(0.30 0.07 265 / 0.06);
+}
+.chip-kind-scope {
+  border-color: oklch(0.30 0.07 265 / 0.3);
+  background: oklch(0.30 0.07 265 / 0.06);
+}
+.chip-kind-error {
+  border-color: var(--color-status-error);
+  background: oklch(0.55 0.18 25 / 0.08);
+  color: var(--color-status-error);
+}
+
+/* chip 禁用态 */
+.chip.disabled {
+  opacity: .4;
+}
+
+/* chip 内部 */
+.chip-field {
+  font-weight: 500;
+  color: var(--color-accent);
+}
+.chip-kind-fulltext .chip-field {
+  color: var(--color-text-secondary);
+}
+.chip-kind-error .chip-field {
+  color: var(--color-status-error);
+}
+
+.chip-sep {
+  color: var(--color-text-muted);
+}
+
+.chip-value {
+  color: var(--color-text);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-kind-scope .chip-value::before { content: '「'; color: var(--color-text-muted); }
+.chip-kind-scope .chip-value::after  { content: '」'; color: var(--color-text-muted); }
+
+.chip-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .1s, color .1s;
+}
+.chip-delete:hover {
+  background: var(--color-status-error);
+  color: oklch(1 0 0);
+}
+
+/* error chip 的 raw 文本 */
+.chip-error-msg {
+  font-size: var(--text-xs);
+  color: var(--color-status-error);
+  margin-left: 4px;
+}
+
+/* ── AND 连接符 ──────────────────────────────────────────────────────── */
+
+.chip-and {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  padding: 0 2px;
+  user-select: none;
+}
+
+/* ── 后端语义警告 ─────────────────────────────────────────────────────── */
+
+.backend-warnings {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.backend-warn-item {
+  font-size: var(--text-xs);
+  color: var(--color-status-changed);
+  padding: 2px 0;
+}

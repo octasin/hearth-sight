@@ -415,12 +415,12 @@
 
         // Load version list when switching to diff tab (once)
         if (tabName === 'diff') {
-          loadDiffVersions(container, data.dbf_id);
+          CardDetail._loadDiffVersions(container, data.dbf_id);
         }
 
         // Load history when switching to history tab (once)
         if (tabName === 'history') {
-          loadHistory(container, data.dbf_id);
+          CardDetail._loadHistory(container, data.dbf_id);
         }
       });
     });
@@ -429,7 +429,7 @@
     var compareBtn = container.querySelector('#diff-compare-btn');
     if (compareBtn) {
       compareBtn.addEventListener('click', function () {
-        fetchDiff(container, data.dbf_id);
+        CardDetail._fetchDiff(container, data.dbf_id);
       });
     }
 
@@ -448,322 +448,7 @@
     });
   }
 
-  // ── Diff tab helpers ──
-
-  function loadDiffVersions(container, dbfId) {
-    var fromSel = container.querySelector('#diff-select-from');
-    var toSel = container.querySelector('#diff-select-to');
-    var status = container.querySelector('#diff-status');
-
-    // Already loaded?
-    if (fromSel && fromSel.options.length > 1) return;
-
-    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/versions')
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function (data) {
-        var versions = data.versions;
-        if (!versions || !versions.length) {
-          if (fromSel) fromSel.innerHTML = '<option>无数据</option>';
-          if (toSel) toSel.innerHTML = '<option>无数据</option>';
-          return;
-        }
-
-        var opts = versions.map(function (v) {
-          return '<option value="' + v.version_id + '">v' + v.version_id + ' · ' + esc(v.version_name) + '</option>';
-        }).join('');
-
-        if (fromSel) fromSel.innerHTML = opts;
-        if (toSel) toSel.innerHTML = opts;
-
-        // Default: to = latest, from = previous
-        if (toSel && toSel.options.length > 0) toSel.selectedIndex = 0;
-        if (fromSel && fromSel.options.length > 1) fromSel.selectedIndex = 1;
-
-        // Auto-compare on first load
-        fetchDiff(container, dbfId);
-      })
-      .catch(function (e) {
-        if (status) { status.textContent = '加载版本列表失败: ' + e.message; status.classList.add('error'); }
-      });
-  }
-
-  function fetchDiff(container, dbfId) {
-    var fromSel = container.querySelector('#diff-select-from');
-    var toSel = container.querySelector('#diff-select-to');
-    var status = container.querySelector('#diff-status');
-    var results = container.querySelector('#diff-results');
-    var btn = container.querySelector('#diff-compare-btn');
-
-    var fromId = fromSel ? fromSel.value : '';
-    var toId = toSel ? toSel.value : '';
-
-    if (!fromId || !toId) {
-      if (status) { status.textContent = '请选择两个版本'; status.classList.add('error'); }
-      return;
-    }
-
-    if (status) { status.textContent = '加载中...'; status.classList.remove('error'); }
-    if (btn) btn.disabled = true;
-    if (results) results.innerHTML = '';
-
-    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/diff?from=' + encodeURIComponent(fromId) + '&to=' + encodeURIComponent(toId))
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function (data) {
-        if (btn) btn.disabled = false;
-        if (status) { status.textContent = data.has_changes ? '' : '无变更'; status.classList.remove('error'); }
-        renderDiffResults(container, data);
-      })
-      .catch(function (e) {
-        if (btn) btn.disabled = false;
-        if (status) { status.textContent = '加载失败: ' + e.message; status.classList.add('error'); }
-        if (results) results.innerHTML = '';
-      });
-  }
-
-  function renderDiffResults(container, data) {
-    var results = container.querySelector('#diff-results');
-    if (!results) return;
-
-    function fmtValue(d) {
-      var v = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
-      return esc(v);
-    }
-
-    function renderEntry(d, extraCols) {
-      extraCols = extraCols || '';
-      if (d.changed) {
-        var oldStr = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
-        var newStr = (d.new_label != null) ? d.new_label : (d.new_value != null ? String(d.new_value) : '—');
-        return '<div class="diff-entry">' + extraCols +
-          '<span class="diff-entry-old">' + esc(oldStr) + '</span>' +
-          '<span class="diff-entry-arrow">→</span>' +
-          '<span class="diff-entry-new">' + esc(newStr) + '</span>' +
-          '</div>';
-      }
-      return '<div class="diff-entry diff-entry-same">' + extraCols +
-        '<span class="diff-entry-val">' + esc(String(d.new_value ?? d.old_value ?? '—')) + '</span>' +
-        '</div>';
-    }
-
-    function countChanged(list) {
-      return list.filter(function (d) { return d.changed; }).length;
-    }
-
-    var sections = [];
-
-    // Tags — always show
-    var tagChanged = countChanged(data.tags);
-    var tagRows = data.tags.map(function (d) {
-      var labelHtml = d.display_name ? '<span class="diff-entry-label">' + esc(d.display_name) + '</span>' : '';
-      var extra = '<span class="diff-entry-id">' + esc(d.tag_id) + '</span>' +
-        '<span class="diff-entry-name">' + esc(d.name) + '</span>' + labelHtml;
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Tags', '(' + tagChanged + '/' + data.tags.length + ')', tagRows, tagChanged > 0));
-
-    // Asset — always show
-    var assetChanged = countChanged(data.asset);
-    var assetRows = data.asset.map(function (d) {
-      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Asset', '(' + assetChanged + '/' + data.asset.length + ')', assetRows, false));
-
-    // Text — always show
-    var textChanged = countChanged(data.text);
-    var textRows = data.text.map(function (d) {
-      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>' +
-        (d.locale ? '<span class="diff-entry-locale">' + esc(d.locale) + '</span>' : '');
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Text', '(' + textChanged + '/' + data.text.length + ')', textRows, false));
-
-    // Set — always show
-    var setChanged = data.set.changed;
-    var setHtml = '<div class="diff-entry' + (setChanged ? '' : ' diff-entry-same') + '">' +
-      '<span class="diff-entry-field">set_id</span>';
-    if (setChanged) {
-      setHtml += '<span class="diff-entry-old">' + esc(String(data.set.old_set_id ?? '—') + (data.set.old_name ? ' (' + data.set.old_name + ')' : '')) + '</span>' +
-        '<span class="diff-entry-arrow">→</span>' +
-        '<span class="diff-entry-new">' + esc(String(data.set.new_set_id ?? '—') + (data.set.new_name ? ' (' + data.set.new_name + ')' : '')) + '</span>';
-    } else {
-      var setVal = data.set.new_set_id != null ? data.set.new_set_id : data.set.old_set_id;
-      var setName = data.set.new_name || data.set.old_name;
-      setHtml += '<span class="diff-entry-val">' + esc(String(setVal ?? '—') + (setName ? ' (' + setName + ')' : '')) + '</span>';
-    }
-    setHtml += '</div>';
-    sections.push(makeAccordionSection('Set', setChanged ? '(1/1)' : '(0/1)', setHtml, setChanged));
-
-    results.innerHTML = '<div class="accordion-sections">' + sections.join('') + '</div>';
-    setupAccordion(results);
-  }
-
-  function makeAccordionSection(title, count, bodyHtml, open) {
-    return '<div class="accordion-section' + (open ? ' open' : '') + '">' +
-      '<div class="accordion-header">' + esc(title) + ' <span class="accordion-count">' + esc(count) + '</span></div>' +
-      '<div class="accordion-body"><div class="accordion-body-inner">' + bodyHtml + '</div></div>' +
-      '</div>';
-  }
-
-  // ── End diff helpers ──
-
-  // ── History tab helpers ──
-
-  function loadHistory(container, dbfId) {
-    var timeline = container.querySelector('#history-timeline');
-    if (!timeline) return;
-
-    // Already loaded?
-    if (timeline.dataset.loaded === '1') return;
-
-    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/history')
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function (data) {
-        timeline.dataset.loaded = '1';
-        renderHistory(timeline, data);
-      })
-      .catch(function (e) {
-        timeline.innerHTML = '<p style="color:var(--color-status-error);padding:12px 16px;">加载版本历史失败: ' + esc(e.message) + '</p>';
-      });
-  }
-
-  function flattenHistoryEntry(entry) {
-    var rows = [];
-
-    // Index asset and text by field name
-    var assetByField = {};
-    (entry.asset || []).forEach(function (d) { assetByField[d.field] = d; });
-
-    var textByField = {};
-    (entry.text || []).forEach(function (d) { textByField[d.field] = d; });
-
-    // Base: Card Asset — m_noteminiguid, m_name
-    if (assetByField['m_noteminiguid']) {
-      rows.push({source: 'Card Asset', field: 'm_noteminiguid', data: assetByField['m_noteminiguid'], noDiffHtml: true});
-    }
-    if (assetByField['m_name']) {
-      rows.push({source: 'Card Asset', field: 'm_name', data: assetByField['m_name']});
-    }
-
-    // Base: Set
-    if (entry.set && entry.set.changed) {
-      rows.push({source: 'Set', field: 'set id', data: entry.set, isSet: true});
-    }
-
-    // Base: Card Text — text_builder_type, raw_text, html_text
-    if (textByField['text_builder_type']) {
-      rows.push({source: 'Card Text', field: 'm_cardtextbuildertype', data: textByField['text_builder_type'], isBuilderType: true});
-    }
-    if (textByField['raw_text']) {
-      rows.push({source: 'Card Text', field: 'raw_text', data: textByField['raw_text']});
-    }
-    if (textByField['html_text']) {
-      rows.push({source: 'Card Text', field: 'html_text', data: textByField['html_text']});
-    }
-
-    // Tag
-    (entry.tags || []).forEach(function (d) {
-      var label = String(d.tag_id) + ' ' + (d.name || '');
-      if (d.display_name) label += ' [' + esc(d.display_name) + ']';
-      rows.push({source: 'Tag', field: label, data: d});
-    });
-
-    return rows;
-  }
-
-  function renderCompareCell(row) {
-    var d = row.data;
-
-    // Character-level diff_html — render directly (safe: server-generated)
-    if (d.diff_html && !row.noDiffHtml) {
-      return d.diff_html;
-    }
-
-    function fmt(v, label) {
-      if (label != null) return esc(String(label));
-      if (v != null) return esc(String(v));
-      return 'null';
-    }
-
-    // m_cardtextbuildertype: show value + name
-    if (row.isBuilderType) {
-      var oldStr = (d.old_value != null ? esc(String(d.old_value)) : 'null');
-      if (d.old_label) oldStr += ' <span class="ht-label">(' + esc(d.old_label) + ')</span>';
-      var newStr = (d.new_value != null ? esc(String(d.new_value)) : 'null');
-      if (d.new_label) newStr += ' <span class="ht-label">(' + esc(d.new_label) + ')</span>';
-      return '<span class="ht-old">' + oldStr + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + newStr + '</span>';
-    }
-
-    // Set: show id + name
-    if (row.isSet) {
-      var setOld = (d.old_set_id != null ? '#' + esc(String(d.old_set_id)) : 'null');
-      if (d.old_name) setOld += ' (' + esc(d.old_name) + ')';
-      var setNew = (d.new_set_id != null ? '#' + esc(String(d.new_set_id)) : 'null');
-      if (d.new_name) setNew += ' (' + esc(d.new_name) + ')';
-      return '<span class="ht-old">' + setOld + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + setNew + '</span>';
-    }
-
-    // Generic: old → new with label priority
-    return '<span class="ht-old">' + fmt(d.old_value, d.old_label) + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + fmt(d.new_value, d.new_label) + '</span>';
-  }
-
-  function renderHistory(timeline, data) {
-    var history = data.history || [];
-
-    if (history.length === 0) {
-      timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">该卡无版本间变化记录</p>';
-      return;
-    }
-
-    var rowsHtml = '';
-    var first = true;
-
-    // Render newest first
-    for (var i = history.length - 1; i >= 0; i--) {
-      var entry = history[i];
-      var rows = flattenHistoryEntry(entry);
-      if (rows.length === 0) continue;
-
-      var verHtml = esc(entry.from.version_name) + ' <span class="ht-arr">→</span> ' + esc(entry.to.version_name);
-      var rowspan = rows.length;
-      var blockClass = first ? '' : ' ht-block-break';
-      first = false;
-
-      for (var j = 0; j < rows.length; j++) {
-        var r = rows[j];
-        rowsHtml += '<tr' + (j === 0 ? ' class="' + blockClass + '"' : '') + '>';
-        if (j === 0) {
-          rowsHtml += '<td class="ht-ver" rowspan="' + rowspan + '">' + verHtml + '</td>';
-        }
-        rowsHtml += '<td class="ht-src">' + esc(r.source) + '</td>';
-        rowsHtml += '<td class="ht-field">' + esc(r.field) + '</td>';
-        rowsHtml += '<td class="ht-compare">' + renderCompareCell(r) + '</td>';
-        rowsHtml += '</tr>';
-      }
-    }
-
-    timeline.innerHTML = (
-      '<div class="history-compact-table-wrap">' +
-      '<table class="history-compact-table">' +
-      '<thead><tr><th class="ht-th-ver">版本</th><th class="ht-th-src">来源</th><th class="ht-th-field">字段</th><th class="ht-th-compare">值比较</th></tr></thead>' +
-      '<tbody>' + rowsHtml + '</tbody>' +
-      '</table>' +
-      '</div>'
-    );
-  }
-
-  // ── End history helpers ──
-
-  function clear(container) {
+function clear(container) {
     container.innerHTML = '';
   }
 
@@ -822,5 +507,6 @@
     clear: clear,
     _queueRegen: queueRegen,
     _switchVariant: switchVariant,
+    _setupAccordion: setupAccordion,
   };
 })();

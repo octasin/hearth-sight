@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from src.infra.paths import paths
 
 from .api.card_details import router as cards_router
+from .api.tag_cards import router as tag_cards_router
 from .api.tags import router as tags_router
 from .api.sets import router as sets_router
 from .api.card_asset_registry import router as card_asset_registry_router
@@ -20,6 +21,7 @@ from .api.views import router as views_router
 
 app = FastAPI(title="炉石卡查")
 
+app.include_router(tag_cards_router)
 app.include_router(tags_router)
 app.include_router(cards_router)
 app.include_router(sets_router)

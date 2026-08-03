@@ -1,0 +1,88 @@
+/* accordion.css — 折叠面板 + tag rows */
+
+/* ── Right: accordion ── */
+.card-detail-body {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.accordion-sections {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.accordion-section {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.accordion-section:last-child { border-bottom: none; }
+
+.accordion-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px;
+  font-size: var(--text-sm); font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer; user-select: none;
+  background: var(--color-surface-hover);
+  transition: background .15s;
+}
+.accordion-header:hover { background: oklch(0.38 0.05 63 / 0.12); }
+
+/* Arrow indicator */
+.accordion-header::before {
+  content: ''; display: inline-block; flex-shrink: 0;
+  width: 0; height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--color-text-muted);
+  transition: transform .2s;
+}
+.accordion-section.open .accordion-header::before {
+  transform: rotate(-90deg);
+}
+
+.accordion-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 400;
+}
+.accordion-summary {
+  font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 400;
+  margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.accordion-body {
+  max-height: 0; overflow: hidden;
+  transition: max-height .3s ease;
+}
+.accordion-section.open .accordion-body {
+  max-height: 3000px;
+  overflow-y: auto;
+}
+
+.accordion-body-inner {
+  padding: 12px 16px;
+}
+
+/* ── Tag rows inside accordion ── */
+.tag-row {
+  display: grid;
+  grid-template-columns: 40px 64px 210px 140px 90px 48px auto;
+  gap: 8px; align-items: baseline;
+  padding: 5px 8px; font-size: var(--text-base);
+  border-bottom: 1px solid var(--color-border-subtle); border-radius: 3px;
+  cursor: pointer; transition: background .1s;
+}
+.tag-row:hover { background: var(--color-surface-hover); }
+.tag-row .tid    { color: var(--color-text-muted); font-family: var(--font-mono); font-size: var(--text-sm); }
+.tag-row .tval   { color: var(--color-text); font-family: var(--font-mono); font-size: var(--text-base); }
+.tag-row .tlabel { color: var(--color-text); font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-row .tname  { color: var(--color-text); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-row .tdname { color: var(--color-text-secondary); font-size: var(--text-sm); white-space: nowrap; }
+.tag-row .ttype  { font-size: var(--text-xs); color: var(--color-text-secondary); }
+
+.tag-row .tflags { display: inline-flex; gap: 3px; margin-left: 4px; }
+.tag-row .tflag { display: inline-block; padding: 1px 5px; border-radius: var(--radius-xs); font-size: 10px; font-weight: 700; font-family: var(--font-mono); background: var(--color-surface-hover); color: var(--color-text-muted); }
+.tag-row .tflag.on { color: oklch(1 0 0); }
+.tag-row .tflag-pk.on { background: oklch(0.52 0.12 140 / 0.7); }
+.tag-row .tflag-r.on { background: oklch(0.48 0.18 25 / 0.7); }

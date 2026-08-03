@@ -1,10 +1,8 @@
 """搜索 API — 接收前端切好的字符串分组 → 解析 → SQL → 查库 → 返回结果。"""
 
-import tomllib
-
 from fastapi import APIRouter, Request
 
-from src.server.api.text_diff import diff_html_text
+from src.server.api.table_search import execute_table_search
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
 from src.server.infra.composite_registry import composite_registry
@@ -15,7 +13,6 @@ from src.server.search.parser import (
 )
 from src.server.search.sql_builder import build_where, build_order_by, Params
 from src.infra.pg import connect
-from src.infra.paths import paths
 
 router = APIRouter(prefix="/api")
 
@@ -87,20 +84,7 @@ def _unwrap_view_conditions(view_conditions: list[list[dict]]) -> list[list[dict
     """批量转换 view conditions 中的 TOML 展平格式。"""
     return [[_unwrap_toml_condition(dict(c)) for c in g] for g in view_conditions]
 
-# ── 表格视图配置 ────────────────────────────────────────────────────────────
-
-def _load_table_view_config(config_name: str) -> list[dict]:
-    """加载 table_views/{config_name}.toml，返回列配置列表（保持文件顺序）。"""
-    path = paths.root() / "config" / "table_views" / f"{config_name}.toml"
-    with open(path, "rb") as f:
-        data = tomllib.load(f)
-    columns: list[dict] = []
-    for key, cfg in data.get("columns", {}).items():
-        entry = {"key": key}
-        entry.update(cfg)
-        columns.append(entry)
-    return columns
-
+# ── 表格视图配置 — 见 table_search.py ──
 
 # ── 辅助：输入格式归一化 ──────────────────────────────────────────────────
 
@@ -528,99 +512,12 @@ async def cards_search(request: Request):
         )
 
     # ── 表格视图 ──
-    table_view_name = view.get("table_view", None) if view else None
-    if table_view_name and body.get("format") != "grid":
-        where, joins, params = build_where(query_conditions, version_id)
-        join_sql = "\n".join(joins)
-
-        limit, offset = _clamp_pagination(body, diagnostics)
-        params["limit"] = limit
-        params["offset"] = offset
-
-        # 只查 dbf_id，支持排序
-        order_clause, order_joins = build_order_by(order_fields, version_id,
-                                                    Params())
-        # 合并 WHERE joins + ORDER joins
-        all_joins_sql = join_sql
-        if order_joins:
-            all_joins_sql += "\n" + "\n".join(order_joins)
-        id_sql = f"""
-            SELECT cr.m_id
-            FROM card_asset_data cr
-            {all_joins_sql}
-            WHERE {where}
-            ORDER BY {order_clause}
-            LIMIT %(limit)s OFFSET %(offset)s
-        """
-
-        conn = connect()
-        try:
-            _set_statement_timeout(conn)
-            cur = conn.cursor()
-            cur.execute(id_sql, params)
-            dbf_ids = [r[0] for r in cur.fetchall()]
-
-            count_sql = f"""
-                SELECT COUNT(*)
-                FROM card_asset_data cr
-                {join_sql}
-                WHERE {where}
-            """
-            count_params = {k: v for k, v in params.items()
-                            if k not in ("limit", "offset")}
-            cur.execute(count_sql, count_params)
-            total = cur.fetchone()[0]
-        finally:
-            conn.close()
-
-        # 查表格数据：优先 Python builder，fallback PG function
-        rows: list[dict] = []
-        if dbf_ids:
-            from src.server.table_views import build as build_table_view
-
-            conn = connect()
-            try:
-                _set_statement_timeout(conn)
-                cur = conn.cursor()
-                rows = build_table_view(table_view_name, cur, dbf_ids, version_id)
-                if rows is not None:
-                    # Python builder 返回的结果已按 dbf_ids 顺序
-                    pass
-                else:
-                    # fallback: 调用 PG table function
-                    table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
-                    cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
-                    columns = [desc[0] for desc in cur.description]
-                    fetched = [dict(zip(columns, row)) for row in cur.fetchall()]
-                    id_order = {dbf_id: i for i, dbf_id in enumerate(dbf_ids)}
-                    fetched.sort(key=lambda r: id_order.get(r.get("dbf_id"), 999999))
-                    rows = fetched
-            finally:
-                conn.close()
-
-        # ── 列变换 ──
-        columns_config = _load_table_view_config(view.get("table_config", view_id))
-        for col in columns_config:
-            transform = col.get("transform")
-            if transform == "text_diff":
-                sources = col.get("diff_sources", [])
-                if len(sources) == 2:
-                    normal_key, golden_key = sources
-                    for row in rows:
-                        row[col["key"]] = diff_html_text(
-                            row.get(normal_key), row.get(golden_key)
-                        )
-                        row.pop(normal_key, None)
-                        row.pop(golden_key, None)
-
-        return {
-            "table": {
-                "columns": columns_config,
-                "rows": rows,
-            },
-            "total": total,
-            "diagnostics": diagnostics,
-        }
+    table_result = execute_table_search(
+        query_conditions, version_id, order_fields, view, view_id,
+        body, diagnostics,
+    )
+    if table_result is not None:
+        return table_result
 
     # ── 瀑布流模式 ──
     where, joins, params = build_where(query_conditions, version_id)
