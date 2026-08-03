@@ -1,0 +1,30 @@
+/* ── Diff chip — shared across cards table and card details ── */
+
+.diff-chip {
+  display: inline;
+  vertical-align: baseline;
+}
+
+.diff-chip-item {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border-radius: 3px;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: pre-wrap;
+}
+
+.diff-chip-item.diff-normal {
+  background: oklch(0.95 0.005 90);
+  border: 1px solid oklch(0.85 0.01 90 / 40%);
+  color: oklch(0.5 0.005 90);
+}
+
+.diff-chip-item.diff-golden {
+  background: oklch(0.95 0.08 88);
+  border: 1px solid oklch(0.85 0.1 88);
+  color: oklch(0.5 0.08 88);
+}

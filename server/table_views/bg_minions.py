@@ -44,12 +44,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
     # 卡牌文本（自身 + 金卡目标）
     text_ids = list(set(dbf_ids + triple_targets))
-    cur.execute(
-        "SELECT dbf_id, (plain_text).\"zhCN\" FROM card_text"
-        " WHERE version_id = %s AND dbf_id = ANY(%s)",
-        (vid, text_ids),
-    )
-    text_map = {r[0]: r[1] or "" for r in cur.fetchall()}
+    text_map = common.batch_html_text(cur, vid, text_ids)
 
     rows = []
     for dbf in dbf_ids:

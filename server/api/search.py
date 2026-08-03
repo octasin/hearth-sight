@@ -4,7 +4,7 @@ import tomllib
 
 from fastapi import APIRouter, Request
 
-from src.server.api.text_diff import diff_texts
+from src.server.api.text_diff import diff_html_text
 from src.server.infra.card_asset_registry import card_asset_registry
 from src.server.infra.card_views import card_views as _cv
 from src.server.infra.tag_registry import tag_registry
@@ -561,7 +561,7 @@ async def cards_search(request: Request):
                 if len(sources) == 2:
                     normal_key, golden_key = sources
                     for row in rows:
-                        row[col["key"]] = diff_texts(
+                        row[col["key"]] = diff_html_text(
                             row.get(normal_key), row.get(golden_key)
                         )
                         row.pop(normal_key, None)

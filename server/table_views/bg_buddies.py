@@ -61,7 +61,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
     # ── 6. 卡牌文本 ──
     text_ids = list(set(dbf_ids + triple_targets))
-    text_map = common.batch_card_text(cur, vid, text_ids)
+    text_map = common.batch_html_text(cur, vid, text_ids)
 
     # ── 7. 组装行 ──
     rows = []

@@ -122,6 +122,18 @@ def batch_card_text(cur, vid: int, dbf_ids: list[int]) -> dict[int, str]:
     return {r[0]: r[1] or "" for r in cur.fetchall()}
 
 
+def batch_html_text(cur, vid: int, dbf_ids: list[int]) -> dict[int, str]:
+    """返回 {dbf_id: html_text_zhCN}。"""
+    if not dbf_ids:
+        return {}
+    cur.execute(
+        "SELECT dbf_id, (html_text).\"zhCN\" FROM card_text"
+        " WHERE version_id = %s AND dbf_id = ANY(%s)",
+        (vid, dbf_ids),
+    )
+    return {r[0]: r[1] or "" for r in cur.fetchall()}
+
+
 # ── HTML chip 构造 ──
 
 def chip_ct(label: str) -> str:

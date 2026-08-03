@@ -204,8 +204,26 @@
     }
 
     // ── Card text ──
-    if (data.card_text && data.card_text.html_text) {
-      html += '<div class="display-text-body">' + (data.card_text.html_text || '') + '</div>';
+    var textBody = '';
+    if (data.card_text && data.card_text.html_text_golden_diff) {
+      textBody = data.card_text.html_text_golden_diff;
+    } else if (data.card_text && data.card_text.html_text) {
+      textBody = data.card_text.html_text;
+    }
+    if (textBody) {
+      html += '<div class="display-text-body">' + textBody + '</div>';
+    }
+
+    // ── Hero power ──
+    if (data.hero_power) {
+      var hp = data.hero_power;
+      html += '<div class="display-hero-power">';
+      html += '<div class="display-hero-power-header">';
+      html += '<span class="hp-name">' + esc(hp.name) + '</span>';
+      html += '<span class="hp-cost">' + esc(hp.cost) + ' 费</span>';
+      html += '</div>';
+      html += '<div class="display-hero-power-text">' + (hp.html_text || '') + '</div>';
+      html += '</div>';
     }
 
     // ── Flavor text ──

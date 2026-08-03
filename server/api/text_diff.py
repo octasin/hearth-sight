@@ -109,3 +109,134 @@ def _merge_short_gaps(opcodes):
 def _esc(s: str) -> str:
     """HTML 转义文本内容。"""
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# HTML-aware diff: 保留 <b>/<i> 标签，仅在文本内容上做 diff
+# ═══════════════════════════════════════════════════════════════════════════════
+
+import re
+
+_TAG_RE = re.compile(r'(</?[bi]>)')
+
+
+def _strip_tags(html: str) -> str:
+    return _TAG_RE.sub("", html)
+
+
+def _build_segments(html: str) -> list[dict]:
+    parts = _TAG_RE.split(html)
+    segments: list[dict] = []
+    plain_pos = 0
+    for p in parts:
+        if not p:
+            continue
+        if _TAG_RE.fullmatch(p):
+            segments.append({"type": "tag", "text": p})
+        else:
+            start = plain_pos
+            plain_pos += len(p)
+            segments.append({"type": "text", "text": p, "start": start, "end": plain_pos})
+    return segments
+
+
+def diff_html_text(normal_html: str | None, golden_html: str | None) -> str:
+    """HTML-aware 版本的 diff_texts。保留 normal_html 中的 <b>/<i> 标签。"""
+    if normal_html is None:
+        normal_html = ""
+    if golden_html is None:
+        golden_html = ""
+
+    normal_plain = _strip_tags(normal_html)
+    golden_plain = _strip_tags(golden_html)
+
+    if not golden_plain or normal_plain == golden_plain:
+        return normal_html
+
+    segments = _build_segments(normal_html)
+
+    sm = SequenceMatcher(None, normal_plain, golden_plain)
+    opcodes = _merge_short_gaps(sm.get_opcodes())
+
+    result: list[str] = []
+    op_idx = 0
+
+    for seg in segments:
+        if seg["type"] == "tag":
+            result.append(seg["text"])
+            continue
+
+        pos = seg["start"]
+        seg_end = seg["end"]
+
+        while pos < seg_end:
+            # Flush pure-insert opcodes sitting at current position
+            while op_idx < len(opcodes):
+                ot, on1, on2, og1, og2 = opcodes[op_idx]
+                if not (on1 == on2 == pos):
+                    break
+                chip = _diff_chip("", golden_plain[og1:og2])
+                result.append(chip)
+                op_idx += 1
+
+            if op_idx >= len(opcodes):
+                result.append(_esc(seg["text"][pos - seg["start"]:]))
+                pos = seg_end
+                break
+
+            op_tag, ni1, ni2, gj1, gj2 = opcodes[op_idx]
+
+            if ni2 <= pos:
+                op_idx += 1
+                continue
+
+            # Text-only gap between opcodes (shouldn't happen after merge)
+            if ni1 > pos:
+                gap_end = min(seg_end, ni1)
+                result.append(_esc(normal_plain[pos:gap_end]))
+                pos = gap_end
+                continue
+
+            overlap_end = min(seg_end, ni2)
+
+            if op_tag == "equal":
+                result.append(_esc(normal_plain[pos:overlap_end]))
+            else:
+                n_len = ni2 - ni1
+                g_len = gj2 - gj1
+                if n_len > 0:
+                    g_pos = gj1 + int((pos - ni1) / n_len * g_len)
+                    g_end_pos = gj1 + int((overlap_end - ni1) / n_len * g_len)
+                else:
+                    g_pos = gj1
+                    g_end_pos = gj2
+
+                n_chunk = normal_plain[pos:overlap_end]
+                g_chunk = golden_plain[g_pos:g_end_pos]
+
+                if n_chunk == g_chunk:
+                    result.append(_esc(n_chunk))
+                else:
+                    result.append(_diff_chip(n_chunk, g_chunk))
+
+            pos = overlap_end
+            if pos >= ni2:
+                op_idx += 1
+
+    # Trailing golden-only insert
+    while op_idx < len(opcodes):
+        op_tag, ni1, ni2, gj1, gj2 = opcodes[op_idx]
+        if op_tag == "replace" and ni1 == ni2 and ni1 == len(normal_plain):
+            result.append(_diff_chip("", golden_plain[gj1:gj2]))
+        op_idx += 1
+
+    return "".join(result)
+
+
+def _diff_chip(normal: str, golden: str) -> str:
+    parts = []
+    if normal:
+        parts.append(f'<span class="diff-chip-item diff-normal">{_esc(normal)}</span>')
+    if golden:
+        parts.append(f'<span class="diff-chip-item diff-golden">{_esc(golden)}</span>')
+    return f'<span class="diff-chip">{"".join(parts)}</span>'

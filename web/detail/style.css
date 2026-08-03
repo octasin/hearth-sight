@@ -343,6 +343,33 @@
   margin-bottom: 10px;
 }
 
+/* hero power — indented, left accent */
+.display-hero-power {
+  background: oklch(0.38 0.05 63 / 0.03);
+  border-left: 3px solid oklch(0.55 0.13 68 / 0.35);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  margin-left: 8px;
+}
+.display-hero-power-header {
+  display: flex; align-items: baseline; gap: 8px;
+  margin-bottom: 6px;
+}
+.hp-name {
+  font-family: 'Belwe Bold', var(--font-display);
+  font-size: var(--text-md); font-weight: 400;
+  color: var(--color-text);
+}
+.hp-cost {
+  font-size: var(--text-sm); color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
+.display-hero-power-text {
+  font-size: var(--text-md); line-height: 1.7;
+  color: var(--color-text);
+}
+
 /* flavor text — italic, left border */
 .display-flavor {
   font-style: italic;

@@ -9,6 +9,8 @@ from ..deps import require_auth
 
 from src.infra.paths import paths
 from src.infra.pg import pool_connection
+from src.server.api.text_diff import diff_html_text
+from src.server.infra.game_tag import CardType
 from src.server.infra.card_asset_registry import card_asset_registry as _card_asset_registry
 from src.server.infra.set_registry import set_registry as _set_registry
 from src.server.infra.tag_enum import tag_enum as _tag_enum
@@ -192,6 +194,59 @@ def get_card_detail(dbf_id: int):
                 "plain_text": ct["plain_text"].get("zhCN", ""),
             }
 
+        # ── Golden card text diff ──
+        triple_tag = raw.get(1429)
+        triple_dbf = triple_tag.origin_value if triple_tag else 0
+        if triple_dbf and card_text_resp and card_text_resp.get("html_text"):
+            cur.execute(
+                """SELECT (html_text)."zhCN" FROM card_text
+                   WHERE dbf_id = %s AND version_id = %s""",
+                (triple_dbf, version_id),
+            )
+            golden_row = cur.fetchone()
+            if golden_row and golden_row[0]:
+                card_text_resp["html_text_golden_diff"] = diff_html_text(
+                    card_text_resp["html_text"], golden_row[0]
+                )
+
+        # ── Hero power ──
+        card_type_tag = raw.get(202)
+        card_type_val = card_type_tag.origin_value if card_type_tag else 0
+        hero_power_tag = raw.get(380)
+        hero_power_id = hero_power_tag.origin_value if hero_power_tag else 0
+        hero_power = None
+        if card_type_val == CardType.HERO and hero_power_id:
+            # name
+            cur.execute(
+                """SELECT (m_name)."zhCN" FROM card_asset_data
+                   WHERE m_id = %s AND version_id = %s""",
+                (hero_power_id, version_id),
+            )
+            hp_name_row = cur.fetchone()
+            hp_name = hp_name_row[0] if hp_name_row and hp_name_row[0] else ""
+            # cost
+            cur.execute(
+                """SELECT value FROM card_tag
+                   WHERE dbf_id = %s AND version_id = %s AND tag_id = 48""",
+                (hero_power_id, version_id),
+            )
+            hp_cost_row = cur.fetchone()
+            hp_cost = hp_cost_row[0] if hp_cost_row else 0
+            # html_text
+            cur.execute(
+                """SELECT (html_text)."zhCN" FROM card_text
+                   WHERE dbf_id = %s AND version_id = %s""",
+                (hero_power_id, version_id),
+            )
+            hp_text_row = cur.fetchone()
+            hp_html = hp_text_row[0] if hp_text_row and hp_text_row[0] else ""
+            if hp_name or hp_html:
+                hero_power = {
+                    "name": hp_name,
+                    "cost": hp_cost,
+                    "html_text": hp_html,
+                }
+
         # ── Images ──
         has_image = (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists()
         has_hero_image = (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists()
@@ -218,6 +273,7 @@ def get_card_detail(dbf_id: int):
             "asset_data": asset_data,
             "set_info": set_info,
             "card_text": card_text_resp,
+            "hero_power": hero_power,
         }
 
 
