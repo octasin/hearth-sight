@@ -178,6 +178,8 @@ def _enrich_asset_diffs(asset_entries: list[dict[str, Any]]) -> None:
         if field_type in ("string", "locale_string"):
             old = entry.get("old_value")
             new = entry.get("new_value")
+            if entry["field"].lower() == "m_noteminiguid":
+                continue
             if isinstance(old, str) or isinstance(new, str):
                 entry["diff_html"] = diff_version_text(old or "", new or "")
 

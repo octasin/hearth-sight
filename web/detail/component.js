@@ -409,6 +409,7 @@
     }
 
     // Wire up tab switching
+    var cardRow = container.querySelector('.card-detail-row');
     container.querySelectorAll('.detail-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
         var tabName = this.dataset.tab;
@@ -417,6 +418,11 @@
         container.querySelectorAll('.cd-pane').forEach(function (p) { p.classList.remove('active'); });
         var pane = container.querySelector('#cd-pane-' + tabName);
         if (pane) pane.classList.add('active');
+
+        // Full-width for data-heavy tabs: hide left image panel
+        if (cardRow) {
+          cardRow.classList.toggle('cd-wide', tabName === 'diff' || tabName === 'history');
+        }
 
         // Load version list when switching to diff tab (once)
         if (tabName === 'diff') {
@@ -641,155 +647,129 @@
       });
   }
 
+  function flattenHistoryEntry(entry) {
+    var rows = [];
+
+    // Index asset and text by field name
+    var assetByField = {};
+    (entry.asset || []).forEach(function (d) { assetByField[d.field] = d; });
+
+    var textByField = {};
+    (entry.text || []).forEach(function (d) { textByField[d.field] = d; });
+
+    // Base: Card Asset — m_noteminiguid, m_name
+    if (assetByField['m_noteminiguid']) {
+      rows.push({source: 'Card Asset', field: 'm_noteminiguid', data: assetByField['m_noteminiguid'], noDiffHtml: true});
+    }
+    if (assetByField['m_name']) {
+      rows.push({source: 'Card Asset', field: 'm_name', data: assetByField['m_name']});
+    }
+
+    // Base: Set
+    if (entry.set && entry.set.changed) {
+      rows.push({source: 'Set', field: 'set id', data: entry.set, isSet: true});
+    }
+
+    // Base: Card Text — text_builder_type, raw_text, html_text
+    if (textByField['text_builder_type']) {
+      rows.push({source: 'Card Text', field: 'm_cardtextbuildertype', data: textByField['text_builder_type'], isBuilderType: true});
+    }
+    if (textByField['raw_text']) {
+      rows.push({source: 'Card Text', field: 'raw_text', data: textByField['raw_text']});
+    }
+    if (textByField['html_text']) {
+      rows.push({source: 'Card Text', field: 'html_text', data: textByField['html_text']});
+    }
+
+    // Tag
+    (entry.tags || []).forEach(function (d) {
+      var label = String(d.tag_id) + ' ' + (d.name || '');
+      if (d.display_name) label += ' [' + esc(d.display_name) + ']';
+      rows.push({source: 'Tag', field: label, data: d});
+    });
+
+    return rows;
+  }
+
+  function renderCompareCell(row) {
+    var d = row.data;
+
+    // Character-level diff_html — render directly (safe: server-generated)
+    if (d.diff_html && !row.noDiffHtml) {
+      return d.diff_html;
+    }
+
+    function fmt(v, label) {
+      if (label != null) return esc(String(label));
+      if (v != null) return esc(String(v));
+      return 'null';
+    }
+
+    // m_cardtextbuildertype: show value + name
+    if (row.isBuilderType) {
+      var oldStr = (d.old_value != null ? esc(String(d.old_value)) : 'null');
+      if (d.old_label) oldStr += ' <span class="ht-label">(' + esc(d.old_label) + ')</span>';
+      var newStr = (d.new_value != null ? esc(String(d.new_value)) : 'null');
+      if (d.new_label) newStr += ' <span class="ht-label">(' + esc(d.new_label) + ')</span>';
+      return '<span class="ht-old">' + oldStr + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + newStr + '</span>';
+    }
+
+    // Set: show id + name
+    if (row.isSet) {
+      var setOld = (d.old_set_id != null ? '#' + esc(String(d.old_set_id)) : 'null');
+      if (d.old_name) setOld += ' (' + esc(d.old_name) + ')';
+      var setNew = (d.new_set_id != null ? '#' + esc(String(d.new_set_id)) : 'null');
+      if (d.new_name) setNew += ' (' + esc(d.new_name) + ')';
+      return '<span class="ht-old">' + setOld + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + setNew + '</span>';
+    }
+
+    // Generic: old → new with label priority
+    return '<span class="ht-old">' + fmt(d.old_value, d.old_label) + '</span> <span class="ht-arrow">→</span> <span class="ht-new">' + fmt(d.new_value, d.new_label) + '</span>';
+  }
+
   function renderHistory(timeline, data) {
-    var versions = data.versions || [];
     var history = data.history || [];
 
     if (history.length === 0) {
-      if (versions.length < 2) {
-        timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">该卡只存在于一个版本中，无历史可比较</p>';
-      } else {
-        timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">所有版本间无变化</p>';
-      }
+      timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">该卡无版本间变化记录</p>';
       return;
     }
 
-    // Toggle-all button
-    var html = '<div class="history-toolbar"><button class="history-toggle-all" id="history-toggle-all">全部折叠</button></div>';
+    var rowsHtml = '';
+    var first = true;
 
-    // Render timeline: newest (last history entry) first
+    // Render newest first
     for (var i = history.length - 1; i >= 0; i--) {
-      html += renderHistoryEntry(history[i]);
-    }
-    timeline.innerHTML = html;
+      var entry = history[i];
+      var rows = flattenHistoryEntry(entry);
+      if (rows.length === 0) continue;
 
-    // Wire up accordion toggles
-    setupAccordion(timeline);
+      var verHtml = esc(entry.from.version_name) + ' <span class="ht-arr">→</span> ' + esc(entry.to.version_name);
+      var rowspan = rows.length;
+      var blockClass = first ? '' : ' ht-block-break';
+      first = false;
 
-    // Wire up entry-level collapse toggle
-    timeline.querySelectorAll('.history-entry-header').forEach(function (header) {
-      header.addEventListener('click', function () {
-        this.parentElement.classList.toggle('open');
-      });
-    });
-
-    // Wire up toggle-all button
-    var toggleBtn = timeline.querySelector('#history-toggle-all');
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', function () {
-        var entries = timeline.querySelectorAll('.history-entry');
-        var allOpen = true;
-        entries.forEach(function (e) { if (!e.classList.contains('open')) allOpen = false; });
-        entries.forEach(function (e) {
-          if (allOpen) { e.classList.remove('open'); }
-          else { e.classList.add('open'); }
-        });
-        toggleBtn.textContent = allOpen ? '全部展开' : '全部折叠';
-      });
-    }
-  }
-
-  function renderHistoryEntry(entry) {
-    var fromName = esc(entry.from.version_name);
-    var toName = esc(entry.to.version_name);
-
-    // Summary
-    var parts = [];
-    if (entry.tags && entry.tags.length) parts.push(entry.tags.length + ' tags');
-    if (entry.asset && entry.asset.length) parts.push(entry.asset.length + ' asset');
-    if (entry.text && entry.text.length) parts.push(entry.text.length + ' text');
-    if (entry.set && entry.set.changed) parts.push('set');
-    var summary = parts.length ? parts.join(' · ') : '无变更';
-
-    var html = '';
-    html += '<div class="history-entry open">';
-    html += '<div class="history-entry-header">';
-    html += '<span class="history-version-to">' + toName + '</span>';
-    html += '<span class="history-arrow">←</span>';
-    html += '<span class="history-version-from">' + fromName + '</span>';
-    html += '<span class="history-summary">' + esc(summary) + '</span>';
-    html += '</div>';
-    html += '<div class="history-entry-body">';
-    html += '<div class="history-entry-body-inner">';
-
-    // Build accordion sections for each changed category
-    var sections = [];
-
-    if (entry.tags && entry.tags.length) {
-      var tagRows = entry.tags.map(function (d) {
-        var labelHtml = d.display_name ? '<span class="diff-entry-label">' + esc(d.display_name) + '</span>' : '';
-        var extra = '<span class="diff-entry-id">' + esc(d.tag_id) + '</span>' +
-          '<span class="diff-entry-name">' + esc(d.name) + '</span>' + labelHtml;
-        return renderChangedRow(d, extra);
-      }).join('');
-      sections.push(makeAccordionSection('Tags', '(' + entry.tags.length + ')', tagRows, true));
+      for (var j = 0; j < rows.length; j++) {
+        var r = rows[j];
+        rowsHtml += '<tr' + (j === 0 ? ' class="' + blockClass + '"' : '') + '>';
+        if (j === 0) {
+          rowsHtml += '<td class="ht-ver" rowspan="' + rowspan + '">' + verHtml + '</td>';
+        }
+        rowsHtml += '<td class="ht-src">' + esc(r.source) + '</td>';
+        rowsHtml += '<td class="ht-field">' + esc(r.field) + '</td>';
+        rowsHtml += '<td class="ht-compare">' + renderCompareCell(r) + '</td>';
+        rowsHtml += '</tr>';
+      }
     }
 
-    if (entry.asset && entry.asset.length) {
-      var assetRows = entry.asset.map(function (d) {
-        var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
-        return renderChangedRow(d, extra);
-      }).join('');
-      sections.push(makeAccordionSection('Asset', '(' + entry.asset.length + ')', assetRows, true));
-    }
-
-    if (entry.text && entry.text.length) {
-      var textRows = entry.text.map(function (d) {
-        var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
-        return renderChangedRow(d, extra);
-      }).join('');
-      sections.push(makeAccordionSection('Text', '(' + entry.text.length + ')', textRows, true));
-    }
-
-    // Set section — only show when changed
-    if (entry.set && entry.set.changed) {
-      var setHtml = renderSetSection(entry.set);
-      sections.push(makeAccordionSection('Set', '(changed)', setHtml, true));
-    }
-
-    html += '<div class="accordion-sections">' + sections.join('') + '</div>';
-
-    html += '</div>'; // history-entry-body-inner
-    html += '</div>'; // history-entry-body
-    html += '</div>'; // history-entry
-
-    return html;
-  }
-
-  function renderChangedRow(d, extraCols) {
-    if (d.diff_html) {
-      return '<div class="diff-entry">' + (extraCols || '') +
-        '<span class="diff-entry-html">' + d.diff_html + '</span>' +
-        '</div>';
-    }
-    var oldStr = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
-    var newStr = (d.new_label != null) ? d.new_label : (d.new_value != null ? String(d.new_value) : '—');
-    return '<div class="diff-entry">' + (extraCols || '') +
-      '<span class="diff-entry-old">' + esc(oldStr) + '</span>' +
-      '<span class="diff-entry-arrow">→</span>' +
-      '<span class="diff-entry-new">' + esc(newStr) + '</span>' +
-      '</div>';
-  }
-
-  function renderSetSection(set) {
-    if (set.changed) {
-      var oldStr = (set.old_set_id != null ? '#' + set.old_set_id : '—') +
-        (set.old_name ? ' (' + esc(set.old_name) + ')' : '');
-      var newStr = (set.new_set_id != null ? '#' + set.new_set_id : '—') +
-        (set.new_name ? ' (' + esc(set.new_name) + ')' : '');
-      return '<div class="diff-entry">' +
-        '<span class="diff-entry-field">set_id</span>' +
-        '<span class="diff-entry-old">' + oldStr + '</span>' +
-        '<span class="diff-entry-arrow">→</span>' +
-        '<span class="diff-entry-new">' + newStr + '</span>' +
-        '</div>';
-    }
-    var val = set.new_set_id != null ? set.new_set_id : set.old_set_id;
-    var name = set.new_name || set.old_name;
-    return '<div class="diff-entry diff-entry-same">' +
-      '<span class="diff-entry-field">set_id</span>' +
-      '<span class="diff-entry-val">' + esc(String(val != null ? '#' + val + (name ? ' (' + name + ')' : '') : '—')) + '</span>' +
-      '</div>';
+    timeline.innerHTML = (
+      '<div class="history-compact-table-wrap">' +
+      '<table class="history-compact-table">' +
+      '<thead><tr><th class="ht-th-ver">版本</th><th class="ht-th-src">来源</th><th class="ht-th-field">字段</th><th class="ht-th-compare">值比较</th></tr></thead>' +
+      '<tbody>' + rowsHtml + '</tbody>' +
+      '</table>' +
+      '</div>'
+    );
   }
 
   // ── End history helpers ──
