@@ -551,6 +551,7 @@ async def cards_search(request: Request):
         cost_map: dict[int, int | None] = {}
         type_map_raw: dict[int, int | None] = {}
         hero_power_map: dict[int, int] = {}
+        triple_map: dict[int, int] = {}
         if dbf_ids:
             cur.execute(
                 "SELECT dbf_id, value FROM card_tag"
@@ -574,6 +575,15 @@ async def cards_search(request: Request):
                     (version_id, dbf_ids),
                 )
                 hero_power_map = {r[0]: r[1] for r in cur.fetchall()}
+
+            # triple 视图 — 批量查三连卡 (tag 1429)
+            if view and view.get("render") == "triple":
+                cur.execute(
+                    "SELECT dbf_id, value FROM card_tag"
+                    " WHERE version_id = %s AND tag_id = 1429 AND dbf_id = ANY(%s)",
+                    (version_id, dbf_ids),
+                )
+                triple_map = {r[0]: r[1] for r in cur.fetchall()}
     finally:
         conn.close()
 
@@ -591,6 +601,11 @@ async def cards_search(request: Request):
         for c in cards:
             hp_id = hero_power_map.get(c["dbf_id"])
             c["hero_power_dbf_id"] = hp_id if hp_id else None
+
+    if view and view.get("render") == "triple":
+        for c in cards:
+            t_id = triple_map.get(c["dbf_id"])
+            c["triple_dbf_id"] = t_id if t_id else None
 
     return {
         "cards": cards,

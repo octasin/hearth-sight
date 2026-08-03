@@ -349,6 +349,7 @@
 
     var vcfg = sidebar._viewMap && sidebar._viewMap[_activeView];
     cardGrid.classList.toggle('card-grid-hero', !!(vcfg && vcfg.render === 'hero'));
+    cardGrid.classList.toggle('card-grid-triple', !!(vcfg && vcfg.render === 'triple'));
 
     _gridCtrl = CardGrid.render(cardGrid, {
       pageSize: 50,
@@ -402,13 +403,31 @@
           + '</div></div>';
 
         if (vcfg && vcfg.render === 'hero') {
-          var h = '<div class="card-cell-image">'
+          var hh = '<div class="card-cell-image">'
             + '<img src="/images/current/' + card.dbf_id + '_hero.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
             + noImgFallback;
           if (card.hero_power_dbf_id) {
-            h += '<img class="card-cell-hero-power" src="/images/current/' + card.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
+            hh += '<img class="card-cell-hero-power" src="/images/current/' + card.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
           }
-          return h + '</div>';
+          return hh + '</div>';
+        }
+
+        if (vcfg && vcfg.render === 'triple') {
+          var td = card.triple_dbf_id ? esc(card.triple_dbf_id) : '';
+          return '<div class="card-cell-image card-cell-triple">'
+            + '<div class="triple-base">'
+            + '<img src="/images/current/' + dbf + '.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+            + '<div class="no-img" style="display:none"><div class="no-img-inner">'
+            + '<div class="no-img-id">#' + dbf + '</div>'
+            + '<div class="no-img-name">' + name + '</div>'
+            + '</div></div></div>'
+            + (td
+              ? '<div class="triple-golden">'
+                + '<img src="/images/current/' + td + '.webp" alt="' + name + ' 金" loading="lazy"'
+                + ' onerror="this.style.display=\'none\'">'
+                + '</div>'
+              : '')
+            + '</div>';
         }
 
         return '<div class="card-cell-image">'

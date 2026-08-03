@@ -604,9 +604,8 @@
   min-height: 120px;
 }
 
-/* hero 视图 — 3 列紧凑布局，英雄技能图更大 */
+/* hero 视图 — 英雄技能图更大 */
 .card-grid-hero {
-  grid-template-columns: repeat(3, 1fr);
   row-gap: 0;
   column-gap: 0;
 }
@@ -625,6 +624,29 @@
   width: 80%;
   bottom: -10%;
   right: -10%;
+}
+
+/* triple 视图 — 3对/行并排 */
+.card-grid.card-grid-triple {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.card-grid-triple .card-cell-image.card-cell-triple {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+}
+.card-grid-triple .triple-base,
+.card-grid-triple .triple-golden {
+  flex: 1;
+  min-width: 0;
+}
+.card-grid-triple .triple-base img,
+.card-grid-triple .triple-golden img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-card);
 }
 
 /* badge 配色 */
