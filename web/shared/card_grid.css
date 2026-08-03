@@ -14,7 +14,6 @@
   position: absolute; bottom: 3%; right: 2%;
   height: auto; z-index: 1;
 }
-/* override .card-cell-image img width:100% for hero power */
 .card-cell-image .card-cell-hero-power { width: 50%; }
 
 /* image overlay — page-specific content rendered on top of card art */

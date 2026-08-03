@@ -336,6 +336,7 @@ async def cards_search(request: Request):
     # ── view 背景条件 ──
     view_conditions: list[list[dict]] | None = None
     view_active = False
+    view = None
     if view_id:
         view_active = True
         view = _cv.get(view_id)
@@ -549,6 +550,7 @@ async def cards_search(request: Request):
         dbf_ids = [r[0] for r in rows]
         cost_map: dict[int, int | None] = {}
         type_map_raw: dict[int, int | None] = {}
+        hero_power_map: dict[int, int] = {}
         if dbf_ids:
             cur.execute(
                 "SELECT dbf_id, value FROM card_tag"
@@ -563,6 +565,15 @@ async def cards_search(request: Request):
                 (version_id, dbf_ids),
             )
             type_map_raw = {r[0]: r[1] for r in cur.fetchall()}
+
+            # hero 视图 — 批量查英雄技能 (tag 380)
+            if view and view.get("render") == "hero":
+                cur.execute(
+                    "SELECT dbf_id, value FROM card_tag"
+                    " WHERE version_id = %s AND tag_id = 380 AND dbf_id = ANY(%s)",
+                    (version_id, dbf_ids),
+                )
+                hero_power_map = {r[0]: r[1] for r in cur.fetchall()}
     finally:
         conn.close()
 
@@ -575,6 +586,11 @@ async def cards_search(request: Request):
         }
         for r in rows
     ]
+
+    if view and view.get("render") == "hero":
+        for c in cards:
+            hp_id = hero_power_map.get(c["dbf_id"])
+            c["hero_power_dbf_id"] = hp_id if hp_id else None
 
     return {
         "cards": cards,

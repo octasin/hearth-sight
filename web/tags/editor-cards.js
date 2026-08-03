@@ -130,18 +130,7 @@ function initCardGrid() {
     },
     renderCell: function(c) {
       var h = '';
-      if (c.set_id === 1453 && c.has_hero_image) {
-        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_hero.webp" alt="" loading="lazy">';
-        if (c.hero_power_has_image) {
-          h += '<img class="card-cell-hero-power" src="/images/current/' + c.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
-        }
-        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
-        h += '</div>';
-      } else if (c.set_id === 1453 && c.has_bgs_image) {
-        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '_bgs.webp" alt="" loading="lazy">';
-        if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
-        h += '</div>';
-      } else if (c.has_image) {
+      if (c.has_image) {
         h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</div>';

@@ -347,6 +347,9 @@
     cardGrid.style.display = '';
     cardGrid.innerHTML = '';
 
+    var vcfg = sidebar._viewMap && sidebar._viewMap[_activeView];
+    cardGrid.classList.toggle('card-grid-hero', !!(vcfg && vcfg.render === 'hero'));
+
     _gridCtrl = CardGrid.render(cardGrid, {
       pageSize: 50,
 
@@ -389,17 +392,28 @@
       },
 
       renderCell: function(card) {
-        var imgUrl = '/images/current/' + card.dbf_id + '.webp';
+        var vcfg = sidebar._viewMap && sidebar._viewMap[_activeView];
         var name = esc(card.name);
         var dbf = esc(card.dbf_id);
-        return '<div class="card-cell-image">'
-          + '<img src="' + imgUrl + '" alt="' + name
-          + '" loading="lazy"'
-          + ' onerror="var s=this.style;s.display=\'none\';var n=this.nextElementSibling;if(n)n.style.display=\'\'">'
-          + '<div class="no-img" style="display:none"><div class="no-img-inner">'
+        var imgOnError = ' onerror="var s=this.style;s.display=\'none\';var n=this.nextElementSibling;if(n)n.style.display=\'\'"';
+        var noImgFallback = '<div class="no-img" style="display:none"><div class="no-img-inner">'
           + '<div class="no-img-id">#' + dbf + '</div>'
           + '<div class="no-img-name">' + name + '</div>'
-          + '</div></div>'
+          + '</div></div>';
+
+        if (vcfg && vcfg.render === 'hero') {
+          var h = '<div class="card-cell-image">'
+            + '<img src="/images/current/' + card.dbf_id + '_hero.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+            + noImgFallback;
+          if (card.hero_power_dbf_id) {
+            h += '<img class="card-cell-hero-power" src="/images/current/' + card.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
+          }
+          return h + '</div>';
+        }
+
+        return '<div class="card-cell-image">'
+          + '<img src="/images/current/' + card.dbf_id + '.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+          + noImgFallback
           + '</div>';
       },
 

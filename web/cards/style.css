@@ -604,6 +604,29 @@
   min-height: 120px;
 }
 
+/* hero 视图 — 3 列紧凑布局，英雄技能图更大 */
+.card-grid-hero {
+  grid-template-columns: repeat(3, 1fr);
+  row-gap: 0;
+  column-gap: 0;
+}
+.card-grid-hero .card-cell {
+  margin: -60px -30px;
+}
+.card-grid-hero .card-cell:hover {
+  transform: none;
+}
+.card-grid-hero .card-cell-image > img:first-child {
+  width: 120%;
+  max-width: 120%;
+  margin-left: -10%;
+}
+.card-grid-hero .card-cell-image .card-cell-hero-power {
+  width: 80%;
+  bottom: -10%;
+  right: -10%;
+}
+
 /* badge 配色 */
 .badge-cost {
   background: oklch(0.50 0.12 250 / 0.5) !important;
