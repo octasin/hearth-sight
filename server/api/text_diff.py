@@ -240,3 +240,117 @@ def _diff_chip(normal: str, golden: str) -> str:
     if golden:
         parts.append(f'<span class="diff-chip-item diff-golden">{_esc(golden)}</span>')
     return f'<span class="diff-chip">{"".join(parts)}</span>'
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Version-history text diff: old → new, character-level, HTML-aware
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def diff_version_text(old_html: str, new_html: str) -> str:
+    """Character-level diff between two version's card texts.
+
+    Returns merged HTML with ``<span class="diff-chip">`` wrapping changed
+    segments.  Preserves ``<b>/<i>`` tags from *new_html*.  Uses
+    ``diff-old`` / ``diff-new`` chip classes (distinct from the golden-text
+    diff classes).
+
+    When texts are identical, returns *new_html* unchanged.
+    """
+    if not old_html:
+        old_html = ""
+    if not new_html:
+        new_html = ""
+
+    old_plain = _strip_tags(old_html)
+    new_plain = _strip_tags(new_html)
+
+    if old_plain == new_plain:
+        return new_html
+
+    segments = _build_segments(new_html)
+
+    sm = SequenceMatcher(None, old_plain, new_plain)
+    opcodes = _merge_short_gaps(sm.get_opcodes())
+
+    result: list[str] = []
+    op_idx = 0
+
+    for seg in segments:
+        if seg["type"] == "tag":
+            result.append(seg["text"])
+            continue
+
+        pos = seg["start"]
+        seg_end = seg["end"]
+
+        while pos < seg_end:
+            # Flush pure-insert opcodes (only in old, not in new) at current pos
+            while op_idx < len(opcodes):
+                _ot, on1, on2, oj1, oj2 = opcodes[op_idx]
+                if not (oj1 == oj2 == pos):
+                    break
+                chip = _version_diff_chip(old_plain[on1:on2], "")
+                result.append(chip)
+                op_idx += 1
+
+            if op_idx >= len(opcodes):
+                result.append(_esc(seg["text"][pos - seg["start"]:]))
+                pos = seg_end
+                break
+
+            op_tag, oi1, oi2, nj1, nj2 = opcodes[op_idx]
+
+            if nj2 <= pos:
+                op_idx += 1
+                continue
+
+            if nj1 > pos:
+                gap_end = min(seg_end, nj1)
+                result.append(_esc(new_plain[pos:gap_end]))
+                pos = gap_end
+                continue
+
+            overlap_end = min(seg_end, nj2)
+
+            if op_tag == "equal":
+                result.append(_esc(new_plain[pos:overlap_end]))
+            else:
+                o_len = oi2 - oi1
+                n_len = nj2 - nj1
+                if n_len > 0:
+                    o_pos = oi1 + int((pos - nj1) / n_len * o_len)
+                    o_end_pos = oi1 + int((overlap_end - nj1) / n_len * o_len)
+                else:
+                    o_pos = oi1
+                    o_end_pos = oi2
+
+                o_chunk = old_plain[o_pos:o_end_pos]
+                n_chunk = new_plain[pos:overlap_end]
+
+                if o_chunk == n_chunk:
+                    result.append(_esc(n_chunk))
+                else:
+                    result.append(_version_diff_chip(o_chunk, n_chunk))
+
+            pos = overlap_end
+            if pos >= nj2:
+                op_idx += 1
+
+    # Trailing old-only text
+    while op_idx < len(opcodes):
+        _ot, oi1, oi2, nj1, nj2 = opcodes[op_idx]
+        if opcodes[op_idx][0] == "replace" and nj1 == nj2 and nj1 == len(new_plain):
+            result.append(_version_diff_chip(old_plain[oi1:oi2], ""))
+        op_idx += 1
+
+    return "".join(result)
+
+
+def _version_diff_chip(old: str, new: str) -> str:
+    parts: list[str] = []
+    if old:
+        parts.append(f'<span class="diff-chip-item diff-old">{_esc(old)}</span>')
+    if new:
+        parts.append(f'<span class="diff-chip-item diff-new">{_esc(new)}</span>')
+    return f'<span class="diff-chip">{"".join(parts)}</span>'

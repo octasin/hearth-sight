@@ -131,7 +131,7 @@
 
     // ── Right: tab bar + panes ──
     html += '<div class="card-detail-body">';
-    html += '<div class="detail-tabs"><span class="detail-tab' + (activeTab === 'display' ? ' active' : '') + '" data-tab="display">展示</span><span class="detail-tab' + (activeTab === 'raw' ? ' active' : '') + '" data-tab="raw">raw</span><span class="detail-tab' + (activeTab === 'text' ? ' active' : '') + '" data-tab="text">text</span><span class="detail-tab' + (activeTab === 'diff' ? ' active' : '') + '" data-tab="diff">版本差异</span></div>';
+    html += '<div class="detail-tabs"><span class="detail-tab' + (activeTab === 'display' ? ' active' : '') + '" data-tab="display">展示</span><span class="detail-tab' + (activeTab === 'raw' ? ' active' : '') + '" data-tab="raw">raw</span><span class="detail-tab' + (activeTab === 'text' ? ' active' : '') + '" data-tab="text">text</span><span class="detail-tab' + (activeTab === 'diff' ? ' active' : '') + '" data-tab="diff">版本差异</span><span class="detail-tab' + (activeTab === 'history' ? ' active' : '') + '" data-tab="history">版本历史</span></div>';
     html += '<div class="detail-tab-content">';
 
     // ── Display pane ──
@@ -361,6 +361,13 @@
     html += '<div class="diff-results" id="diff-results"></div>';
     html += '</div>'; // end diff pane
 
+    // ── History pane ──
+    html += '<div class="cd-pane' + (activeTab === 'history' ? ' active' : '') + '" id="cd-pane-history">';
+    html += '<div class="history-timeline" id="history-timeline">';
+    html += '<p style="color:var(--color-text-muted);padding:12px 16px;">加载中...</p>';
+    html += '</div>';
+    html += '</div>'; // end history pane
+
     html += '</div>'; // end detail-tab-content
     html += '</div>'; // end card-detail-body
     html += '</div>'; // end card-detail-row
@@ -414,6 +421,11 @@
         // Load version list when switching to diff tab (once)
         if (tabName === 'diff') {
           loadDiffVersions(container, data.dbf_id);
+        }
+
+        // Load history when switching to history tab (once)
+        if (tabName === 'history') {
+          loadHistory(container, data.dbf_id);
         }
       });
     });
@@ -605,6 +617,182 @@
   }
 
   // ── End diff helpers ──
+
+  // ── History tab helpers ──
+
+  function loadHistory(container, dbfId) {
+    var timeline = container.querySelector('#history-timeline');
+    if (!timeline) return;
+
+    // Already loaded?
+    if (timeline.dataset.loaded === '1') return;
+
+    fetch('/api/cards/' + encodeURIComponent(dbfId) + '/history')
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        timeline.dataset.loaded = '1';
+        renderHistory(timeline, data);
+      })
+      .catch(function (e) {
+        timeline.innerHTML = '<p style="color:var(--color-status-error);padding:12px 16px;">加载版本历史失败: ' + esc(e.message) + '</p>';
+      });
+  }
+
+  function renderHistory(timeline, data) {
+    var versions = data.versions || [];
+    var history = data.history || [];
+
+    if (history.length === 0) {
+      if (versions.length < 2) {
+        timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">该卡只存在于一个版本中，无历史可比较</p>';
+      } else {
+        timeline.innerHTML = '<p style="color:var(--color-text-muted);padding:24px 16px;text-align:center;">所有版本间无变化</p>';
+      }
+      return;
+    }
+
+    // Toggle-all button
+    var html = '<div class="history-toolbar"><button class="history-toggle-all" id="history-toggle-all">全部折叠</button></div>';
+
+    // Render timeline: newest (last history entry) first
+    for (var i = history.length - 1; i >= 0; i--) {
+      html += renderHistoryEntry(history[i]);
+    }
+    timeline.innerHTML = html;
+
+    // Wire up accordion toggles
+    setupAccordion(timeline);
+
+    // Wire up entry-level collapse toggle
+    timeline.querySelectorAll('.history-entry-header').forEach(function (header) {
+      header.addEventListener('click', function () {
+        this.parentElement.classList.toggle('open');
+      });
+    });
+
+    // Wire up toggle-all button
+    var toggleBtn = timeline.querySelector('#history-toggle-all');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        var entries = timeline.querySelectorAll('.history-entry');
+        var allOpen = true;
+        entries.forEach(function (e) { if (!e.classList.contains('open')) allOpen = false; });
+        entries.forEach(function (e) {
+          if (allOpen) { e.classList.remove('open'); }
+          else { e.classList.add('open'); }
+        });
+        toggleBtn.textContent = allOpen ? '全部展开' : '全部折叠';
+      });
+    }
+  }
+
+  function renderHistoryEntry(entry) {
+    var fromName = esc(entry.from.version_name);
+    var toName = esc(entry.to.version_name);
+
+    // Summary
+    var parts = [];
+    if (entry.tags && entry.tags.length) parts.push(entry.tags.length + ' tags');
+    if (entry.asset && entry.asset.length) parts.push(entry.asset.length + ' asset');
+    if (entry.text && entry.text.length) parts.push(entry.text.length + ' text');
+    if (entry.set && entry.set.changed) parts.push('set');
+    var summary = parts.length ? parts.join(' · ') : '无变更';
+
+    var html = '';
+    html += '<div class="history-entry open">';
+    html += '<div class="history-entry-header">';
+    html += '<span class="history-version-to">' + toName + '</span>';
+    html += '<span class="history-arrow">←</span>';
+    html += '<span class="history-version-from">' + fromName + '</span>';
+    html += '<span class="history-summary">' + esc(summary) + '</span>';
+    html += '</div>';
+    html += '<div class="history-entry-body">';
+    html += '<div class="history-entry-body-inner">';
+
+    // Build accordion sections for each changed category
+    var sections = [];
+
+    if (entry.tags && entry.tags.length) {
+      var tagRows = entry.tags.map(function (d) {
+        var labelHtml = d.display_name ? '<span class="diff-entry-label">' + esc(d.display_name) + '</span>' : '';
+        var extra = '<span class="diff-entry-id">' + esc(d.tag_id) + '</span>' +
+          '<span class="diff-entry-name">' + esc(d.name) + '</span>' + labelHtml;
+        return renderChangedRow(d, extra);
+      }).join('');
+      sections.push(makeAccordionSection('Tags', '(' + entry.tags.length + ')', tagRows, true));
+    }
+
+    if (entry.asset && entry.asset.length) {
+      var assetRows = entry.asset.map(function (d) {
+        var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
+        return renderChangedRow(d, extra);
+      }).join('');
+      sections.push(makeAccordionSection('Asset', '(' + entry.asset.length + ')', assetRows, true));
+    }
+
+    if (entry.text && entry.text.length) {
+      var textRows = entry.text.map(function (d) {
+        var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
+        return renderChangedRow(d, extra);
+      }).join('');
+      sections.push(makeAccordionSection('Text', '(' + entry.text.length + ')', textRows, true));
+    }
+
+    // Set section — only show when changed
+    if (entry.set && entry.set.changed) {
+      var setHtml = renderSetSection(entry.set);
+      sections.push(makeAccordionSection('Set', '(changed)', setHtml, true));
+    }
+
+    html += '<div class="accordion-sections">' + sections.join('') + '</div>';
+
+    html += '</div>'; // history-entry-body-inner
+    html += '</div>'; // history-entry-body
+    html += '</div>'; // history-entry
+
+    return html;
+  }
+
+  function renderChangedRow(d, extraCols) {
+    if (d.diff_html) {
+      return '<div class="diff-entry">' + (extraCols || '') +
+        '<span class="diff-entry-html">' + d.diff_html + '</span>' +
+        '</div>';
+    }
+    var oldStr = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '—');
+    var newStr = (d.new_label != null) ? d.new_label : (d.new_value != null ? String(d.new_value) : '—');
+    return '<div class="diff-entry">' + (extraCols || '') +
+      '<span class="diff-entry-old">' + esc(oldStr) + '</span>' +
+      '<span class="diff-entry-arrow">→</span>' +
+      '<span class="diff-entry-new">' + esc(newStr) + '</span>' +
+      '</div>';
+  }
+
+  function renderSetSection(set) {
+    if (set.changed) {
+      var oldStr = (set.old_set_id != null ? '#' + set.old_set_id : '—') +
+        (set.old_name ? ' (' + esc(set.old_name) + ')' : '');
+      var newStr = (set.new_set_id != null ? '#' + set.new_set_id : '—') +
+        (set.new_name ? ' (' + esc(set.new_name) + ')' : '');
+      return '<div class="diff-entry">' +
+        '<span class="diff-entry-field">set_id</span>' +
+        '<span class="diff-entry-old">' + oldStr + '</span>' +
+        '<span class="diff-entry-arrow">→</span>' +
+        '<span class="diff-entry-new">' + newStr + '</span>' +
+        '</div>';
+    }
+    var val = set.new_set_id != null ? set.new_set_id : set.old_set_id;
+    var name = set.new_name || set.old_name;
+    return '<div class="diff-entry diff-entry-same">' +
+      '<span class="diff-entry-field">set_id</span>' +
+      '<span class="diff-entry-val">' + esc(String(val != null ? '#' + val + (name ? ' (' + name + ')' : '') : '—')) + '</span>' +
+      '</div>';
+  }
+
+  // ── End history helpers ──
 
   function clear(container) {
     container.innerHTML = '';

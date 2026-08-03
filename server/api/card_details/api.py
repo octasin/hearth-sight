@@ -19,6 +19,7 @@ from src.server.infra.tag_registry import tag_registry as _tag_registry
 from .record import CardRecord
 from .cache import latest_cache
 from .diff import CardDiff
+from .history import build_history
 from .display.stats import build_stats
 from .display.identity import build_identity
 from .display.card_info import build_card_info
@@ -360,6 +361,17 @@ def get_card_diff(
         "set": diff.set,
         "has_changes": diff.has_changes,
     }
+
+
+@router.get("/cards/{dbf_id}/history")
+def get_card_history(dbf_id: int):
+    """Full version history — diffs of every adjacent version pair with changes.
+
+    Only version pairs where at least one section (tags / asset / text / set)
+    changed are included.  Each section contains only the entries that differ.
+    """
+    with pool_connection() as conn:
+        return build_history(dbf_id, conn)
 
 
 def _make_record(dbf_id: int, version_id: int) -> CardRecord:
