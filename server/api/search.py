@@ -527,21 +527,28 @@ async def cards_search(request: Request):
         finally:
             conn.close()
 
-        # 查表格函数，按 ID 查询时的排序恢复
+        # 查表格数据：优先 Python builder，fallback PG function
         rows: list[dict] = []
         if dbf_ids:
-            table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
+            from src.server.table_views import build as build_table_view
+
             conn = connect()
             try:
                 _set_statement_timeout(conn)
                 cur = conn.cursor()
-                cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
-                columns = [desc[0] for desc in cur.description]
-                fetched = [dict(zip(columns, row)) for row in cur.fetchall()]
-                # 按 dbf_ids 顺序恢复——PG 函数的 = ANY(array) 不保证顺序
-                id_order = {dbf_id: i for i, dbf_id in enumerate(dbf_ids)}
-                fetched.sort(key=lambda r: id_order.get(r.get("dbf_id"), 999999))
-                rows = fetched
+                rows = build_table_view(table_view_name, cur, dbf_ids, version_id)
+                if rows is not None:
+                    # Python builder 返回的结果已按 dbf_ids 顺序
+                    pass
+                else:
+                    # fallback: 调用 PG table function
+                    table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
+                    cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
+                    columns = [desc[0] for desc in cur.description]
+                    fetched = [dict(zip(columns, row)) for row in cur.fetchall()]
+                    id_order = {dbf_id: i for i, dbf_id in enumerate(dbf_ids)}
+                    fetched.sort(key=lambda r: id_order.get(r.get("dbf_id"), 999999))
+                    rows = fetched
             finally:
                 conn.close()
 

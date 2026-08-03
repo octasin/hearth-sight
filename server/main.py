@@ -68,6 +68,10 @@ def _startup() -> None:
     special_field_registry.load()
     card_views.load()
 
+    # Python table view builders 缓存（替代 PG card_view_* 函数）
+    from src.server.table_views import load_caches as load_tv_caches
+    load_tv_caches(conn.cursor())
+
 
 # Static files
 _web_dir = paths.root() / "src" / "web"
