@@ -551,15 +551,50 @@ class OrderField:
 def parse_order_by(units: list[dict]) -> tuple[list[OrderField], list[dict]]:
     """解析排序条目 → ([OrderField], warnings)。
 
-    每条 {"text": "费用", "desc": false, "enabled": true}。
-    只保留 enabled=true 且左值合法的条目，非法的生成 warning。
+    支持两种格式：
+      - { text = "费用", desc = false }        → 走名称解析（用户输入）
+      - { field = { source = "tag", id = 48 }, desc = false }
+                                               → 走稳定格式直接构造（配置文件默认排序）
     """
+    from src.server.search.field_resolver import resolve_from_stable
+
     fields: list[OrderField] = []
     warnings: list[dict] = []
 
     for i, unit in enumerate(units):
         if not unit.get("enabled", True):
             continue
+
+        field_spec = unit.get("field")
+        if field_spec is not None:
+            # 稳定格式 — 直接构造 _FieldResolved
+            try:
+                resolved = resolve_from_stable(field_spec)
+            except Exception:
+                import logging
+                logging.getLogger("hearthstone.search").exception(
+                    "parse_order_by 解析异常 (stable): %s", field_spec
+                )
+                warnings.append({"index": i, "field": field_spec, "reason": "排序字段解析失败"})
+                continue
+
+            if resolved is None:
+                warnings.append({"index": i, "field": field_spec, "reason": f"无法解析字段: {field_spec}"})
+                continue
+
+            if resolved.cond_type in _UNORDERABLE_TYPES:
+                warnings.append({
+                    "index": i, "field": field_spec,
+                    "reason": f"该字段类型不支持排序: {resolved.cond_type}",
+                })
+                continue
+
+            fields.append(OrderField(
+                resolved=resolved,
+                desc=unit.get("desc", False),
+            ))
+            continue
+
         text = (unit.get("text") or "").strip()
         if not text:
             continue

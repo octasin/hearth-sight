@@ -134,3 +134,83 @@ def _resolve_special(field_key: str, _finfo: dict) -> _FieldResolved:
         return _FieldResolved("special.plain_text", field_key=field_key)
     # fallback
     return _FieldResolved(f"special.{field_key}", field_key=field_key)
+
+
+# ── Stable field spec ↔ _FieldResolved ──
+
+
+def resolve_from_stable(spec: dict) -> _FieldResolved | None:
+    """从稳定格式的 field spec 构造 _FieldResolved，跳过名称解析。
+
+    spec 格式:
+      { source = "tag", id = 48 }
+      { source = "card_asset", column = "m_Cost" }
+      { source = "composite", label = "酒馆·种族绑定" }
+      { source = "special", key = "set" }
+    """
+    source = spec.get("source", "")
+
+    if source == "tag":
+        tag_id = spec.get("id")
+        if tag_id is None:
+            return None
+        tag_meta = _tr.data.get("tags", {}).get(str(tag_id), {})
+        tag_type = tag_meta.get("type", "unknown")
+        if tag_type == "bool":
+            ct = "tag.boolean"
+        elif tag_type == "enum":
+            ct = "tag.enum"
+        elif tag_type == "bitfield":
+            ct = "tag.bitfield"
+        else:
+            ct = "tag.number"
+        return _FieldResolved(ct, tag_id=tag_id)
+
+    if source == "card_asset":
+        column = spec.get("column")
+        if column is None:
+            return None
+        field_meta = _car.data.get("fields", {}).get(column, {})
+        asset_type = field_meta.get("type", "string")
+        ct = _asset_cond_type(asset_type)
+        return _FieldResolved(ct, db_column=column)
+
+    if source == "composite":
+        label = spec.get("label")
+        if label is None:
+            return None
+        srcs = []
+        for f in _cr.data.get("fields", []):
+            if f.get("label") == label:
+                srcs = f.get("sources", [])
+                break
+        return _FieldResolved("composite.label", composite_label=label, sources=srcs)
+
+    if source == "special":
+        key = spec.get("key")
+        if key is None:
+            return None
+        finfo = _sfr.data.get("fields", {}).get(key, {})
+        return _resolve_special(key, finfo)
+
+    return None
+
+
+def field_to_display_name(resolved: _FieldResolved) -> str:
+    """_FieldResolved → 当前显示名（用于前端渲染 order chip）。"""
+    if resolved.tag_id is not None:
+        tag_meta = _tr.data.get("tags", {}).get(str(resolved.tag_id), {})
+        return tag_meta.get("name", f"tag{resolved.tag_id}")
+
+    if resolved.db_column is not None:
+        field_meta = _car.data.get("fields", {}).get(resolved.db_column, {})
+        return field_meta.get("name", resolved.db_column)
+
+    if resolved.composite_label is not None:
+        return resolved.composite_label
+
+    if resolved.field_key is not None:
+        finfo = _sfr.data.get("fields", {}).get(resolved.field_key, {})
+        return finfo.get("label", resolved.field_key)
+
+    return "?"
