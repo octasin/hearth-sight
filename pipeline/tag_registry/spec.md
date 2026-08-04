@@ -38,8 +38,8 @@
 
 调用 `enum_extractor.extract("GAME_TAG")`（`infra/enum_extractor/`），返回 `{tag_id: "ENUM_NAME"}` 字典。`is_error` → fatal。产出 tag 骨架 + 记录哪些 tag ID 来自 GAME_TAG 枚举（供 Step 7e 退役判定用）。
 
-对新 tag：`game_tag_name = 枚举名`、`type = "unknown"`、`status = "new"`、`first_seen_version = 当前版本`。生成 `aliases`：自动生成 `[game_tag_name.lower(), game_tag_name.upper()]`（去重。如 tag 48 → `["cost", "COST"]`），不生成手动条目。`tag{id}` 不走 aliases——搜索器内建 `tag{id}` 为裸数值查询路径，不参与枚举翻译和合成展开。
-对已有 tag：更新 `game_tag_name`（追踪重命名），刷新 `aliases`：按相同规则重新生成自动条目（`[lo, hi]`），同时保留人工编辑的 manual 条目不覆盖。保留所有人工字段和 `first_seen_version`。若上轮 `status = "retired"` → `review`（`review_reason = "已退役 tag 重新出现"`）。
+对新 tag：`game_tag_name = 枚举名`、`type = "unknown"`、`status = "new"`、`first_seen_version = 当前版本`、`aliases = []`。管线不自动生成 aliases，由人工编辑。`tag{id}` 不走 aliases——搜索器内建 `tag{id}` 为裸数值查询路径，不参与枚举翻译和合成展开。
+对已有 tag：更新 `game_tag_name`（追踪重命名），aliases 原样保留不刷新。保留所有人工字段和 `first_seen_version`。若上轮 `status = "retired"` → `review`（`review_reason = "已退役 tag 重新出现"`）。
 
 ### 4. 第二层：metadata 注册表
 
@@ -161,7 +161,7 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 
 未被以上步骤触达的 tag（保留上轮 status），按类型补判：
 
-- `type == "ignored"` → 保持原 status 不变
+- `type == "ignored"` → `"done"`（人工已决定忽略，等同于处理完成），清除 `review_reason`
 - `type = "unknown"` + `first_seen_version = 当前版本` → `"new"`
 - `type = "unknown"` + `first_seen_version ≠ 当前版本` → `"pending"`
 - `type != "unknown"` + `type != "ignored"` → `"done"`
@@ -197,7 +197,7 @@ retired → review    （ignored tag 复用，同上）
 
 - 旧 `new`/`pending`/`done`/`review` + type 从 unknown → 非 unknown → 值校验 → `done` 或 `review`
 - 旧 `new`/`pending`/`done`/`review` + type 从非 unknown → unknown → `pending`
-- 旧任意 status + type → `ignored` → 保持原 status 不变（管道不触碰）
+- 旧任意 status + type → `ignored` → `done`（人工决定忽略即处理完成），清除 `review_reason`
 - 旧 `ignored` + type → 非 unknown 非 ignored → 值校验 → `done` 或 `review`
 - `retired` 的 type 变更在 tag 重新出现前不会被检测到
 
