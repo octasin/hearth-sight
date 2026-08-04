@@ -375,7 +375,7 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
             html_text = raw_text
 
         html_by_loc[loc] = _normalize_newlines(html_text)
-        plain_by_loc[loc] = _normalize_newlines(strip_html_tags(html_text))
+        plain_by_loc[loc] = _normalize_newlines(strip_html_tags(html_text), replacement="")
         export_by_loc[loc] = brace_escape(html_text)
 
     raw_lt = _locale_text_expr(raw_by_loc)

@@ -501,12 +501,12 @@ function clear(container) {
       });
   }
 
-  // ── Export ──
-  window.CardDetail = {
+  // ── Export (merge into existing CardDetail, don't replace — diff.js / history.js have already attached)
+  Object.assign(window.CardDetail, {
     render: render,
     clear: clear,
     _queueRegen: queueRegen,
     _switchVariant: switchVariant,
     _setupAccordion: setupAccordion,
-  };
+  });
 })();
