@@ -59,21 +59,22 @@ class TestFinalize:
         assert tags["2"]["status"] == "done"
         assert tags["3"]["status"] == "retired"
 
-    def test_ignored_status_unchanged(self):
+    def test_ignored_becomes_done(self):
         tags = {
             "48": {"type": "ignored", "status": "review",
-                    "first_seen_version": "0.9"},
+                    "first_seen_version": "0.9", "review_reason": "旧原因"},
         }
         step6_finalize(tags, "1.0", set())
-        assert tags["48"]["status"] == "review"  # unchanged
+        assert tags["48"]["status"] == "done"
+        assert "review_reason" not in tags["48"]
 
-    def test_ignored_preserves_new(self):
+    def test_ignored_new_becomes_done(self):
         tags = {
             "48": {"type": "ignored", "status": "new",
                     "first_seen_version": "1.0"},
         }
         step6_finalize(tags, "1.0", set())
-        assert tags["48"]["status"] == "new"  # not pushed to done
+        assert tags["48"]["status"] == "done"
 
 
 # ── step5b_tag_inclusion ────────────────────────────────────────────
