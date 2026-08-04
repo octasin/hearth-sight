@@ -142,11 +142,6 @@ def step2_load_existing(tracker):
 
 # ── Step 3: GAME_TAG → tag skeleton ─────────────────────────────────────────────
 
-def _auto_aliases(enum_name: str) -> list[str]:
-    """从 GAME_TAG 枚举名生成搜索别名：小写 + 大写（去重）。"""
-    lo, hi = enum_name.lower(), enum_name.upper()
-    return [lo, hi] if lo != hi else [lo]
-
 
 def step3_game_tag(tracker, old_tags, version_name):
     """Extract GAME_TAG enum, build tag skeletons. Return (tags, seen_set, status_changed_set)."""
@@ -174,17 +169,12 @@ def step3_game_tag(tracker, old_tags, version_name):
                 "game_tag_name": enum_name,
                 "status": "new",
                 "first_seen_version": version_name,
-                "aliases": _auto_aliases(enum_name),
+                "aliases": [],
             }
             status_changed.add(tag_id)
         else:
             tag = tags[tag_id]
             tag["game_tag_name"] = enum_name
-            # 刷新 aliases：自动生成 + 保留人工添加的条目
-            auto = _auto_aliases(enum_name)
-            existing = tag.get("aliases", [])
-            manual = [a for a in existing if a not in _auto_aliases(tag.get("game_tag_name", ""))]
-            tag["aliases"] = auto + manual
             # Retired → review
             if tag.get("status") == "retired":
                 tag["status"] = "review"
@@ -498,7 +488,8 @@ def step6_finalize(tags, version_name, status_changed):
             else:
                 tag["status"] = "pending"
         elif tag_type == "ignored":
-            continue
+            tag["status"] = "done"
+            tag.pop("review_reason", None)
         else:
             tag["status"] = "done"
 

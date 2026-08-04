@@ -174,7 +174,8 @@ def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
         return dbf_ids, set()
 
     changed = detect_changes(conn, version_id, prev_version_id)
-    tracker.info(f"Incremental: {len(changed)} cards changed")
+    sorted_ids = sorted(changed)
+    tracker.info(f"Incremental: {len(changed)} cards changed: {sorted_ids}")
 
     # Detect deleted cards (old version has them, new version doesn't)
     with conn.cursor() as cur:

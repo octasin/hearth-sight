@@ -307,7 +307,7 @@ def _migrate_table(conn, inferred, tracker):
         cur.execute("""
             SELECT column_name, udt_name FROM information_schema.columns
             WHERE table_name = 'card_asset_data'
-              AND column_name NOT IN ('version_id',)
+              AND column_name NOT IN ('version_id')
         """)
         existing = {row[0]: row[1] for row in cur.fetchall()}
 
@@ -454,8 +454,8 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
         """)
         col_rows = cur.fetchall()
 
-    columns = [row[0] for row in col_rows if row[0] != "set_id"]
-    # Ensure version_id is first (it may not be first if set_id was removed by filter above)
+    # Deduplicate: partitioned tables return each column once per partition
+    columns = list(dict.fromkeys(row[0] for row in col_rows if row[0] != "set_id"))
     if "version_id" in columns:
         columns.remove("version_id")
     columns = ["version_id"] + columns

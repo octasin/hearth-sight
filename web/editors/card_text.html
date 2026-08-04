@@ -81,6 +81,17 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   font-variant-numeric: tabular-nums; flex-shrink: 0;
 }
 
+/* ── Sidebar toggle ── */
+.sidebar-toggle-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid oklch(0 0 0 / 0.06);
+  font-size: var(--text-sm); color: var(--color-text);
+  user-select: none;
+}
+.sidebar-toggle-row label { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.sidebar-toggle-row input[type=checkbox] { cursor: pointer; }
+
 /* ── Detail area ── */
 .detail { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
 .detail-body { display: none; flex: 1; flex-direction: column; overflow: hidden; min-height: 0; }
@@ -147,6 +158,9 @@ button { font: inherit; cursor: pointer; border: none; outline: none; background
   <div class="sidebar" id="sidebar">
     <div class="sidebar-label">CardTextBuilder 类型</div>
     <div class="sidebar-scroll" id="btype-list"></div>
+    <div class="sidebar-toggle-row">
+      <label><input type="checkbox" id="show-hidden-toggle"> 显示不可见卡牌</label>
+    </div>
   </div>
 
   <!-- ── Right detail ── -->
@@ -201,6 +215,9 @@ var S = {
   selBtype: null,
   builderSources: null,
 };
+fetch('/api/versions').then(function(r){return r.json()}).then(function(d){
+  window._imageVersion = d.versions && d.versions[0] && d.versions[0].name || '';
+});
 
 // ── Init ──
 var initBtype = null;
@@ -277,12 +294,14 @@ function initCardGrid() {
   window._cardGrid = CardGrid.render(document.getElementById('card-waterfall'), {
     fetch: function(offset) {
       var page = Math.floor(offset / 50) + 1;
-      return fetch('/api/card-text-debug/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50')
+      var url = '/api/card-text-debug/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50';
+      if (document.getElementById('show-hidden-toggle').checked) url += '&show_hidden=1';
+      return fetch(url)
         .then(function(r) { return r.json(); });
     },
     renderCell: function(c) {
       if (c.has_image) {
-        return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy"></div>';
+        return '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp?v=' + (window._imageVersion || '') + '" alt="" loading="lazy"></div>';
       }
       return '<span class=no-img>'
         + '<div class=no-img-inner>'
@@ -358,6 +377,11 @@ document.getElementById('detail-tabs').addEventListener('click', function(e) {
     if (tab.dataset.tab === 'py' && !document.getElementById('py-content').textContent.trim()) renderPyCode();
     if (tab.dataset.tab === 'cs' && !document.getElementById('cs-content').textContent.trim()) renderCsCode();
   }
+});
+
+// ── Hidden cards toggle ──
+document.getElementById('show-hidden-toggle').addEventListener('change', function() {
+  if (window._cardGrid) window._cardGrid.reload();
 });
 
 // ── Utils ──

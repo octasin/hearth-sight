@@ -77,3 +77,12 @@ if _web_dir.exists():
 _image_dir = paths.root() / "artifacts" / "card_images"
 if _image_dir.exists():
     app.mount("/images", StaticFiles(directory=str(_image_dir)), name="images")
+
+
+# 图片缓存：URL 带版本戳 ?v= 后可以安全设置长期缓存
+@app.middleware("http")
+async def _image_cache_header(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/images/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response

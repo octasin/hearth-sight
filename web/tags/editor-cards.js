@@ -142,7 +142,7 @@ function initCardGrid() {
     renderCell: function(c) {
       var h = '';
       if (c.has_image) {
-        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
+        h = '<div class="card-cell-image"><img src="/images/current/' + c.dbf_id + '.webp?v=' + (window._imageVersion || '') + '" alt="" loading="lazy">';
         if (c.value_display) h += '<div class="card-cell-overlay">' + esc(c.value_display) + '</div>';
         h += '</div>';
       } else {
@@ -184,6 +184,7 @@ function setupVersionAutocomplete() {
     .then(function(r) { return r.json(); })
     .then(function(data) {
       _versions = data.versions || [];
+      window._imageVersion = _versions[0] && _versions[0].name || '';
       var input = document.getElementById('version-ac-input');
       var dropdown = document.getElementById('version-ac-dropdown');
       var clearBtn = document.getElementById('version-ac-clear');

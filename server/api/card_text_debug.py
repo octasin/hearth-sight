@@ -8,11 +8,19 @@ from src.infra.paths import paths
 from src.infra.pg import connect
 from src.pipeline.card_text.renderer.builders import BUILDERS
 from src.pipeline.card_text.renderer.common import common_pipeline as _original_common_pipeline
+from src.server.infra.game_tag import CardType
 
 router = APIRouter(prefix="/api")
 
 _FULL_CS_DIR = paths.root() / "artifacts" / "full_cs"
 _CARD_IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
+
+_HIDDEN_CARD_TYPES = (
+    CardType.ENCHANTMENT,
+    CardType.GAME_MODE_BUTTON,
+    CardType.MOVE_MINION_HOVER_TARGET,
+    CardType.PET,
+)
 
 # ── Builder type metadata ──────────────────────────────────────────────────────
 
@@ -98,8 +106,10 @@ def list_cards(
     page: int = Query(1, ge=1),
     per_page: int = Query(100, ge=1, le=500),
     version_id: int | None = Query(None),
+    show_hidden: bool = Query(False),
 ):
-    """List cards of a given builder_type, excluding blacklisted card types."""
+    """List cards of a given builder_type. Set show_hidden=true to include
+    invisible card types (ENCHANTMENT, GAME_MODE_BUTTON, MOVE_MINION_HOVER_TARGET, PET)."""
     con = connect()
     try:
         cur = con.cursor()
@@ -113,18 +123,48 @@ def list_cards(
 
         # ── card_text first (batch: collect dbf_ids → bulk lookup) ──
 
-        cur.execute(
-            "SELECT ct.dbf_id"
-            " FROM card_text ct"
-            " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
-            "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
-            " WHERE ct.version_id = %s"
-            "   AND ct.text_builder_type = %s"
-            "   AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))"
-            " ORDER BY ct.dbf_id"
-            " LIMIT %s OFFSET %s",
-            (vid, builder_type, per_page, offset),
-        )
+        if show_hidden:
+            cur.execute(
+                "SELECT COUNT(*)"
+                " FROM card_text ct"
+                " WHERE ct.version_id = %s"
+                "   AND ct.text_builder_type = %s",
+                (vid, builder_type),
+            )
+            total = cur.fetchone()[0]
+            cur.execute(
+                "SELECT ct.dbf_id"
+                " FROM card_text ct"
+                " WHERE ct.version_id = %s"
+                "   AND ct.text_builder_type = %s"
+                " ORDER BY ct.dbf_id"
+                " LIMIT %s OFFSET %s",
+                (vid, builder_type, per_page, offset),
+            )
+        else:
+            cur.execute(
+                "SELECT COUNT(*)"
+                " FROM card_text ct"
+                " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
+                "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
+                " WHERE ct.version_id = %s"
+                "   AND ct.text_builder_type = %s"
+                "   AND (ctype.value IS NULL OR ctype.value NOT IN %s)",
+                (vid, builder_type, _HIDDEN_CARD_TYPES),
+            )
+            total = cur.fetchone()[0]
+            cur.execute(
+                "SELECT ct.dbf_id"
+                " FROM card_text ct"
+                " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
+                "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
+                " WHERE ct.version_id = %s"
+                "   AND ct.text_builder_type = %s"
+                "   AND (ctype.value IS NULL OR ctype.value NOT IN %s)"
+                " ORDER BY ct.dbf_id"
+                " LIMIT %s OFFSET %s",
+                (vid, builder_type, _HIDDEN_CARD_TYPES, per_page, offset),
+            )
         dbf_ids = [r[0] for r in cur.fetchall()]
 
         cards: list[dict] = []
@@ -162,19 +202,6 @@ def list_cards(
                     "has_bgs_image": (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists(),
                     "hero_power_has_image": bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists()),
                 })
-
-        # Total count
-        cur.execute(
-            "SELECT COUNT(*)"
-            " FROM card_text ct"
-            " LEFT JOIN card_tag ctype ON ctype.dbf_id = ct.dbf_id"
-            "   AND ctype.version_id = ct.version_id AND ctype.tag_id = 202"
-            " WHERE ct.version_id = %s"
-            "   AND ct.text_builder_type = %s"
-            "   AND (ctype.value IS NULL OR ctype.value NOT IN (6, 12, 22, 45))",
-            (vid, builder_type),
-        )
-        total = cur.fetchone()[0]
 
         return {"cards": cards, "total": total, "page": page, "per_page": per_page}
     finally:

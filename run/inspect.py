@@ -11,13 +11,14 @@ import argparse
 import json
 
 from src.infra.locale_text import LOCALES
-from src.infra.pg import get_pg_connection_with_retry
+from src.infra.pg import get_pg_connection_with_retry, register_types
 from src.infra.logging import setup_logger
 
 
 def main():
     logger = setup_logger("inspect")
     conn = get_pg_connection_with_retry(logger)
+    register_types(conn)  # register locale_text composite for proper tuple decoding
 
     parser = argparse.ArgumentParser(description="Dump card data for AI inspection")
     parser.add_argument("start", type=int, nargs="?", default=0,

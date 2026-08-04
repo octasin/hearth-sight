@@ -16,7 +16,6 @@ from src.infra.pg import get_pg_connection_with_retry, register_types
 from src.infra.version_check import get_current_version
 
 from ._codegen import (
-    renderer_git_diff,
     renderer_git_init,
     renderer_git_snapshot,
     step_codegen,
@@ -28,6 +27,7 @@ from ._report import generate_report
 def run():
     logger = setup_logger("card_text")
     tracker = ErrorTracker(logger)
+    force = "--force" in sys.argv
 
     # Compute version from game files (not PG)
     version_name, core_hash = get_current_version(tracker)
@@ -39,8 +39,11 @@ def run():
     # Register composite for reading locale_text columns from card_asset_data
     register_types(conn)
 
+    # Check completeness for all paths — exits early if already rendered
+    step_check_complete(conn, version_id, tracker, force=force)
+
     # Decompile check before rendering — detect C# changes
-    cs_changed = step_decompile_check(version_name, core_hash, tracker)
+    cs_changed, cs_diff = step_decompile_check(version_name, core_hash, tracker)
 
     if cs_changed:
         # 1. Init renderer git (first run) + freeze baseline
@@ -52,7 +55,7 @@ def run():
         rows_before = _render_cards(conn, version_id, tracker)
 
         # 3. Run codegen
-        step_codegen(tracker)
+        ccb_output = step_codegen(tracker)
 
         # 4. Reload renderer to pick up codegen changes.
         importlib.reload(sys.modules["src.pipeline.card_text.renderer.common"])
@@ -66,18 +69,18 @@ def run():
         tracker.info("Rendering post-codegen...")
         rows_after = _render_cards(conn, version_id, tracker)
 
-        # 6. Source diff (renderer git) + render diff
-        source_stat, source_diff = renderer_git_diff(tracker)
+        # 6. Render diff
         render_diff = _diff_results(rows_before, rows_after, tracker)
 
-        # 7. Generate HTML report
-        generate_report(render_diff, source_stat, source_diff,
-                        version_name, core_hash, tracker)
+        # 7. Generate HTML report (side-by-side diffs generated inside)
+        cs_repo = paths.root() / "artifacts" / "card_text_cs"
+        py_repo = paths.root() / "src" / "pipeline" / "card_text" / "renderer"
+        generate_report(render_diff, cs_repo, py_repo,
+                        ccb_output, version_name, core_hash, tracker)
 
         # 8. Write final results to PG
         _write_rows(conn, version_id, rows_after, tracker)
     else:
-        step_check_complete(conn, version_id, tracker)
         step_render(conn, version_id, tracker)
 
     conn.close()
@@ -188,38 +191,42 @@ def step_check_card_asset_data(conn, version_id, tracker):
 
 # ── Step 4: integrity check ────────────────────────────────────────────────────
 
-def step_check_complete(conn, version_id, tracker):
+def step_check_complete(conn, version_id, tracker, force=False):
     tracker.info("Checking if already rendered...")
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM card_text WHERE version_id = %s", (version_id,))
         count = cur.fetchone()[0]
         if count > 0:
-            tracker.info(f"Already complete — {count} rows exist for version_id={version_id}")
-            conn.close()
-            tracker.summary_and_exit()
+            if force:
+                tracker.info(f"Skipping check ({count} existing rows) — running anyway")
+            else:
+                tracker.info(f"Already complete — {count} rows exist for version_id={version_id}")
+                conn.close()
+                tracker.summary_and_exit()
 
 
 # ── Step 5: decompile check ────────────────────────────────────────────────────
 
 def step_decompile_check(version_name, core_hash, tracker):
     """Extract builder .cs files from full_cs, git diff against baseline.
-    Returns True if .cs files changed (renderer may need updating)."""
+    Returns (cs_changed, cs_diff) — cs_diff is the card_text_cs diff string."""
     tracker.info("Decompile check: extracting builder .cs files...")
 
     full_cs = paths.root() / "artifacts" / "full_cs"
     if not full_cs.is_dir():
         tracker.error("full_cs directory not found — run full_cs pipeline first")
-        return False
+        return False, None
 
     factory = full_cs / "CardTextBuilderFactory.cs"
     if not factory.exists():
         tracker.error("CardTextBuilderFactory.cs not found in full_cs")
-        return False
+        return False, None
 
     # Parse builder class names from factory
     factory_text = factory.read_text(encoding="utf-8", errors="replace")
     builder_classes = set(re.findall(r"new\s+(\w+)", factory_text))
-    tracker.info(f"Builder classes: {sorted(builder_classes)}")
+    tracker.info(f"Builder classes: {len(builder_classes)} found")
+    tracker.logger.debug(f"Builder class list: {sorted(builder_classes)}")
 
     # Copy relevant .cs files
     files_to_copy = ["CardTextBuilderFactory.cs", "CardTextBuilder.cs"]

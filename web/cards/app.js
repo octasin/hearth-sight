@@ -33,6 +33,14 @@
   var _searchAC = null;
   HS.versionId = null;
   HS.versions = [];
+  HS.imageVersion = '';
+
+  /** 带版本戳的图片 URL，避免浏览器缓存在管线更新后仍显示旧图 */
+  HS.imgUrl = function(dbfId, suffix) {
+    var v = HS.imageVersion ? '?v=' + HS.imageVersion : '';
+    return '/images/current/' + dbfId + (suffix || '') + '.webp' + v;
+  };
+
   HS.lastGroups  = null;
   HS.gridCtrl    = null;
   HS.activeView  = null;
@@ -138,10 +146,10 @@
 
         if (vcfg2 && vcfg2.render === 'hero') {
           var hh = '<div class="card-cell-image">'
-            + '<img src="/images/current/' + card.dbf_id + '_hero.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+            + '<img src="' + HS.imgUrl(card.dbf_id, '_hero') + '" alt="' + name + '" loading="lazy"' + imgOnError + '>'
             + noImgFallback;
           if (card.hero_power_dbf_id) {
-            hh += '<img class="card-cell-hero-power" src="/images/current/' + card.hero_power_dbf_id + '.webp" alt="" loading="lazy">';
+            hh += '<img class="card-cell-hero-power" src="' + HS.imgUrl(card.hero_power_dbf_id) + '" alt="" loading="lazy">';
           }
           return hh + '</div>';
         }
@@ -150,14 +158,14 @@
           var td = card.triple_dbf_id ? esc(card.triple_dbf_id) : '';
           return '<div class="card-cell-image card-cell-triple">'
             + '<div class="triple-base">'
-            + '<img src="/images/current/' + dbf + '.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+            + '<img src="' + HS.imgUrl(dbf) + '" alt="' + name + '" loading="lazy"' + imgOnError + '>'
             + '<div class="no-img" style="display:none"><div class="no-img-inner">'
             + '<div class="no-img-id">#' + dbf + '</div>'
             + '<div class="no-img-name">' + name + '</div>'
             + '</div></div></div>'
             + (td
               ? '<div class="triple-golden">'
-                + '<img src="/images/current/' + td + '.webp" alt="' + name + ' 金" loading="lazy"'
+                + '<img src="' + HS.imgUrl(td) + '" alt="' + name + ' 金" loading="lazy"'
                 + ' onerror="this.style.display=\'none\'">'
                 + '</div>'
               : '')
@@ -165,7 +173,7 @@
         }
 
         return '<div class="card-cell-image">'
-          + '<img src="/images/current/' + card.dbf_id + '.webp" alt="' + name + '" loading="lazy"' + imgOnError + '>'
+          + '<img src="' + HS.imgUrl(card.dbf_id) + '" alt="' + name + '" loading="lazy"' + imgOnError + '>'
           + noImgFallback
           + '</div>';
       },
@@ -415,6 +423,7 @@
         .then(function(r) { return r.json(); })
         .then(function(data) {
           HS.versions = data.versions || [];
+          if (HS.versions.length) HS.imageVersion = HS.versions[0].name;
         });
     })();
 

@@ -136,6 +136,9 @@ tr.set-row.expanded { background: oklch(0 0 0 / 0.03); }
 <script src="/web/shared/escape.js"></script>
 <script>
 var S = { sets: [], expandedId: null };
+fetch('/api/versions').then(function(r){return r.json()}).then(function(d){
+  window._imageVersion = d.versions && d.versions[0] && d.versions[0].name || '';
+});
 
 function toggleSet(setId, field) {
   var s = S.sets.find(function(x) { return x.id === setId; });
@@ -173,7 +176,7 @@ function loadCards(setId) {
       data.cards.forEach(function(c) {
         html += '<div class="card-cell">';
         if (c.has_image) {
-          html += '<img src="/images/current/' + c.dbf_id + '.webp" alt="" loading="lazy">';
+          html += '<img src="/images/current/' + c.dbf_id + '.webp?v=' + (window._imageVersion || '') + '" alt="" loading="lazy">';
         } else {
           html += '<div class="card-cell-placeholder">无图</div>';
         }

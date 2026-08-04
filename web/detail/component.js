@@ -74,7 +74,7 @@
       html += '<div class="cd-no-img"><span>#' + esc(data.dbf_id) + '</span></div>';
     } else if (variants.length === 1) {
       html += '<div class="cd-img-stage">';
-      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp" alt="' + esc(data.dbf_id) + (variants[0].label ? ' ' + variants[0].label : '') + '" loading="lazy">';
+      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp?v=' + esc(data.version_name) + '" alt="' + esc(data.dbf_id) + (variants[0].label ? ' ' + variants[0].label : '') + '" loading="lazy">';
       if (variants[0].label) {
         html += '<span class="cd-variant-badge">' + esc(variants[0].label) + '</span>';
       }
@@ -83,7 +83,7 @@
       html += '<div class="cd-img-carousel">';
       html += '<button class="cd-img-nav cd-img-prev" disabled>‹</button>';
       html += '<div class="cd-img-stage">';
-      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp" alt="' + esc(data.dbf_id) + ' ' + esc(variants[0].label || 'normal') + '" loading="lazy">';
+      html += '<img src="/images/current/' + data.dbf_id + variants[0].suffix + '.webp?v=' + esc(data.version_name) + '" alt="' + esc(data.dbf_id) + ' ' + esc(variants[0].label || 'normal') + '" loading="lazy">';
       html += '<span class="cd-variant-badge">' + esc(variants[0].label || 'normal') + '</span>';
       html += '</div>';
       html += '<button class="cd-img-nav cd-img-next">›</button>';
@@ -382,6 +382,7 @@
     if (variants.length > 1) {
       container._cdVariants = variants;
       container._cdDbfId = data.dbf_id;
+      container._cdVersionName = data.version_name || '';
       container._cdVariantIdx = 0;
 
       container.querySelector('.cd-img-prev').addEventListener('click', function () {
@@ -463,7 +464,7 @@ function clear(container) {
     var v = variants[newIdx];
     var img = container.querySelector('.cd-img-stage img');
     if (img) {
-      img.src = '/images/current/' + container._cdDbfId + v.suffix + '.webp';
+      img.src = '/images/current/' + container._cdDbfId + v.suffix + '.webp?v=' + container._cdVersionName;
       img.alt = container._cdDbfId + ' ' + (v.label || 'normal');
     }
 

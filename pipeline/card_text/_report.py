@@ -2,201 +2,148 @@
 
 生成自包含 HTML 文件，含 Tab 切换布局：
 - 概览：版本信息 + 变更统计
-- 源码变更：renderer/ git diff
+- C# 变更：card_text_cs side-by-side diff（触发 codegen 的游戏代码变更）
+- Python 变更：renderer/ side-by-side diff（codegen 对渲染器的改动）
 - 渲染变更：逐卡 raw → before → after 对比
 """
 
+import difflib
+import html
+import subprocess
 import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from jinja2 import Environment
+from jinja2 import Environment, FileSystemLoader
+from markupsafe import Markup
 
 from src.infra.paths import paths
 
-# HTML 模板（内联，不依赖外部文件）
-_TEMPLATE = """\
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
-    background: #f5f5f5; color: #222; line-height: 1.5;
-    max-width: 1200px; margin: 0 auto; padding: 20px;
-  }
-  h1 { font-size: 1.3em; margin-bottom: 12px; }
-  h3 { font-size: 1em; margin: 16px 0 8px; }
+_GIT_TIMEOUT = 10
 
-  .actions {
-    display: flex; gap: 16px; margin-bottom: 12px;
-  }
-  .action {
-    flex: 1; background: #fff; border: 1px solid #ddd; border-radius: 6px;
-    padding: 10px 14px;
-  }
-  .action .label { font-size: 0.8em; color: #888; margin-bottom: 2px; }
-  .action .cmd {
-    font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
-    font-size: 0.85em; background: #f0f0f0; padding: 4px 8px;
-    border-radius: 3px; word-break: break-all;
-  }
-  .rollback .cmd { border-left: 3px solid #e74c3c; }
-  .commit .cmd { border-left: 3px solid #27ae60; }
-
-  .summary {
-    display: flex; gap: 24px; padding: 10px 14px;
-    background: #fff; border: 1px solid #ddd; border-radius: 6px;
-    margin-bottom: 12px; font-size: 0.9em; color: #555;
-  }
-  .summary strong { color: #222; }
-
-  .tabs { display: flex; gap: 0; margin-bottom: 0; }
-  .tab {
-    padding: 8px 20px; border: 1px solid #ddd; border-bottom: none;
-    background: #e8e8e8; cursor: pointer; font-size: 0.9em;
-    border-radius: 6px 6px 0 0; margin-right: 2px;
-  }
-  .tab.active { background: #fff; font-weight: 600; }
-  .tab-content { display: none; }
-  .tab-content.active { display: block; }
-  .tab-panel {
-    background: #fff; border: 1px solid #ddd; border-radius: 0 6px 6px 6px;
-    padding: 20px; min-height: 200px;
-  }
-
-  .overview-table { width: 100%; border-collapse: collapse; }
-  .overview-table td { padding: 4px 12px 4px 0; }
-  .overview-table td:first-child { color: #888; white-space: nowrap; }
-
-  .diff-stat { font-size: 0.85em; color: #666; margin-bottom: 8px; }
-  .diff-body {
-    font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
-    font-size: 0.8em; line-height: 1.4; overflow-x: auto;
-    white-space: pre; background: #fafafa; padding: 14px;
-    border: 1px solid #eee; border-radius: 4px;
-  }
-
-  .card-group {
-    border: 1px solid #eee; border-radius: 6px; margin-bottom: 12px;
-    overflow: hidden;
-  }
-  .card-header {
-    background: #f8f8f8; padding: 8px 14px; font-weight: 600;
-    font-size: 0.9em; border-bottom: 1px solid #eee;
-  }
-  .card-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
-  .card-table th {
-    background: #fafafa; padding: 6px 10px; text-align: left;
-    border-bottom: 1px solid #eee; color: #888; font-weight: 500;
-    white-space: nowrap;
-  }
-  .card-table td {
-    padding: 6px 10px; border-bottom: 1px solid #f0f0f0;
-    vertical-align: top; word-break: break-word;
-  }
-  .card-table .loc { font-weight: 500; white-space: nowrap; }
-  .card-table .before { color: #c0392b; }
-  .card-table .after { color: #27ae60; }
-
-  .empty { color: #999; font-style: italic; padding: 20px; }
-</style>
-</head>
-<body>
-
-<h1>{{ title }}</h1>
-
-<div class="actions">
-  <div class="action rollback">
-    <div class="label">回滚（撤销所有 codegen 改动）</div>
-    <div class="cmd">cd src/pipeline/card_text/renderer &amp;&amp; git reset --hard HEAD</div>
-  </div>
-  <div class="action commit">
-    <div class="label">提交（接受 codegen 改动）</div>
-    <div class="cmd">cd src/pipeline/card_text/renderer &amp;&amp; git add -A &amp;&amp; git commit -m "codegen: {{ version_name }}"</div>
-  </div>
-</div>
-
-<div class="summary">
-  <span>源码变更：<strong>{{ n_source_files }}</strong> 个文件</span>
-  <span>渲染变更：<strong>{{ n_cards }}</strong> 张卡，<strong>{{ n_locales }}</strong> 个 locale</span>
-</div>
-
-<div class="tabs">
-  <div class="tab active" onclick="switchTab('overview')">概览</div>
-  <div class="tab" onclick="switchTab('source')">源码变更</div>
-  <div class="tab" onclick="switchTab('render')">渲染变更</div>
-</div>
-
-<div id="tab-overview" class="tab-content active">
-  <div class="tab-panel">
-    <table class="overview-table">
-      <tr><td>版本</td><td>{{ version_name }}</td></tr>
-      <tr><td>core_hash</td><td style="font-family:monospace;font-size:0.85em;">{{ core_hash }}</td></tr>
-      <tr><td>源码变更</td><td>{{ n_source_files }} 个文件</td></tr>
-      <tr><td>渲染变更</td><td>{{ n_cards }} 张卡，{{ n_locales }} 个 locale</td></tr>
-      <tr><td>受影响的 builder type</td><td>{{ builder_types_str }}</td></tr>
-    </table>
-  </div>
-</div>
-
-<div id="tab-source" class="tab-content">
-  <div class="tab-panel">
-{% if source_stat or source_diff %}
-{% if source_stat %}<div class="diff-stat">{{ source_stat }}</div>{% endif %}
-{% if source_diff %}<div class="diff-body">{{ source_diff }}</div>{% else %}<div class="empty">No diff content.</div>{% endif %}
-{% else %}<div class="empty">No source changes detected.</div>{% endif %}
-  </div>
-</div>
-
-<div id="tab-render" class="tab-content">
-  <div class="tab-panel">
-{% if cards %}
-{% for card in cards %}
-<div class="card-group">
-  <div class="card-header">Card {{ card.dbf_id }} (type={{ card.tb_type }})</div>
-  <table class="card-table">
-    <tr><th>Locale</th><th>Raw Text</th><th>Before</th><th>After</th></tr>
-{% for entry in card.entries %}
-    <tr>
-      <td class="loc">{{ entry.locale }}</td>
-      <td>{{ entry.raw_text }}</td>
-      <td class="before">{{ entry.before_html }}</td>
-      <td class="after">{{ entry.after_html }}</td>
-    </tr>
-{% endfor %}
-  </table>
-</div>
-{% endfor %}
-{% else %}<div class="empty">No render changes detected.</div>{% endif %}
-  </div>
-</div>
-
-<script>
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-  document.querySelector('.tab[onclick*="' + name + '"]').classList.add('active');
-  document.getElementById('tab-' + name).classList.add('active');
-}
-</script>
-
-</body>
-</html>"""
-
-_env = Environment(autoescape=True)
+_template_dir = Path(__file__).parent
+_env = Environment(loader=FileSystemLoader(str(_template_dir)), autoescape=True)
 
 
-def generate_report(diff, source_stat, source_diff, version_name, core_hash, tracker):
+def side_by_side_diff(repo_path: Path) -> list[dict]:
+    """Generate side-by-side HTML for all uncommitted changes in a git repo.
+    Returns list of {filename, html, is_new} dicts (empty if no changes).
+    """
+    if not (repo_path / ".git").exists():
+        return []
+
+    # Modified tracked files
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "HEAD"],
+        cwd=str(repo_path), capture_output=True, text=True, timeout=_GIT_TIMEOUT,
+    )
+    modified = [f for f in result.stdout.strip().split("\n") if f and f != "version"]
+
+    # New untracked files
+    result = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=str(repo_path), capture_output=True, text=True, timeout=_GIT_TIMEOUT,
+    )
+    new_files = [f for f in result.stdout.strip().split("\n") if f]
+
+    if not modified and not new_files:
+        return []
+
+    d = difflib.HtmlDiff(tabsize=4, wrapcolumn=100)
+    files = []
+
+    for filename in modified:
+        before = _git_show(repo_path, filename)
+        before_lines = before.splitlines(keepends=True) if before else [""]
+        filepath = repo_path / filename
+        try:
+            after_text = filepath.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        after_lines = after_text.splitlines(keepends=True)
+
+        table = d.make_table(
+            before_lines, after_lines,
+            fromdesc=f"{filename} (修改前)",
+            todesc=f"{filename} (修改后)",
+            context=True, numlines=3,
+        )
+        table = table.replace(" nowrap=\"nowrap\"", "").replace("&nbsp;", " ")
+
+        # Build highlighted full-file views (before=red deletions, after=green additions)
+        opcodes = difflib.SequenceMatcher(None, before_lines, after_lines).get_opcodes()
+        before_full = _highlight_lines(before_lines, opcodes, side="before")
+        after_full = _highlight_lines(after_lines, opcodes, side="after")
+
+        files.append({
+            "filename": filename,
+            "diff_html": Markup(f"<div class=\"diff-wrapper\">{table}</div>"),
+            "before_html": Markup(f"<pre class=\"full-file\">{before_full}</pre>"),
+            "after_html": Markup(f"<pre class=\"full-file\">{after_full}</pre>"),
+            "is_new": False,
+        })
+
+    for filename in new_files:
+        filepath = repo_path / filename
+        try:
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(content) > 50000:
+            content = content[:50000] + "\n... (truncated)"
+        files.append({
+            "filename": filename,
+            "diff_html": Markup(f"<pre class=\"new-file\">{html.escape(content)}</pre>"),
+            "is_new": True,
+        })
+
+    return files
+
+
+def _git_show(repo_path: Path, filename: str) -> str:
+    """Get file content at HEAD from git repo."""
+    result = subprocess.run(
+        ["git", "show", f"HEAD:{filename}"],
+        cwd=str(repo_path), capture_output=True, text=True, timeout=_GIT_TIMEOUT,
+    )
+    if result.returncode != 0:
+        return ""
+    return result.stdout
+
+
+def _highlight_lines(lines, opcodes, side):
+    """Build HTML for a file with changed lines highlighted.
+    side='before': deleted/replaced lines in red (diff_sub)
+    side='after':  inserted/replaced lines in green (diff_add)
+    """
+    parts = []
+    cls_map = {"delete": "diff_sub", "replace": "diff_chg", "insert": "diff_add"}
+    for tag, i1, i2, j1, j2 in opcodes:
+        if side == "before":
+            if tag in ("delete", "replace"):
+                for line in lines[i1:i2]:
+                    parts.append(f'<span class="{cls_map[tag]}">{html.escape(line)}</span>')
+            elif tag == "equal":
+                for line in lines[i1:i2]:
+                    parts.append(html.escape(line))
+        else:  # after
+            if tag in ("insert", "replace"):
+                for line in lines[j1:j2]:
+                    parts.append(f'<span class="{cls_map[tag]}">{html.escape(line)}</span>')
+            elif tag == "equal":
+                for line in lines[j1:j2]:
+                    parts.append(html.escape(line))
+    return "".join(parts)
+
+
+def generate_report(diff, cs_repo, py_repo, ccb_output,
+                    version_name, core_hash, tracker):
     """生成自包含 HTML 报告，返回文件路径。
 
     diff: list of (dbf_id, locale, tb_type, raw_text, before_html, after_html)
-    source_stat: git diff --stat 输出
-    source_diff: git diff 完整输出
+    cs_repo:  card_text_cs git repo path
+    py_repo:  renderer git repo path
+    ccb_output: ccb stdout（codegen AI 的工作输出）
     """
     reports_dir = paths.root() / "artifacts" / "codegen_reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
@@ -204,12 +151,15 @@ def generate_report(diff, source_stat, source_diff, version_name, core_hash, tra
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     report_path = reports_dir / f"codegen_{timestamp}.html"
 
-    n_source_files = count_source_files(source_stat)
+    cs_files = side_by_side_diff(Path(cs_repo))
+    py_files = side_by_side_diff(Path(py_repo))
+    n_cs_files = len(cs_files)
+    n_py_files = len(py_files)
+
     n_cards = len({d[0] for d in diff})
     n_locales = len(diff)
     builder_types = sorted({d[2] for d in diff})
 
-    # 按卡分组
     cards_data: list[dict] = []
     card_groups: dict[int, list[tuple[str, int, str, str, str]]] = {}
     for dbf_id, locale, tb_type, raw_text, before_html, after_html in diff:
@@ -227,17 +177,19 @@ def generate_report(diff, source_stat, source_diff, version_name, core_hash, tra
             ],
         })
 
-    template = _env.from_string(_TEMPLATE)
+    template = _env.get_template("_report_template.html")
     html_content = template.render(
         title=f"Codegen Report — {version_name} — {timestamp}",
         version_name=version_name,
         core_hash=core_hash,
-        n_source_files=n_source_files,
+        n_cs_files=n_cs_files,
+        n_py_files=n_py_files,
         n_cards=n_cards,
         n_locales=n_locales,
         builder_types_str=", ".join(str(t) for t in builder_types) if builder_types else "—",
-        source_stat=source_stat,
-        source_diff=source_diff,
+        cs_files=cs_files,
+        py_files=py_files,
+        ccb_output=ccb_output or "",
         cards=cards_data,
     )
 
@@ -245,10 +197,3 @@ def generate_report(diff, source_stat, source_diff, version_name, core_hash, tra
     tracker.info(f"Codegen report: {report_path}")
     webbrowser.open(str(report_path))
     return report_path
-
-
-def count_source_files(stat: str) -> int:
-    """从 git diff --stat 输出中提取文件数。空字符串返回 0。"""
-    if not stat.strip():
-        return 0
-    return len([l for l in stat.strip().split("\n") if l.strip()])

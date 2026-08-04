@@ -45,10 +45,11 @@ def load_cards(conn, version_id, dbf_ids):
 
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT m_id, m_noteminiguid, set_id
-            FROM card_asset_data
-            WHERE version_id = %s
-            ORDER BY m_id
+            SELECT a.m_id, a.m_noteminiguid, cs.set_id
+            FROM card_asset_data a
+            LEFT JOIN card_set cs ON cs.version_id = a.version_id AND cs.dbf_id = a.m_id
+            WHERE a.version_id = %s
+            ORDER BY a.m_id
         """, (version_id,))
         raw = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
 

@@ -39,7 +39,7 @@ def git_init(tracker):
 
 
 def git_check(tracker, version_name):
-    """Git diff against baseline. Returns True if .cs files changed."""
+    """Git diff against baseline. Returns (has_changes, diff_details)."""
     git_dir = CARDTEXT_CS / ".git"
     is_first_run = not git_dir.exists()
 
@@ -70,7 +70,7 @@ def git_check(tracker, version_name):
                 f"首次运行 git commit 失败: {result.stderr}",
             )
         tracker.info("Baseline committed — first run")
-        return False
+        return False, None
 
     # Stage version file so it doesn't pollute the diff
     subprocess.run(
@@ -94,7 +94,7 @@ def git_check(tracker, version_name):
 
     if not has_diff and not has_untracked:
         tracker.info("No changes in builder .cs files")
-        return False
+        return False, None
 
     # Changes detected
     details = []
@@ -109,8 +109,9 @@ def git_check(tracker, version_name):
     if has_untracked:
         details.append(f"=== new files ===\n{untracked_result.stdout.strip()}")
 
-    tracker.error("Builder .cs files changed!\n\n" + "\n\n".join(details))
-    return True
+    cs_diff = "\n\n".join(details)
+    tracker.info("Builder .cs files changed — codegen will update Python renderer")
+    return True, cs_diff
 
 
 def git_clean(tracker):
