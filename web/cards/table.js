@@ -125,7 +125,7 @@
       if (!tr) return;
       var dbfId = +tr.dataset.dbfId;
       if (!dbfId) return;
-      CardDrawer.open(dbfId);
+      CardDrawer.open(dbfId, HS.versionId);
     });
     HS.el.cardGrid.addEventListener('contextmenu', function(e) {
       var tr = e.target.closest('.card-table tr[data-dbf-id]');

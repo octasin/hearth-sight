@@ -63,6 +63,8 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 .edit-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-status-new); flex-shrink: 0; }
 .edit-status.dirty .dot { background: var(--color-status-changed); }
 .edit-status.saving .dot { background: var(--color-status-pending); animation: pulse .8s infinite; }
+.edit-status.error { color: var(--color-status-error); }
+.edit-status.error .dot { background: var(--color-status-error); animation: pulse .8s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 
 /* right: tabs */
@@ -75,24 +77,7 @@ textarea.edit-input { resize: vertical; min-height: 72px; }
 
 .tab-pane { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 20px; font-size: var(--text-sm); scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
 .tab-pane.active { display: flex; flex-direction: column; }
-#pane-ref, #pane-code { padding-top: 20px; }
-
-/* reference markdown */
-.md-body { max-width: 720px; line-height: 1.8; }
-.md-body h1 { font-size: var(--text-lg); font-weight: 700; margin: 20px 0 10px; }
-.md-body h2 { font-size: var(--text-md); font-weight: 700; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--color-border-subtle); }
-.md-body h3 { font-size: var(--text-base); font-weight: 600; margin: 14px 0 6px; }
-.md-body p { margin: 6px 0; }
-.md-body code { font-family: var(--font-mono); font-size: .9em; background: var(--color-surface-hover); padding: 2px 6px; border-radius: 3px; }
-.md-body pre { background: var(--color-surface-dark); color: oklch(0.77 0.03 83); padding: 12px; border-radius: var(--radius-sm); overflow-x: auto; margin: 8px 0; line-height: 1.6; font-size: 12px; }
-.md-body pre code { background: none; padding: 0; }
-.md-body table { border-collapse: collapse; margin: 8px 0; font-size: var(--text-sm); }
-.md-body th, .md-body td { border: 1px solid var(--color-border-subtle); padding: 5px 10px; text-align: left; }
-.md-body th { background: var(--color-surface-hover); font-weight: 600; }
-.md-body blockquote { border-left: 3px solid var(--color-border); padding: 8px 12px; color: var(--color-text-secondary); margin: 10px 0; background: var(--color-surface-hover); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; }
-.md-body ul, .md-body ol { padding-left: 1.5em; margin: 4px 0; }
-.md-body strong { font-weight: 700; }
-.md-body hr { border: none; border-top: 1px solid var(--color-border-subtle); margin: 16px 0; }
+#pane-code { padding-top: 20px; }
 
 /* code refs */
 .code-section { margin-bottom: 32px; }

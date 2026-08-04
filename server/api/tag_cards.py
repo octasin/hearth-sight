@@ -248,11 +248,13 @@ def get_version_counts(tag_id: int):
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT v.version_name, ts.card_count, ts.non_zero_count,
-                   ts.eq1_count, ts.distinct_count
-            FROM tag_stats ts
-            JOIN version v ON v.id = ts.version_id
-            WHERE ts.tag_id = %s
+            SELECT v.version_name,
+                   COALESCE(ts.card_count, 0),
+                   COALESCE(ts.non_zero_count, 0),
+                   COALESCE(ts.eq1_count, 0),
+                   COALESCE(ts.distinct_count, 0)
+            FROM version v
+            LEFT JOIN tag_stats ts ON ts.version_id = v.id AND ts.tag_id = %s
             ORDER BY v.id
         """, (tag_id,))
 

@@ -1,5 +1,5 @@
 // ── Constants ──
-var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'ignored'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'scenario_id', 'ignored'];
 var TYPE_EXTRA = { enum: 'enum_ref', bitfield: 'bit_enum', bool: 'bool_kind' };
 var BOOL_KINDS = ['undecided', 'eq1', 'ge1'];
 
@@ -33,7 +33,6 @@ function loadTag() {
       tagData = data;
       metaKeys = data._meta_enum_keys || [];
       renderEdit();
-      loadReference();
       try { checkCodeRefs(); } catch(e) { console.error(e); }
       try { initCardGrid(); } catch(e) { console.error(e); }
     })
@@ -130,7 +129,9 @@ document.getElementById('alias-chips').addEventListener('click', function(e) {
 function markDirty() {
   if (!dirty) {
     dirty = true;
-    document.getElementById('status').classList.add('dirty');
+    var status = document.getElementById('status');
+    status.classList.remove('error');
+    status.classList.add('dirty');
     document.getElementById('status-text').textContent = '未保存';
   }
   clearTimeout(saveTimer);
@@ -164,7 +165,7 @@ function autoSave() {
     .then(function(r) { if (!r.ok) return r.json().then(function(e) { throw new Error(e.detail || 'HTTP ' + r.status); }); return r.json(); })
     .then(function() {
       dirty = false;
-      status.classList.remove('saving');
+      status.classList.remove('saving', 'error');
       document.getElementById('status-text').textContent = '已保存';
       // Sync tagData with saved state
       tagData.name = body.name;
@@ -189,7 +190,9 @@ function autoSave() {
     })
     .catch(function(e) {
       status.classList.remove('saving');
-      document.getElementById('status-text').textContent = '保存失败';
+      status.classList.add('error');
+      var msg = e.message || e.toString();
+      document.getElementById('status-text').textContent = '保存失败: ' + msg;
       console.error(e);
     });
 }
@@ -243,25 +246,6 @@ document.getElementById('tabs').addEventListener('click', function(e) {
   if (tabName === 'trend') loadTrendChart();
 });
 
-// ── Tab: Reference ──
-function loadReference() {
-  fetch('/api/tags/' + tagId + '/reference')
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (!data.found) {
-        document.getElementById('ref-content').innerHTML = '<p style="color:var(--color-text-muted);">暂无参考文章</p>';
-        setTabDot('ref', false);
-        return;
-      }
-      document.getElementById('ref-content').innerHTML = renderMD(data.content);
-      setTabDot('ref', true);
-    })
-    .catch(function() {
-      document.getElementById('ref-content').innerHTML = '<p style="color:var(--color-text-muted);">加载失败</p>';
-      setTabDot('ref', false);
-    });
-}
-
 function checkCodeRefs() {
   fetch('/api/tags/' + tagId + '/code-refs')
     .then(function(r) { return r.json(); })
@@ -269,34 +253,6 @@ function checkCodeRefs() {
       setTabDot('code', !!(data.sections && data.sections.length));
     })
     .catch(function() { setTabDot('code', false); });
-}
-
-function renderMD(md) {
-  var html = md;
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, function(_, lang, code) { return '<pre><code>' + esc(code.trimEnd()) + '</code></pre>'; });
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
-  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-  html = html.replace(/^> (.*)$/gm, '<blockquote>$1</blockquote>');
-  html = html.replace(/^---$/gm, '<hr>');
-  html = html.replace(/^[\*\-] (.+)$/gm, '<li>$1</li>');
-  html = html.replace(/((?:<li>.*<\/li>\n?)+)/g, '<ul>$1</ul>');
-  html = html.replace(/^\|(.+)\|$/gm, function(line) {
-    var cells = line.split('|').filter(function(_, i, a) { return i > 0 && i < a.length - 1; });
-    if (cells.every(function(c) { return /^[-:]+$/.test(c.trim()); })) return '<!--sep-->';
-    var tag = line.match(/^\|[-: |]+\|$/) ? 'th' : 'td';
-    return '<tr>' + cells.map(function(c) { return '<' + tag + '>' + c.trim() + '</' + tag + '>'; }).join('') + '</tr>';
-  });
-  html = html.replace(/((?:<tr>.*<\/tr>\n?)+)/g, function(_, rows) {
-    return '<table>' + rows.replace(/<!--sep-->\n?/g, '') + '</table>';
-  });
-  html = html.replace(/\n\n+/g, '</p><p>');
-  html = '<p>' + html + '</p>';
-  html = html.replace(/<p>\s*<\/p>/g, '');
-  return html;
 }
 
 // ── Tab: Code refs ──

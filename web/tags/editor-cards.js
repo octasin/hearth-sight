@@ -21,18 +21,29 @@ function buildCardFilterChips(data) {
     if (has0) chips.push({label: '= 0', value: '0'});
     if (has1) chips.push({label: '= 1', value: '1'});
     if (hasGt1) chips.push({label: '> 1', value: '>1'});
-  } else if (vtype === 'enum') {
-    Object.keys(labels).sort(function(a, b) { return parseInt(a) - parseInt(b); }).forEach(function(v) {
-      if (v in dist) chips.push({label: labels[v], value: v});
-    });
+  } else if (vtype === 'enum' || vtype === 'bitfield') {
+    // Labeled values first, sorted by value
+    var labeledKeys = Object.keys(labels).filter(function(v) { return v in dist; });
+    labeledKeys.sort(function(a, b) { return parseInt(a) - parseInt(b); });
+    labeledKeys.forEach(function(v) { chips.push({label: labels[v], value: v}); });
+    // Unlabeled values
     var unknown = Object.keys(dist).filter(function(v) { return !(v in labels); });
-    if (unknown.length) chips.push({label: '其他值', value: unknown.join('|')});
-  } else if (vtype === 'bitfield') {
-    Object.keys(labels).sort(function(a, b) { return parseInt(a) - parseInt(b); }).forEach(function(v) {
-      if (v in dist) chips.push({label: labels[v], value: v});
+    if (unknown.length) chips.push({label: '其他值 (' + unknown.length + ')', value: unknown.join('|')});
+  } else {
+    // scalar / card_id / deck_id / etc — top 10 by count
+    var entries = Object.entries(dist);
+    entries.sort(function(a, b) { return b[1] - a[1]; });
+    var top = entries.slice(0, 10);
+    top.forEach(function(e) {
+      var label = labels[e[0]] ? labels[e[0]] + ' [' + e[0] + ']' : e[0];
+      chips.push({label: label, value: e[0]});
     });
-    var unknown = Object.keys(dist).filter(function(v) { return !(v in labels); });
-    if (unknown.length) chips.push({label: '其他值', value: unknown.join('|')});
+    if (entries.length > 10) {
+      var remain = entries.length - 10;
+      // Build pipe-separated list of remaining values so filter still works if user clicks "..."
+      var remainValues = entries.slice(10).map(function(e) { return e[0]; }).join('|');
+      chips.push({label: '…' + remain + ' more', value: remainValues});
+    }
   }
 
   var prevActive = _activeChipValue;
@@ -145,8 +156,12 @@ function initCardGrid() {
       }
       return h;
     },
-    onClick: function(c) { CardDrawer.open(c.dbf_id); },
-    onContextMenu: function(c) { window.open('/web/detail/index.html?dbf=' + c.dbf_id, '_blank'); },
+    onClick: function(c) { CardDrawer.open(c.dbf_id, _versionId); },
+    onContextMenu: function(c) {
+      var url = '/web/detail/index.html?dbf=' + c.dbf_id;
+      if (_versionId) url += '&version_id=' + _versionId;
+      window.open(url, '_blank');
+    },
     onFirstLoad: function(data) {
       window._valDist = data.value_distribution || {};
       window._valLabels = data.value_labels || {};
@@ -199,10 +214,10 @@ function setupVersionAutocomplete() {
           var html = '';
           for (var i = 0; i < matches.length; i++) {
             var v = matches[i], cls = i === activeIdx ? 'filter-dropdown-item active' : 'filter-dropdown-item';
-            var nameHtml = esc(v.name);
+            var nameHtml = '<span>' + esc(v.name) + '</span>';
             if (q) {
               var idx2 = v.name.toLowerCase().indexOf(q.toLowerCase());
-              if (idx2 === 0) nameHtml = '<span class="fval">' + esc(v.name.substring(0, q.length)) + '</span>' + esc(v.name.substring(q.length));
+              if (idx2 === 0) nameHtml = '<span><span class="fval">' + esc(v.name.substring(0, q.length)) + '</span>' + esc(v.name.substring(q.length)) + '</span>';
             }
             html += '<div class="' + cls + '" data-val="' + v.id + '" data-name="' + esc(v.name) + '">' + nameHtml + '</div>';
           }
@@ -211,7 +226,9 @@ function setupVersionAutocomplete() {
         dropdown.classList.add('show');
       }
 
-      input.addEventListener('input', filter);
+      var filterTimer;
+      function debouncedFilter() { clearTimeout(filterTimer); filterTimer = setTimeout(filter, 150); }
+      input.addEventListener('input', debouncedFilter);
       input.addEventListener('focus', filter);
 
       input.addEventListener('keydown', function(e) {
@@ -267,13 +284,17 @@ function setupVersionAutocomplete() {
 }
 
 // ── Value filter dropdown ──
+var valFilterTimer;
 document.getElementById('val-filter').addEventListener('input', function() {
+  var self = this;
+  clearTimeout(valFilterTimer);
+  valFilterTimer = setTimeout(function() {
   if (_activeChipValue) return; // chip is setting the value, suppress dropdown
   // Clear chip selection on manual typing
   document.getElementById('card-filter-chips').querySelectorAll('.card-filter-chip').forEach(function(c) { c.classList.remove('on'); });
   _activeChipValue = '';
 
-  var tokens = this.value.split(/[\s|&]+/);
+  var tokens = self.value.split(/[\s|&]+/);
   var last = tokens[tokens.length - 1].replace(/[><=!-]/g, '');
   var dropdown = document.getElementById('val-dropdown');
   if (!last || !window._valDist) { dropdown.classList.remove('show'); return; }
@@ -287,6 +308,7 @@ document.getElementById('val-filter').addEventListener('input', function() {
       '<span class="finfo">' + (label ? label + ' · ' : '') + Number(e[1]).toLocaleString() + ' 张</span></div>';
   }).join('');
   dropdown.classList.add('show');
+  }, 150);
 });
 
 document.getElementById('val-dropdown').addEventListener('click', function(e) {

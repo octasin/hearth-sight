@@ -3,12 +3,15 @@
 from . import common
 from src.server.infra.game_tag import GameTag
 
+SPELL_TIER_DEFAULTS = {1: 5, 2: 7, 3: 9, 4: 11, 5: 9, 6: 7, 7: 5}
+
 TAG_IDS = [
     GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                 # 分类：duos_exclusive / duos_disabled
     GameTag.TECH_LEVEL, GameTag.COST,                   # 星级, 费用
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
     GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族池 enum_set
+    3164,                                                               # 酒馆份数覆盖
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -51,6 +54,17 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned_str = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+
+        # 份数：默认按星级，有 3164 则覆盖
+        tier_default = SPELL_TIER_DEFAULTS.get(tech, 0)
+        override_3164 = t.get(3164)
+        if override_3164 is not None:
+            pool_copy = f'<span class="bc-override">{override_3164}</span>'
+        elif tier_default:
+            pool_copy = str(tier_default)
+        else:
+            pool_copy = ""
+
         cost = t.get(GameTag.COST, 0) or 0
 
         rows.append({
@@ -60,6 +74,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "分类": cat,
             "种族池": race_pool,
             "禁用种族池": banned_str,
+            "份数": pool_copy,
             "星级": tech,
             "费用": cost,
             "描述": texts.get(dbf) or "",

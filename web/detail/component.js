@@ -42,8 +42,10 @@
   // ── Render ──
   function render(container, dbfId, opts) {
     opts = opts || {};
+    var params = '';
+    if (opts.versionId) params = '?version_id=' + encodeURIComponent(opts.versionId);
 
-    fetch('/api/cards/' + encodeURIComponent(dbfId))
+    fetch('/api/cards/' + encodeURIComponent(dbfId) + params)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();

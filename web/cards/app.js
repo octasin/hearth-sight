@@ -89,7 +89,7 @@
       pageSize: 50,
 
       onClick: function(card) {
-        CardDrawer.open(card.dbf_id);
+        CardDrawer.open(card.dbf_id, HS.versionId);
       },
 
       onContextMenu: function(card) {

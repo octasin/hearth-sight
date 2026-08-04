@@ -61,13 +61,16 @@ _CS_CLASS_MAP = _load_cs_class_map()
 
 
 @router.get("/card-text-debug/types")
-def list_builder_types():
+def list_builder_types(version_id: int | None = Query(None)):
     """List all builder types with card counts for latest version."""
     con = connect()
     try:
         cur = con.cursor()
-        cur.execute("SELECT MAX(id) FROM version")
-        vid = cur.fetchone()[0]
+        if version_id is None:
+            cur.execute("SELECT MAX(id) FROM version")
+            vid = cur.fetchone()[0]
+        else:
+            vid = version_id
         cur.execute(
             "SELECT ct.text_builder_type, COUNT(*) AS card_count"
             " FROM card_text ct"
@@ -94,13 +97,17 @@ def list_cards(
     builder_type: int = Query(...),
     page: int = Query(1, ge=1),
     per_page: int = Query(100, ge=1, le=500),
+    version_id: int | None = Query(None),
 ):
     """List cards of a given builder_type, excluding blacklisted card types."""
     con = connect()
     try:
         cur = con.cursor()
-        cur.execute("SELECT MAX(id) FROM version")
-        vid = cur.fetchone()[0]
+        if version_id is None:
+            cur.execute("SELECT MAX(id) FROM version")
+            vid = cur.fetchone()[0]
+        else:
+            vid = version_id
 
         offset = (page - 1) * per_page
 

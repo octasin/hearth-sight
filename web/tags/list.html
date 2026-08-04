@@ -77,18 +77,36 @@ input { font: inherit; outline: none; }
 .tag-table tbody tr.hl { background: oklch(0.88 0.14 90 / 0.35) !important; box-shadow: inset 3px 0 0 oklch(0.78 0.16 80 / 0.6); }
 
 .td-id { font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text-secondary); width: 64px; }
-.td-status { font-size: var(--text-base); white-space: nowrap; width: 80px; }
-.td-type { font-size: var(--text-base); color: var(--color-text); white-space: nowrap; width: 80px; }
+.td-status { white-space: nowrap; width: 80px; }
+.td-type { white-space: nowrap; width: 90px; }
 .td-gtag { font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 200px; }
 .td-name { font-weight: 600; color: var(--color-text); }
+.td-desc { font-size: var(--text-sm); color: var(--color-text-secondary); max-width: 260px; white-space: pre-wrap; word-break: break-all; }
 .td-count { text-align: right; font-family: var(--font-mono); font-size: var(--text-base); color: var(--color-text-secondary); width: 64px; }
 
-.status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: middle; position: relative; top: -1px; }
-.status-dot.done { background: var(--color-status-new); }
-.status-dot.pending { background: var(--color-status-pending); }
-.status-dot.new { background: var(--color-accent); }
-.status-dot.review { background: var(--color-status-changed); }
-.status-dot.retired { background: var(--color-text-muted); }
+/* cell chips — status + type */
+.cell-chip {
+  display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill);
+  font-size: 11px; font-weight: 500; line-height: 1.6;
+  border: 1px solid transparent;
+}
+.cell-chip.status-new     { background: oklch(0.30 0.07 265 / 0.12); color: oklch(0.30 0.07 265); }
+.cell-chip.status-pending { background: oklch(0.60 0.13 75 / 0.15);  color: oklch(0.50 0.11 70); }
+.cell-chip.status-done    { background: oklch(0.58 0.12 140 / 0.15); color: oklch(0.45 0.10 140); }
+.cell-chip.status-review  { background: oklch(0.40 0.10 310 / 0.12); color: oklch(0.40 0.10 310); }
+.cell-chip.status-retired { background: oklch(0.38 0.05 63 / 0.08);  color: var(--color-text-muted); }
+.cell-chip.type-unknown    { background: oklch(0.38 0.05 63 / 0.08);  color: var(--color-text-muted); }
+.cell-chip.type-scalar     { background: oklch(0.55 0.09 250 / 0.15); color: oklch(0.45 0.10 250); }
+.cell-chip.type-bool       { background: oklch(0.55 0.14 20 / 0.13);  color: oklch(0.48 0.14 20); }
+.cell-chip.type-enum       { background: oklch(0.58 0.12 140 / 0.15); color: oklch(0.45 0.10 140); }
+.cell-chip.type-bitfield   { background: oklch(0.45 0.12 290 / 0.13); color: oklch(0.40 0.12 290); }
+.cell-chip.type-card_id    { background: oklch(0.60 0.13 75 / 0.15);  color: oklch(0.50 0.11 70); }
+.cell-chip.type-deck_id    { background: oklch(0.62 0.14 45 / 0.14);  color: oklch(0.52 0.13 45); }
+.cell-chip.type-subset_id  { background: oklch(0.55 0.08 185 / 0.14); color: oklch(0.42 0.08 185); }
+.cell-chip.type-tag_id     { background: oklch(0.35 0.08 260 / 0.13); color: oklch(0.32 0.08 260); }
+.cell-chip.type-entity_id  { background: oklch(0.50 0.10 340 / 0.13); color: oklch(0.42 0.10 340); }
+.cell-chip.type-scenario_id { background: oklch(0.52 0.09 200 / 0.14); color: oklch(0.40 0.09 200); }
+.cell-chip.type-ignored    { background: oklch(0.38 0.05 63 / 0.06);  color: var(--color-text-muted); }
 
 .toggle-zero { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--color-text-muted); cursor: pointer; user-select: none; white-space: nowrap; }
 .toggle-zero input { accent-color: var(--color-text); cursor: pointer; }
@@ -122,9 +140,10 @@ input { font: inherit; outline: none; }
       <tr>
         <th data-sort="id" style="width:64px;">ID <span class="sort-arrow">↑</span></th>
         <th data-sort="status" style="width:80px;">状态</th>
-        <th data-sort="type" style="width:80px;">类型</th>
+        <th data-sort="type" style="width:90px;">类型</th>
         <th data-sort="game_tag_name" style="width:200px;">game_tag</th>
         <th data-sort="name">name</th>
+        <th>描述</th>
         <th data-sort="card_count" style="width:64px;text-align:right;">卡牌数</th>
       </tr>
     </thead>
@@ -135,14 +154,14 @@ input { font: inherit; outline: none; }
 
 <script>
 var STATUSES = ['new', 'pending', 'done', 'review', 'retired'];
-var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'ignored'];
+var TYPES = ['unknown', 'scalar', 'bool', 'enum', 'bitfield', 'card_id', 'deck_id', 'subset_id', 'tag_id', 'entity_id', 'scenario_id', 'ignored'];
 
 var state = {
   search: '', sort: 'id', order: 'asc',
   firstPage: null, rows: [], loading: false, hasMore: true, hasLess: false,
   loadingDir: '', // 'up' | 'down' | ''
   selStatus: new Set(STATUSES), selTypes: new Set(TYPES),
-  hideZero: true,
+  hideZero: false,
 };
 var restoreTarget = null; // tag ID to auto-load towards, cleared once found
 var highlightedId = null; // tag ID to re-highlight after each render, persists across renders
@@ -294,10 +313,11 @@ function render(dir) {
   state.rows.forEach(function(t) {
     html += '<tr data-id="' + t.id + '">' +
       '<td class="td-id">' + t.id + '</td>' +
-      '<td class="td-status"><span class="status-dot ' + t.status + '"></span>' + t.status + '</td>' +
-      '<td class="td-type">' + (t.type || '') + '</td>' +
+      '<td class="td-status"><span class="cell-chip status-' + t.status + '">' + t.status + '</span></td>' +
+      '<td class="td-type">' + (t.type ? '<span class="cell-chip type-' + t.type + '">' + t.type + '</span>' : '') + '</td>' +
       '<td class="td-gtag">' + (t.game_tag_name || '') + '</td>' +
       '<td class="td-name">' + (t.name || '') + '</td>' +
+      '<td class="td-desc" title="' + (t.description || '').replace(/"/g, '&quot;') + '">' + (t.description || '') + '</td>' +
       '<td class="td-count">' + (t.card_count || 0).toLocaleString() + '</td>' +
     '</tr>';
   });
@@ -396,7 +416,7 @@ if (saved) {
   state.order = saved.order;
   state.selStatus = new Set(saved.selStatus);
   state.selTypes = new Set(saved.selTypes);
-  state.hideZero = saved.hideZero !== undefined ? saved.hideZero : true;
+  state.hideZero = saved.hideZero !== undefined ? saved.hideZero : false;
   restoreTarget = saved.clickedId;
   document.getElementById('search').value = saved.search;
   document.getElementById('toggle-zero-check').checked = state.hideZero;

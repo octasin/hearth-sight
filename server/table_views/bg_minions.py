@@ -4,6 +4,8 @@ from . import common
 from src.server.infra.game_tag import GameTag
 
 
+TIER_DEFAULTS = {1: 16, 2: 15, 3: 13, 4: 11, 5: 9, 6: 7, 7: 5}
+
 TAG_IDS = [
     GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
     GameTag.RACE,                        # race
@@ -12,6 +14,7 @@ TAG_IDS = [
     GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
     GameTag.TECH_LEVEL, GameTag.ATK, GameTag.HEALTH,              # tech_level, atk, health
     GameTag.BG_TRIPLE_CARD, GameTag.BG_TRIPLE_TARGET,                # 金卡 (triple, base)
+    3164,                                                               # 酒馆份数覆盖
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -83,6 +86,17 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         tech = t.get(GameTag.TECH_LEVEL, 0) or 0
+
+        # 酒馆份数：默认按星级，有 3164 则覆盖
+        tier_default = TIER_DEFAULTS.get(tech, 0)
+        override_3164 = t.get(3164)
+        if override_3164 is not None:
+            pool_copy = f'<span class="bc-override">{override_3164}</span>'
+        elif tier_default:
+            pool_copy = str(tier_default)
+        else:
+            pool_copy = ""
+
         atk = t.get(GameTag.ATK, 0) or 0
         hp = t.get(GameTag.HEALTH, 0) or 0
 
@@ -105,6 +119,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "随从类型": minion_type,
             "种族池": race_pool,
             "禁用种族": banned_races,
+            "酒馆份数": pool_copy,
             "星级": tech,
             "攻击": atk,
             "生命": hp,

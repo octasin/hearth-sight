@@ -1,13 +1,8 @@
-"""Tag editor API — list, detail, update, reference, code-refs. 卡牌列表已拆至 tag_cards.py."""
+"""Tag editor API — list, detail, update, code-refs. 卡牌列表已拆至 tag_cards.py."""
 
-import json
-import os
-import re
 import tomllib
-from pathlib import Path
 from typing import Any
 
-import psycopg2
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from .deps import require_auth
@@ -20,13 +15,12 @@ router = APIRouter(prefix="/api")
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-_KNOWLEDGE_DIR = paths.root() / "knowledge" / "notes" / "tags" / "by_id"
 _CODE_REFS_PATH = paths.root() / "artifacts" / "tag_code_refs.toml"
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 VALID_STATUSES = {"new", "pending", "done", "review", "retired"}
-VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id", "ignored"}
+VALID_TYPES = {"unknown", "scalar", "bool", "enum", "bitfield", "card_id", "deck_id", "subset_id", "tag_id", "entity_id", "scenario_id", "ignored"}
 TYPE_EXTRA_MAP = {"enum": "enum_ref", "bitfield": "bit_enum", "bool": "bool_kind"}
 
 
@@ -62,6 +56,7 @@ def list_tags(
             "type": tag.get("type", "unknown"),
             "status": tag.get("status", "new"),
             "card_count": tag.get("card_count", 0),
+            "description": tag.get("description", ""),
         })
 
     # Filter: status
@@ -126,8 +121,6 @@ def get_tag(tag_id: int):
     tag["id"] = tag_id
 
     # Check reference exists
-    tag["has_reference"] = _find_reference_file(tag_id) is not None
-
     # Get metadata for enum_ref/bit_enum dropdowns
     meta = _tag_registry.data.get("metadata", {})
     enum_keys = [k for k in meta if k.startswith("s_")]
@@ -235,36 +228,6 @@ def get_value_labels(tag_id: int):
     return {"tag_type": tag_type, "labels": labels}
 
 
-# ── GET /api/tags/{id}/reference ─────────────────────────────────────────────
-
-_REF_PATTERN = re.compile(r"^tag(\d+)(?:_|\.)")
-
-def _find_reference_file(tag_id: int) -> Path | None:
-    """Find knowledge note for tag_id.
-
-    Matches: tag008.md, tag017_PLAYSTATE.md, 1427.md.
-    """
-    for f in _KNOWLEDGE_DIR.iterdir():
-        if not f.is_file() or f.suffix != ".md":
-            continue
-        m = _REF_PATTERN.match(f.name)
-        if m and int(m.group(1)) == tag_id:
-            return f
-    plain = _KNOWLEDGE_DIR / f"{tag_id}.md"
-    if plain.exists():
-        return plain
-    return None
-
-
-@router.get("/tags/{tag_id}/reference")
-def get_reference(tag_id: int):
-    ref_file = _find_reference_file(tag_id)
-    if ref_file is None:
-        return {"found": False}
-    content = ref_file.read_text(encoding="utf-8")
-    return {"found": True, "content": content, "filename": ref_file.name}
-
-
 # ── GET /api/tags/{id}/code-refs ─────────────────────────────────────────────
 
 def _load_code_refs() -> dict:
@@ -337,9 +300,9 @@ def get_version_stats():
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT v.version_name, vs.card_count
-            FROM version_stats vs
-            JOIN version v ON v.id = vs.version_id
+            SELECT v.version_name, COALESCE(vs.card_count, 0)
+            FROM version v
+            LEFT JOIN version_stats vs ON vs.version_id = v.id
             ORDER BY v.id
         """)
 

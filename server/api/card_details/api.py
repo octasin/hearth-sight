@@ -32,17 +32,31 @@ _REGEN_QUEUE_PATH = paths.root() / "artifacts" / "card_images" / "regeneration_q
 
 
 @router.get("/cards/{dbf_id}")
-def get_card_detail(dbf_id: int):
+def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
     tag_meta = _tag_registry.data.get("tags", {})
     card_fields = _card_asset_registry.data.get("fields", {})
 
     with pool_connection() as conn:
         cur = conn.cursor()
 
-        cur.execute("SELECT MAX(id) FROM version")
-        version_id = cur.fetchone()[0]
-        if version_id is None:
-            raise HTTPException(404, "No versions in database")
+        if version_id is not None:
+            cur.execute("SELECT 1 FROM version WHERE id = %s", (version_id,))
+            if cur.fetchone() is None:
+                raise HTTPException(404, f"Version {version_id} not found")
+        else:
+            cur.execute("SELECT MAX(id) FROM version")
+            version_id = cur.fetchone()[0]
+            if version_id is None:
+                raise HTTPException(404, "No versions in database")
+
+        # 兜底：最新版本没这张卡时回退到它最后存在的版本
+        cur.execute(
+            "SELECT MAX(version_id) FROM card_asset_data WHERE m_id = %s",
+            (dbf_id,),
+        )
+        last_vid = (cur.fetchone() or (None,))[0]
+        if last_vid is not None and last_vid < version_id:
+            version_id = last_vid
 
         card = CardRecord(dbf_id, version_id, conn=conn)
 

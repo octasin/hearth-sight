@@ -37,12 +37,14 @@ var CardDrawer = (function() {
     _initialized = true;
   }
 
-  function open(dbfId) {
+  function open(dbfId, versionId) {
     if (!_initialized) init();
     if (title) title.textContent = '#' + dbfId;
     if (overlay) overlay.classList.add('open');
     if (drawer) drawer.classList.add('open');
-    var opts = _defaultTab ? {defaultTab: _defaultTab} : undefined;
+    var opts = {};
+    if (_defaultTab) opts.defaultTab = _defaultTab;
+    if (versionId) opts.versionId = versionId;
     CardDetail.render(content, dbfId, opts);
   }
 

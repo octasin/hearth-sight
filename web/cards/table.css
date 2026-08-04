@@ -32,6 +32,15 @@
   background: var(--color-surface-hover);
 }
 
+.bc-override {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs);
+  background: oklch(0.78 0.14 85 / 0.35);
+  color: oklch(0.45 0.08 70);
+  font-weight: 700;
+}
+
 .table-load-more {
   text-align: center;
   padding: 20px;
