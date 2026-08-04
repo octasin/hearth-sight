@@ -23,6 +23,7 @@ from . import bg_timewarp
 from . import bg_buddies
 from . import bg_darkmoon
 from . import bg_anomaly
+from . import bg_dark_gift
 from . import hero_skin
 from . import bg_skin
 from . import bg_bob
@@ -39,6 +40,7 @@ _BUILDERS: dict[str, Any] = {
     "card_view_bg_buddies": bg_buddies.build,
     "card_view_bg_darkmoon": bg_darkmoon.build,
     "card_view_bg_anomaly": bg_anomaly.build,
+    "card_view_bg_dark_gift": bg_dark_gift.build,
     "card_view_hero_skin": hero_skin.build,
     "card_view_bg_skin": bg_skin.build,
     "card_view_bg_bob": bg_bob.build,

@@ -110,6 +110,7 @@ def execute_table_search(
 
     # 查表格数据：优先 Python builder，fallback PG function
     rows: list[dict] = []
+    extra_columns: list[dict] = []
     if dbf_ids:
         from src.server.table_views import build as build_table_view
 
@@ -117,9 +118,12 @@ def execute_table_search(
         try:
             _set_statement_timeout(conn)
             cur = conn.cursor()
-            rows = build_table_view(table_view_name, cur, dbf_ids, version_id)
-            if rows is not None:
-                pass  # Python builder 返回的结果已按 dbf_ids 顺序
+            result = build_table_view(table_view_name, cur, dbf_ids, version_id)
+            if result is not None:
+                if isinstance(result, tuple):
+                    rows, extra_columns = result
+                else:
+                    rows, extra_columns = result, []
             else:
                 # fallback: 调用 PG table function
                 table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
@@ -134,6 +138,8 @@ def execute_table_search(
 
     # ── 列变换 ──
     columns_config = _load_table_view_config(view.get("table_config", view_id))
+    if extra_columns:
+        columns_config = columns_config + extra_columns
     for col in columns_config:
         transform = col.get("transform")
         if transform == "text_diff":

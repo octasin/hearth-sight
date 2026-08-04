@@ -56,6 +56,25 @@
   cursor: pointer;
   transition: background .15s;
 }
+.turn-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: oklch(0.35 0.01 270 / 0.12);
+  vertical-align: middle;
+}
+.turn-dot.on {
+  background: oklch(0.62 0.18 145);
+  box-shadow: 0 0 4px oklch(0.62 0.18 145 / 0.35);
+}
+.turn-inf {
+  font-size: 14px;
+  font-weight: 700;
+  color: oklch(0.62 0.18 145);
+  vertical-align: middle;
+}
+
 .table-load-more button:hover {
   background: var(--color-surface-hover);
   color: var(--color-text);
