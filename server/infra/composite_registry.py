@@ -19,10 +19,11 @@ class CompositeRegistry(TomlStore):
             label = field.get("label", "")
             if label and label.lower() not in seen and label.lower().startswith(plow):
                 seen.add(label.lower())
+                ct = field.get("type", "")
                 matches.append({
                     "name": label,
                     "type": "composite",
-                    "detail": f"复合字段 · {field.get('type', '')}",
+                    "detail": f"composite · {ct}",
                 })
 
         matches.sort(key=lambda m: m["name"].lower())

@@ -115,10 +115,11 @@ class CardAssetRegistry(TomlStore):
             for n in names:
                 if n.lower() not in seen and n.lower().startswith(plow):
                     seen.add(n.lower())
+                    asset_type = meta.get("type", "string")
                     matches.append({
                         "name": n,
                         "type": "card_asset",
-                        "detail": field_name,
+                        "detail": f"card_asset · {asset_type}",
                     })
 
         matches.sort(key=lambda m: m["name"].lower())

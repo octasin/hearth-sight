@@ -98,7 +98,7 @@
       if (opts.kind === 'field') {
         html += '<div class="' + cls + '" data-index="' + i + '">'
           + '<span class="ac-name">' + esc(item.name) + '</span>'
-          + '<span class="ac-type">' + esc(item.type) + '</span>'
+          + '<span class="ac-type">' + esc(item.detail || item.type) + '</span>'
           + '</div>';
       } else {
         html += '<div class="' + cls + '" data-index="' + i + '">'
@@ -376,7 +376,7 @@
       var cls = i === this._activeIdx ? 'ac-dropdown-item active' : 'ac-dropdown-item';
       html += '<div class="' + cls + '" data-index="' + i + '">'
         + '<span class="ac-name">' + esc(m.name) + '</span>'
-        + '<span class="ac-type">' + esc(m.type) + '</span>'
+        + '<span class="ac-type">' + esc(m.detail || m.type) + '</span>'
         + '</div>';
     }
     this._dropdown.innerHTML = html;

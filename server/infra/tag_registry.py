@@ -127,10 +127,11 @@ class TagRegistry(TomlStore):
             for n in names:
                 if n.lower() not in seen and n.lower().startswith(plow):
                     seen.add(n.lower())
+                    tag_type = meta.get("type", "unknown")
                     matches.append({
                         "name": n,
                         "type": "tag",
-                        "detail": f"tag #{tid} {display}",
+                        "detail": f"tag · {tag_type}",
                     })
 
         matches.sort(key=lambda m: m["name"].lower())

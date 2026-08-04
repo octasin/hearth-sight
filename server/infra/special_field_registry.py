@@ -26,10 +26,11 @@ class SpecialFieldRegistry(TomlStore):
             for n in names:
                 if n.lower() not in seen and n.lower().startswith(plow):
                     seen.add(n.lower())
+                    st = meta.get("type", "")
                     matches.append({
                         "name": n,
                         "type": "special",
-                        "detail": f"{key} · {meta.get('type', '')}",
+                        "detail": f"special · {st}",
                     })
 
         matches.sort(key=lambda m: m["name"].lower())
