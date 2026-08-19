@@ -1,0 +1,37 @@
+# hearth-sight — 炉石卡查
+
+游戏版本更新后从本地游戏文件提取卡牌数据 → PG 存档 → FastAPI 后端 → 网页展示/搜索/diff/标注。
+
+## 进入项目先看
+
+| 场景 | 先读 |
+|---|---|
+| 任何工作开始 | `TODO.md` — 当前进度与待办 |
+| 写任何文档/记录前 | `docs/AGENTS.md` — docs 树权限矩阵（什么写在哪、何时写、谁校验） |
+| 记决策/踩坑前 | `docs/decisions/README.md` — 记录骨架与规则 |
+| 做实验前 | `lab/AGENTS.md` — 实验协议 |
+| 迁移期（P0–P5 未完成前） | `docs/_import/migration-plan-v1.md` — 迁移计划、工作流与开放问题 |
+
+## 区域地图
+
+| 区域 | 内容 | 版本控制 |
+|---|---|---|
+| `src/` `tests/` | 生产代码（管线 + 服务端 + web 静态页） | git |
+| `tools/` | C# 管线工具链（enum_extractor / injector / alphatool） | git（bin/ 除外） |
+| `scripts/` | 仓库维护 Python（verify_* 校验、对账） | git |
+| `config/` | 三写者活数据（管线再生成 + Web 编辑 + 人工标注） | git |
+| `run/` | 启动器 cmd | git |
+| `docs/` | 记忆系统单树（specs/notes/decisions/game/tools） | git（game/tools/_import 除外） |
+| `lab/` | 实验区（默认删除） | 不进 git（仅 AGENTS.md） |
+| `artifacts/` | 可再生产物 + 版本归档卡图 | 不进 git |
+| `backups/` | 游戏版本快照（唯一原始档案） | 不进 git |
+
+## 写入纪律（摘要，细则见 docs/AGENTS.md）
+
+- 非平凡变更（行为/契约/结构/流程）→ **同一提交**新增或更新一条 `docs/decisions/` 记录
+- agent 产物先进隔离区（`lab/`、`docs/_import/`），经显式决定提升，不直写生产区
+- 提交前跑 `python scripts/verify_repo.py`
+
+## 技术栈
+
+（迁移 P2 时填充：Python 版本、PG、启动方式、外部依赖清单）

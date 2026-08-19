@@ -1,0 +1,31 @@
+# 密钥与本地状态（先于任何内容进入仓库）
+config/api_key
+**/api_key
+pg_su.local.*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 产物与外部数据（不进 git）
+artifacts/
+backups/
+logs/
+docs/game/
+docs/tools/
+docs/_import/
+
+# 实验区：只保留协议文件
+lab/*
+!lab/AGENTS.md
+
+# 运行时中间态
+*.old.toml
+*.tmp
+desktop.ini
+Thumbs.db
+
+# C# 工具链编译产物（P5 正式化后按工具分目录）
+tools/bin/
