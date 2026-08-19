@@ -85,6 +85,18 @@ def check_todo_cards(root: Path) -> list[str]:
     return errors
 
 
+def check_logs_hygiene(root: Path) -> list[str]:
+    """logs/ 根下只允许子目录——散文件是过程产物漂移的标志（证据在版本目录内）。"""
+    errors: list[str] = []
+    logs = root / "logs"
+    if not logs.is_dir():
+        return errors
+    for entry in logs.iterdir():
+        if entry.is_file():
+            errors.append(f"logs/{entry.name}: logs 根下禁止散文件——过程日志进 pipeline/<run>/，证据进 card_image/v<版本>/")
+    return errors
+
+
 def check_todo_index(root: Path) -> list[str]:
     """TODO.md 必须是 todo/ 卡片的生成视图：改卡片不重新生成即失败。"""
     sys.path.insert(0, str(root / "scripts"))
@@ -208,6 +220,8 @@ def main() -> int:
     for e in check_todo_cards(root):
         errors.append(f"FAIL {e}")
     for e in check_todo_index(root):
+        errors.append(f"FAIL {e}")
+    for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率

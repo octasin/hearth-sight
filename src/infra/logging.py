@@ -27,9 +27,14 @@ def set_pipeline_run_dir(run_dir: str | Path):
     _active_pipeline_run_dir = Path(run_dir)
 
 
+def _pipeline_log_base() -> Path:
+    from src.infra.paths import paths
+    return paths.root() / "logs" / "pipeline"
+
+
 def rotate_pipeline_logs(max_keep: int = 5):
     """Remove old pipeline run directories, keeping the ``max_keep`` most recent."""
-    base = Path("logs/pipeline")
+    base = _pipeline_log_base()
     if not base.is_dir():
         return
     dirs = sorted(
@@ -58,14 +63,14 @@ def _rmtree(dirpath: Path):
         pass
 
 
-def setup_logger(name: str, log_dir: str = "logs/pipeline") -> logging.Logger:
+def setup_logger(name: str, log_dir: str | None = None) -> logging.Logger:
     logger = logging.getLogger(name)
     # Clear handlers on re-entry (pipeline may import + run a step multiple times)
     logger.handlers.clear()
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
 
-    effective_dir = _active_pipeline_run_dir or Path(log_dir)
+    effective_dir = _active_pipeline_run_dir or (Path(log_dir) if log_dir else _pipeline_log_base())
     log_path = Path(effective_dir) / f"{name}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
 

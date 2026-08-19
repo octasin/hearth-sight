@@ -44,7 +44,7 @@ def regenerate(dbf_ids, *, tracker=None):
     conn = _get_pg_connection(tracker)
 
     try:
-        version_id = _get_current_version_id(conn, tracker)
+        version_id, version_name = _get_current_version(conn, tracker)
         cards = load_cards(conn, version_id, dbf_ids)
 
         loaded_ids = {c.dbf_id for c in cards}
@@ -86,9 +86,9 @@ def regenerate(dbf_ids, *, tracker=None):
         total = run_render_loop(
             batches, game_root, STAGING_DIR, tracker,
             checkpoint_path=None,  # no checkpoint for manual regen
-            version_name=None, core_hash=None, scope=None,
+            version_name=version_name, core_hash=None, scope=None,
         )
-        tracker.info(f"Render complete: {total} images collected")
+        tracker.info(f"Render complete: {result.collected} images collected")
 
         # Move from staging/ to current/, overwriting existing
         moved = 0
@@ -164,9 +164,9 @@ def _get_pg_connection(tracker):
         )
 
 
-def _get_current_version_id(conn, tracker):
+def _get_current_version(conn, tracker):
     with conn.cursor() as cur:
-        cur.execute("SELECT id FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute("SELECT id, version_name FROM version ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
         if row is None:
             tracker.fatal(
@@ -174,4 +174,4 @@ def _get_current_version_id(conn, tracker):
                 "card_image 失败",
                 "version 表为空，请先运行 version 管道",
             )
-        return row[0]
+        return row[0], row[1]

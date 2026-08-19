@@ -29,11 +29,16 @@ artifacts/card_images/
 ├── current/                   # 最新版本全量 WebP（渲染完成后从 staging/ 移入）
 ├── previous/                  # 上一版本（仅变更卡 WebP）
 ├── staging/                   # 渲染临时目录（管道运行时存在，完成后清空）
-├── state.toml                 # 导出状态
+├── runs/                      # 运行摘要档案：每次运行追加 <version>_<run>.toml
+│                              #   （scope/collected/missing[]/crash_rendering/duration/evidence_dir）
+├── state.toml                 # 导出状态（当前指针，原子写 tmp+replace）
 ├── render_blacklist.toml      # 已知崩溃卡
 ├── checkpoint.toml            # 断点续导（管道运行时存在，全部完成后删除）
 └── regeneration_queue.toml    # 手动坏卡重生成队列
 ```
+
+崩溃/缺失取证（Player.log 副本）写入 `logs/card_image/v<version_name>/<run_id>/`，
+目录即地址、永不覆盖、不随管线日志轮转删除；运行摘要的 `evidence_dir` 字段指向它。
 
 `current/` 下每个卡图只产出 `.webp`（lossless WebP，由 C# 层 `libwebp` P/Invoke 编码），如 `1234.webp`。
 

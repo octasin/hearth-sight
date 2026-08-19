@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import time
 import tomllib
+from collections import namedtuple
+from datetime import datetime
 from pathlib import Path
 
 from src.infra.paths import paths
@@ -189,11 +191,13 @@ def _check_missing_webps(entries, staging_dir, tracker):
     return missing
 
 
-def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, tracker):
+def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, tracker,
+                  version_name=None, run_id=None):
     """Execute one batch: write JSON → launch game → collect WebP → detect crashes.
 
     Uses per-batch export dir export/batch_{N}_{random}/ to avoid cross-batch
     contamination. Returns (collected_count, rendering_outnames, unrendered_outnames).
+    version_name/run_id address crash evidence under logs/card_image/v<version>/<run>/.
     """
     export_dir = game_root / "export" / f"batch_{batch_index + 1}_{secrets.token_hex(4)}"
     export_dir.mkdir(parents=True, exist_ok=True)
@@ -308,7 +312,8 @@ def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, t
     if crashed or (not crashed and missing):
         _preserve_player_log(batch_index,
                              len(unrendered) if crashed else len(missing),
-                             crashed, tracker)
+                             crashed, tracker,
+                             version_name=version_name, run_id=run_id)
 
     # Cleanup
     if json_path.exists():
@@ -318,21 +323,30 @@ def run_one_batch(entries, batch_index, total_batches, game_root, staging_dir, t
     return collected, rendering, unrendered
 
 
-def _preserve_player_log(batch_index, issue_count, crashed, tracker):
-    """Copy Player.log and Player-prev.log to logs/card_image/ for diagnosis."""
+def _preserve_player_log(batch_index, issue_count, crashed, tracker,
+                         version_name=None, run_id=None):
+    """Copy Player.log/-prev to logs/card_image/v<version>/<run>/ as immutable evidence.
+
+    Evidence is addressed by version + run so it is never overwritten by a later
+    run and can be cited from render_blacklist entries.
+    """
+    from datetime import datetime
     from src.infra.paths import paths
-    log_dir = paths.root() / "logs" / "card_image"
+    version_dir = f"v{version_name}" if version_name else "v_unknown"
+    run_dir = run_id or datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    log_dir = paths.root() / "logs" / "card_image" / version_dir / run_dir
     log_dir.mkdir(parents=True, exist_ok=True)
 
     tag = "crash" if crashed else f"missing{issue_count}"
-    dest_name = f"player_batch_{batch_index + 1}_{tag}.log"
+    batch_label = f"batch_{batch_index + 1}" if batch_index >= 0 else "batch_retry"
 
     for src_log, src_label in [(PLAYER_LOG, ""), (PLAYER_PREV_LOG, "-prev")]:
-        dest = log_dir / f"player_batch_{batch_index + 1}_{tag}{src_label}.log"
+        dest = log_dir / f"{batch_label}_{tag}{src_label}.log"
         try:
             if src_log.exists():
                 shutil.copy2(str(src_log), str(dest))
-                tracker.info(f"Player{src_label}.log preserved → {dest.name}")
+                tracker.info(f"Player{src_label}.log preserved → "
+                             f"logs/card_image/{version_dir}/{run_dir}/{dest.name}")
         except OSError as e:
             tracker.error(f"Failed to preserve Player{src_label}.log: {e}")
 
@@ -380,15 +394,20 @@ def save_checkpoint(ck_path, version_name, core_hash, scope,
 
 # ── Render loop ───────────────────────────────────────────────────────────────
 
+RenderResult = namedtuple("RenderResult", ["collected", "missing", "rendering"])
+
+
 def run_render_loop(batches, game_root, staging_dir, tracker,
                     checkpoint_path=None, version_name=None,
-                    core_hash=None, scope=None):
-    """Execute all batches + crash retry convergence. Returns total collected.
+                    core_hash=None, scope=None, run_id=None):
+    """Execute all batches + crash retry convergence. Returns RenderResult.
 
     Checkpoint holds: completed batch indices, missing outNames (no-resource),
     crash_retry entries (rendering/unrendered). Startup crash → fatal.
     Checkpoint written whenever collected > 0 (atomic os.replace).
     """
+    if run_id is None:
+        run_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     total_collected = 0
 
     # Resume support
@@ -412,6 +431,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
 
         collected, rendering, unrendered = run_one_batch(
             batch, i, len(batches), game_root, staging_dir, tracker,
+            version_name=version_name, run_id=run_id,
         )
         total_collected += collected
 
@@ -469,6 +489,7 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
         tracker.info(f"Crash retry: {len(retry_entries)} cards")
         collected, rendering, unrendered = run_one_batch(
             retry_entries, -1, -1, game_root, staging_dir, tracker,
+            version_name=version_name, run_id=run_id,
         )
         total_collected += collected
 
@@ -497,7 +518,8 @@ def run_render_loop(batches, game_root, staging_dir, tracker,
     if export_base.exists():
         shutil.rmtree(str(export_base), ignore_errors=True)
 
-    return total_collected
+    rendering_count = sum(len(cr["rendering"]) for cr in crash_retry)
+    return RenderResult(total_collected, missing, rendering_count)
 
 
 def _log_missing_summary(missing, tracker):

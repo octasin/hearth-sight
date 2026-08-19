@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import time
 import subprocess
 import psycopg2
 from pathlib import Path
@@ -42,9 +43,9 @@ CARD_IMAGE_LOG_DIR = PROJECT_ROOT / "logs" / "card_image"
 
 
 def run():
-    _clean_batch_logs()
     logger = setup_logger("card_image")
     tracker = ErrorTracker(logger)
+    run_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 
     # Compute version from game files (not PG)
     version_name, core_hash = get_current_version(tracker)
@@ -54,6 +55,7 @@ def run():
     conn = step_get_version(tracker)
 
     try:
+        started = time.time()
         version_id = _get_version_id(conn, version_name, core_hash, tracker)
         _check_required_columns(conn, tracker)
         scope, prev_version_id = step_determine_scope(conn, tracker)
@@ -72,14 +74,19 @@ def run():
         step_prepare_staging(version_name, core_hash, scope, tracker)
 
         if entries:
-            step_render(entries, game_root, version_name, core_hash, scope, tracker)
+            result = step_render(entries, game_root, version_name, core_hash, scope,
+                                 tracker, run_id=run_id)
             step_finalize_dirs(dbf_ids, deleted_ids, tracker)
         else:
+            from src.card_image.render import RenderResult
             tracker.info("No entries to render")
+            result = RenderResult(0, [], 0)
 
         step_process_regeneration_queue(scope, dbf_ids, tracker)
 
         step_write_state(version_name, core_hash, tracker)
+        _write_run_summary(version_name, core_hash, scope, run_id, entries,
+                           dbf_ids, deleted_ids, result, time.time() - started, tracker)
 
     finally:
         conn.close()
@@ -276,7 +283,7 @@ def step_finalize_dirs(dbf_ids, deleted_ids, tracker):
         pass
 
 
-def step_render(entries, game_root, version_name, core_hash, scope, tracker):
+def step_render(entries, game_root, version_name, core_hash, scope, tracker, run_id=None):
     dll_path = Path(game_root) / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll"
 
     if not dll_path.exists():
@@ -305,12 +312,51 @@ def step_render(entries, game_root, version_name, core_hash, scope, tracker):
     tracker.info(f"Split into {len(batches)} batches: "
                  + ", ".join(f"batch_{i+1}={len(b)}" for i, b in enumerate(batches)))
 
-    total_collected = run_render_loop(
+    result = run_render_loop(
         batches, game_root, STAGING_DIR, tracker,
         checkpoint_path=CHECKPOINT_PATH, version_name=version_name,
-        core_hash=core_hash, scope=scope,
+        core_hash=core_hash, scope=scope, run_id=run_id,
     )
-    tracker.info(f"Render complete: {total_collected} images collected")
+    tracker.info(f"Render complete: {result.collected} images collected")
+    return result
+
+
+def _write_run_summary(version_name, core_hash, scope, run_id, entries,
+                       dbf_ids, deleted_ids, result, duration_s, tracker):
+    """Append-only per-run record: artifacts/card_images/runs/<version>_<run>.toml.
+
+    state.toml is the mutable 'current pointer'; this is the durable history —
+    missing lists and crash evidence pointers survive checkpoint deletion and
+    pipeline-log rotation.
+    """
+    import tomli_w
+    from datetime import datetime, timezone
+
+    runs_dir = CARD_IMAGES_DIR / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "version_name": version_name,
+        "core_hash": core_hash,
+        "scope": scope,
+        "run_id": run_id,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "duration_s": round(duration_s, 1),
+        "entries": len(entries),
+        "dbf_ids": len(dbf_ids),
+        "deleted_ids": len(deleted_ids),
+        "collected": result.collected,
+        "missing": sorted(result.missing),
+        "crash_rendering": result.rendering,
+        "webp_count": len(list(CURRENT_DIR.glob("*.webp"))),
+        "evidence_dir": f"logs/card_image/v{version_name}/{run_id}",
+    }
+    dest = runs_dir / f"{version_name}_{run_id}.toml"
+    tmp = dest.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        tomli_w.dump(summary, f)
+    os.replace(tmp, dest)
+    tracker.info(f"Run summary written → {dest.relative_to(paths.root())}"
+                 f" (missing={len(result.missing)}, crash_rendering={result.rendering})")
 
 
 def step_write_state(version_name, core_hash, tracker):
@@ -327,8 +373,10 @@ def step_write_state(version_name, core_hash, tracker):
     }
 
     CURRENT_DIR.mkdir(parents=True, exist_ok=True)
-    with open(IMAGE_STATE, "wb") as f:
+    tmp = IMAGE_STATE.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
         tomli_w.dump(state, f)
+    os.replace(tmp, IMAGE_STATE)
 
     tracker.info(f"Export state written: webp_count={webp_count}")
 
@@ -361,16 +409,6 @@ def step_process_regeneration_queue(scope, dbf_ids, tracker):
     clear_queue()
     tracker.info("Regeneration queue cleared")
 
-
-def _clean_batch_logs():
-    """Remove stale player_batch_* logs from logs/card_image/."""
-    if not CARD_IMAGE_LOG_DIR.is_dir():
-        return
-    for f in CARD_IMAGE_LOG_DIR.glob("player_batch_*"):
-        try:
-            f.unlink()
-        except OSError:
-            pass
 
 
 def _check_disk_space(tracker):

@@ -87,7 +87,7 @@ def game_root(tmp_path):
 
 
 def _mock_run_one_batch_success(entries, batch_index, total_batches,
-                                 game_root, staging_dir, tracker):
+                                 game_root, staging_dir, tracker, **kwargs):
     """Simulate successful batch: create all expected WebP files."""
     for e in entries:
         (staging_dir / f"{e['outName']}.webp").write_text("fake")
@@ -95,7 +95,7 @@ def _mock_run_one_batch_success(entries, batch_index, total_batches,
 
 
 def _mock_run_one_batch_missing(entries, batch_index, total_batches,
-                                 game_root, staging_dir, tracker):
+                                 game_root, staging_dir, tracker, **kwargs):
     """Return all cards as collected but some fail."""
     collected = 0
     for i, e in enumerate(entries):
@@ -260,7 +260,7 @@ class TestFullExport:
         _write_checkpoint(ck_path, completed=[0])
 
         run_indices = []
-        def _track_run(ents, idx, total, gr, sd, tr):
+        def _track_run(ents, idx, total, gr, sd, tr, **kwargs):
             run_indices.append(idx)
             for e in ents:
                 (sd / f"{e['outName']}.webp").write_text("new")
@@ -394,7 +394,7 @@ class TestFullExportCrash:
 
         call_count = [0]
 
-        def _crash_then_ok(ents, idx, total, gr, sd, tr):
+        def _crash_then_ok(ents, idx, total, gr, sd, tr, **kwargs):
             call_count[0] += 1
             if call_count[0] == 2:  # batch 1 crashes (0-based idx=1)
                 # First 2 cards rendered, last 1 = checkpoint residual
@@ -430,7 +430,7 @@ class TestFullExportCrash:
 
         call_count = [0]
 
-        def _pre_ck_then_ok(ents, idx, total, gr, sd, tr):
+        def _pre_ck_then_ok(ents, idx, total, gr, sd, tr, **kwargs):
             call_count[0] += 1
             if call_count[0] == 2:  # batch 1
                 return 0, [], [e["outName"] for e in ents]  # all unrendered
@@ -457,7 +457,7 @@ class TestFullExportCrash:
 
         call_count = [0]
 
-        def _keep_rendering(ents, idx, total, gr, sd, tr):
+        def _keep_rendering(ents, idx, total, gr, sd, tr, **kwargs):
             call_count[0] += 1
             if call_count[0] == 2:
                 return 2, [ents[2]["outName"]], []
@@ -484,7 +484,7 @@ class TestFullExportCrash:
         ck_path = dirs / "checkpoint.toml"
 
         call_count = [0]
-        def _drop_last(ents, idx, total, gr, sd, tr):
+        def _drop_last(ents, idx, total, gr, sd, tr, **kwargs):
             call_count[0] += 1
             collected = len(ents) - 1
             for e in ents[:collected]:
