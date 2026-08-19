@@ -1,0 +1,52 @@
+# all_cards 表格列配置
+# key 对应 card_view_all_cards 返回的列名，前端按此顺序渲染
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns.name]
+label = "卡名"
+width = "160px"
+
+[columns.stats]
+label = "属性"
+width = "160px"
+
+[columns.card_type]
+label = "类型"
+width = "64px"
+html = true
+
+[columns.rarity]
+label = "稀有度"
+width = "64px"
+html = true
+
+[columns.class]
+label = "职业"
+width = "64px"
+html = true
+
+[columns.race]
+label = "种族"
+width = "72px"
+html = true
+
+[columns.spell_school]
+label = "法术派系"
+width = "72px"
+html = true
+
+[columns.card_set]
+label = "扩展包"
+width = "140px"
+
+[columns.card_text]
+label = "描述"
+width = "300px"

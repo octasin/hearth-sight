@@ -1,0 +1,88 @@
+# bg_rewards 表格列配置
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns."名称"]
+label = "名称"
+width = "140px"
+
+[columns."种族池"]
+label = "种族池"
+width = "80px"
+html = true
+
+[columns."禁用种族"]
+label = "禁用种族"
+width = "90px"
+html = true
+
+[columns."刷出权重"]
+label = "刷出权重"
+width = "64px"
+align = "center"
+
+[columns."基础系数"]
+label = "基础系数"
+width = "64px"
+align = "center"
+
+[columns."ban亡灵"]
+label = "ban亡灵"
+width = "56px"
+align = "center"
+
+[columns."ban元素"]
+label = "ban元素"
+width = "56px"
+align = "center"
+
+[columns."ban机械"]
+label = "ban机械"
+width = "56px"
+align = "center"
+
+[columns."ban恶魔"]
+label = "ban恶魔"
+width = "56px"
+align = "center"
+
+[columns."ban鱼人"]
+label = "ban鱼人"
+width = "56px"
+align = "center"
+
+[columns."ban野猪人"]
+label = "ban野猪人"
+width = "56px"
+align = "center"
+
+[columns."ban纳迦"]
+label = "ban纳迦"
+width = "56px"
+align = "center"
+
+[columns."ban野兽"]
+label = "ban野兽"
+width = "56px"
+align = "center"
+
+[columns."ban龙"]
+label = "ban龙"
+width = "56px"
+align = "center"
+
+[columns."ban海盗"]
+label = "ban海盗"
+width = "56px"
+align = "center"
+
+[columns."描述"]
+label = "描述"
+width = "360px"

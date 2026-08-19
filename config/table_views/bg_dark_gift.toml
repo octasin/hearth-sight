@@ -1,0 +1,39 @@
+# bg_dark_gift 表格列配置（回合列由 builder 动态生成）
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns."名字"]
+label = "名字"
+width = "140px"
+
+[columns."分类"]
+label = "分类"
+width = "56px"
+align = "center"
+html = true
+
+[columns."种族池"]
+label = "种族池"
+width = "80px"
+html = true
+
+[columns."禁用种族"]
+label = "禁用种族"
+width = "90px"
+html = true
+
+[columns."刷出权重"]
+label = "权重"
+width = "56px"
+align = "center"
+
+[columns."描述"]
+label = "描述"
+width = "360px"

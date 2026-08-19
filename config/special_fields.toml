@@ -1,0 +1,43 @@
+# special_fields.toml — 特殊字段元信息（搜索、详情面板共用）
+# 这些字段需要单独代码处理，不属于 tag 直读 / asset 直读 / composite 规则三类标准路径，本文件提供 label / type / aliases
+
+[fields.classes]
+label = "职业"
+type = "enum_set"
+aliases = []
+
+[fields.race]
+label = "种族"
+type = "enum_set"
+aliases = []
+
+[fields.keywords]
+label = "关键字"
+type = "enum_set"
+aliases = []
+
+[fields.ref_keywords]
+label = "引用关键字"
+type = "enum_set"
+aliases = []
+
+[fields.set]
+label = "扩展包"
+type = "enum_set"
+aliases = []
+
+[fields.standard]
+label = "标准模式"
+type = "boolean"
+aliases = []
+
+[fields.wild]
+label = "狂野模式"
+type = "boolean"
+aliases = []
+
+[fields.plain_text]
+label = "描述"
+type = "locale_string"
+aliases = []
+

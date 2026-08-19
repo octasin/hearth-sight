@@ -1,0 +1,305 @@
+# card_views — 侧栏视图配置 (stable format)
+# order_by 使用 field 稳定格式，四种 source: tag(id) / card_asset(column) / composite(label) / special(key)
+
+[[categories]]
+id = "all"
+label = "全部"
+views = [
+    { id = "all_cards", label = "所有卡牌", description = "无任何筛选条件，查看数据库中全部卡牌", groups = [], table_view = "card_view_all_cards", table_config = "all_cards" },
+]
+
+[[categories]]
+id = "constructed"
+label = "构筑模式"
+
+[[categories.views]]
+id = "standard"
+label = "标准模式"
+table_view = "card_view_all_cards"
+table_config = "all_cards"
+order_by = [
+    { field = { source = "special", key = "set" }, desc = true },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 321, value = true },
+    { type = "special.standard", value = true },
+]
+
+[[categories.views]]
+id = "wild"
+label = "狂野模式"
+table_view = "card_view_all_cards"
+table_config = "all_cards"
+order_by = [
+    { field = { source = "special", key = "set" }, desc = true },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 321, value = true },
+    { type = "special.wild", value = true },
+]
+
+[[categories]]
+id = "battlegrounds"
+label = "酒馆战棋"
+
+[[categories.views]]
+id = "bg_minions"
+label = "随从"
+render = "triple"
+table_view = "card_view_bg_minions"
+table_config = "bg_minions"
+order_by = [
+    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "tag", id = 1440 }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 1456, value = true },
+]
+
+[[categories.views]]
+id = "bg_spells"
+label = "法术"
+table_view = "card_view_bg_spells"
+table_config = "bg_spells"
+order_by = [
+    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "tag", id = 1440 }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 3081, value = true },
+]
+
+[[categories.views]]
+id = "bg_heroes"
+label = "英雄"
+render = "hero"
+table_view = "card_view_bg_heroes"
+table_config = "bg_heroes"
+order_by = [
+    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "composite", label = "酒馆·禁用种族" }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 1491, value = true },
+]
+
+[[categories.views]]
+id = "bg_quests"
+label = "任务"
+table_view = "card_view_bg_quests"
+table_config = "bg_quests"
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2466, value = true },
+]
+
+[[categories.views]]
+id = "bg_rewards"
+label = "奖励"
+table_view = "card_view_bg_rewards"
+table_config = "bg_rewards"
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2641, value = true },
+]
+
+[[categories.views]]
+id = "bg_trinkets"
+label = "饰品"
+table_view = "card_view_bg_trinkets"
+table_config = "bg_trinkets"
+order_by = [
+    { field = { source = "tag", id = 1635 }, desc = false },
+    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 3407, value = true },
+]
+
+[[categories.views]]
+id = "bg_timewarped"
+label = "时空扭曲"
+table_view = "card_view_bg_timewarp"
+table_config = "bg_timewarped"
+order_by = [
+    { field = { source = "composite", label = "酒馆·时空扭曲·类型" }, desc = false },
+    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "tag", id = 48 }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 4408, value = true },
+    { type = "tag.boolean", tag_id = 4503, value = true },
+    { type = "tag.boolean", tag_id = 4466, value = true },
+]
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 4408, value = true },
+    { type = "tag.boolean", tag_id = 4503, value = true },
+    { type = "tag.boolean", tag_id = 4467, value = true },
+]
+
+[[categories.views]]
+id = "bg_buddies"
+label = "伙伴"
+render = "triple"
+table_view = "card_view_bg_buddies"
+table_config = "bg_buddies"
+order_by = [
+    { field = { source = "tag", id = 1440 }, desc = false },
+    { field = { source = "card_asset", column = "m_ID" }, desc = false },
+]
+
+[[categories.views.groups]]
+
+[[categories.views.groups.conditions]]
+type = "tag.boolean"
+tag_id = 1491
+resolve = [
+    { tag_id = 2130, direction = "backward" },
+]
+value = true
+
+[[categories.views]]
+id = "bg_darkmoon"
+label = "暗月宝藏"
+table_view = "card_view_bg_darkmoon"
+table_config = "bg_darkmoon"
+order_by = [
+    { field = { source = "tag", id = 1735 }, desc = false },
+    { field = { source = "card_asset", column = "m_ID" }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.number", tag_id = 1735, op = "gt", negated = false, value = 0 },
+]
+
+[[categories.views]]
+id = "bg_dark_gift"
+label = "黑暗之赐"
+table_view = "card_view_bg_dark_gift"
+table_config = "bg_dark_gift"
+order_by = [
+    { field = { source = "tag", id = 4853 }, desc = false },
+    { field = { source = "tag", id = 4854 }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 4855, value = true },
+]
+
+[[categories.views]]
+id = "bg_anomaly"
+label = "畸变"
+table_view = "card_view_bg_anomaly"
+table_config = "bg_anomaly"
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2900, value = true },
+]
+
+[[categories]]
+id = "cosmetics"
+label = "皮肤系列"
+
+[[categories.views]]
+id = "cosmetic_hero_skin"
+label = "英雄皮肤"
+render = "hero"
+table_view = "card_view_hero_skin"
+table_config = "hero_skin"
+order_by = [
+    { field = { source = "tag", id = 3564 }, desc = false },
+    { field = { source = "tag", id = 203 }, desc = false },
+    { field = { source = "tag", id = 199 }, desc = false },
+    { field = { source = "card_asset", column = "m_ID" }, desc = false },
+]
+
+[[categories.views.groups]]
+
+[[categories.views.groups.conditions]]
+type = "special.set"
+negated = false
+labels = [
+    "HERO_SKINS",
+]
+
+[[categories.views.groups.conditions]]
+type = "tag.number"
+tag_id = 202
+op = "in"
+negated = false
+value = 3
+
+[[categories.views]]
+id = "cosmetic_bg_skin"
+label = "酒馆皮肤"
+render = "hero"
+table_view = "card_view_bg_skin"
+table_config = "bg_skin"
+order_by = [
+    { field = { source = "tag", id = 2039 }, desc = false },
+    { field = { source = "card_asset", column = "m_ID" }, desc = false },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2038, value = true },
+]
+
+[[categories.views]]
+id = "cosmetic_bg_bob"
+label = "酒保皮肤"
+table_view = "card_view_bg_bob"
+table_config = "bg_bob"
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2049, value = true },
+]
+
+[[categories.views]]
+id = "cosmetic_signature"
+label = "异画品质"
+table_view = "card_view_all_cards"
+table_config = "all_cards"
+order_by = [
+    { field = { source = "special", key = "set" }, desc = true },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 2589, value = true },
+]
+
+[[categories.views]]
+id = "cosmetic_diamond"
+label = "钻石品质"
+table_view = "card_view_all_cards"
+table_config = "all_cards"
+order_by = [
+    { field = { source = "special", key = "set" }, desc = true },
+]
+
+[[categories.views.groups]]
+conditions = [
+    { type = "tag.boolean", tag_id = 1932, value = true },
+]

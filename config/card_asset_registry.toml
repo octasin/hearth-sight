@@ -1,0 +1,141 @@
+[metadata]
+version = "36.2.2.249896.248348"
+core_hash = "e26e8cca2fa188f1da1ea468b2b0e447"
+
+[fields.m_ID]
+order = 0
+type = "number"
+name = "dbf_id"
+aliases = [
+    "db_id",
+]
+
+[fields.m_noteMiniGuid]
+order = 1
+type = "string"
+name = "guid"
+
+[fields.m_textInHand]
+order = 2
+type = "locale_string"
+name = "原始描述"
+
+[fields.m_gameplayEvent]
+order = 3
+type = "string"
+name = ""
+
+[fields.m_craftingEvent]
+order = 4
+type = "string"
+name = ""
+
+[fields.m_goldenCraftingEvent]
+order = 5
+type = "string"
+name = ""
+
+[fields.m_signatureCraftingEvent]
+order = 6
+type = "string"
+name = ""
+
+[fields.m_diamondCraftingEvent]
+order = 7
+type = "string"
+name = ""
+
+[fields.m_suggestionWeight]
+order = 8
+type = "number"
+name = ""
+
+[fields.m_changeVersion]
+order = 9
+type = "number"
+name = ""
+
+[fields.m_name]
+order = 10
+type = "locale_string"
+name = "名称"
+
+[fields.m_flavorText]
+order = 11
+type = "locale_string"
+name = "趣味描述"
+
+[fields.m_howToGetCard]
+order = 12
+type = "locale_string"
+name = "获取方式"
+
+[fields.m_howToGetGoldCard]
+order = 13
+type = "locale_string"
+name = "金卡获取方式"
+
+[fields.m_howToGetSignatureCard]
+order = 14
+type = "locale_string"
+name = "异画获取方式"
+
+[fields.m_howToGetDiamondCard]
+order = 15
+type = "locale_string"
+name = "钻石获取方式"
+
+[fields.m_targetArrowText]
+order = 16
+type = "locale_string"
+name = ""
+
+[fields.m_artistName]
+order = 17
+type = "string"
+name = "艺术家"
+
+[fields.m_signatureArtistName]
+order = 18
+type = "string"
+name = ""
+
+[fields.m_shortName]
+order = 19
+type = "locale_string"
+name = "昵称"
+
+[fields.m_creditsCardName]
+order = 20
+type = "string"
+name = ""
+
+[fields.m_featuredCardsEvent]
+order = 21
+type = "string"
+name = ""
+
+[fields.m_battlegroundsActiveEvent]
+order = 22
+type = "string"
+name = ""
+
+[fields.m_battlegroundsEarlyAccessEvent]
+order = 23
+type = "string"
+name = ""
+
+[fields.m_battlegroundsEveryGameEvent]
+order = 24
+type = "string"
+name = ""
+
+[fields.m_cardTextBuilderType]
+order = 25
+type = "number"
+name = ""
+
+[fields.m_watermarkTextureOverride]
+order = 26
+type = "string"
+name = ""

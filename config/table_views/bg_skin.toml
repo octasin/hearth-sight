@@ -1,0 +1,58 @@
+# bg_skin 表格列配置 — 与 bg_heroes 一致 + 稀有度
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns."名称"]
+label = "名称"
+width = "140px"
+
+[columns."分类"]
+label = "分类"
+width = "60px"
+align = "center"
+html = true
+
+[columns."种族池"]
+label = "种族池"
+width = "80px"
+html = true
+
+[columns."禁用种族"]
+label = "禁用种族"
+width = "90px"
+html = true
+
+[columns."护甲[>6k]"]
+label = "护甲[>6k]"
+width = "56px"
+align = "center"
+
+[columns."护甲[<6k]"]
+label = "护甲[<6k]"
+width = "56px"
+align = "center"
+
+[columns."护甲[duos]"]
+label = "护甲[duos]"
+width = "56px"
+align = "center"
+
+[columns."技能"]
+label = "技能"
+width = "120px"
+
+[columns."费用"]
+label = "费用"
+width = "48px"
+align = "center"
+
+[columns."描述"]
+label = "描述"
+width = "280px"

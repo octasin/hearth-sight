@@ -1,0 +1,62 @@
+# bg_buddies 表格列配置 — 与 bg_minions 结构一致
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns."名字"]
+label = "名字"
+width = "140px"
+
+[columns."分类"]
+label = "分类"
+width = "60px"
+align = "center"
+html = true
+
+[columns."随从类型"]
+label = "随从类型"
+width = "80px"
+html = true
+
+[columns."种族池"]
+label = "种族池"
+width = "80px"
+html = true
+
+[columns."禁用种族"]
+label = "禁用种族"
+width = "90px"
+html = true
+
+[columns."星级"]
+label = "星级"
+width = "48px"
+align = "center"
+
+[columns."攻击"]
+label = "攻击"
+width = "48px"
+align = "center"
+
+[columns."生命"]
+label = "生命"
+width = "48px"
+align = "center"
+
+[columns."金卡检查"]
+label = "金卡检查"
+width = "56px"
+align = "center"
+
+[columns."描述"]
+label = "描述"
+width = "400px"
+transform = "text_diff"
+diff_sources = ["卡牌描述", "金卡描述"]
+html = true

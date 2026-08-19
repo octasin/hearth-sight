@@ -1,0 +1,20 @@
+# bg_bob 表格列配置
+
+[columns.dbf_id]
+label = "DBF ID"
+width = "72px"
+align = "center"
+
+[columns.guid]
+label = "GUID"
+width = "120px"
+
+[columns."名称"]
+label = "名称"
+width = "160px"
+
+[columns."稀有度"]
+label = "稀有度"
+width = "64px"
+align = "center"
+html = true
