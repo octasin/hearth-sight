@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-cd /d "D:\code\hearthstone"
+cd /d "D:\code\hearth-sight"
 
 echo Hearthstone Card Tools
 echo http://localhost:8000/web/index.html
