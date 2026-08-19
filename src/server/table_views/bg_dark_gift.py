@@ -11,7 +11,7 @@ from src.server.infra.game_tag import GameTag
 _TAG_IDS = (
     list(common.BOUND_LABELS.keys())
     + common.BANNED_TAG_IDS
-    + [GameTag.CARD_TYPE, 4853, 4854]
+    + [GameTag.CARD_TYPE, 4853, 4854, 4856]
 )
 
 
@@ -35,7 +35,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> tuple[list[dict], list[dict]]:
           )
     """, (vid,))
     row = cur.fetchone()
-    start_turn = row[0] if row and row[0] else 1
+    start_turn = row[0] if (row and row[0] is not None) else 0
     end_turn = row[1] if row and row[1] else start_turn
     turns = list(range(start_turn, end_turn + 1))
 
@@ -69,11 +69,13 @@ def build(cur, dbf_ids: list[int], vid: int) -> tuple[list[dict], list[dict]]:
             "分类": common.chip_ct(common.enum_label("s_cardType", t.get(GameTag.CARD_TYPE))),
             "种族池": common.build_race_pool(t),
             "禁用种族": banned_races or "",
+            "刷出权重": t.get(4856) or "",
             "描述": texts.get(dbf) or "",
         }
 
+        min_t = min_turn if min_turn is not None else 0
         for turn in turns:
-            if min_turn is not None and min_turn <= turn and (max_turn is None or turn <= max_turn):
+            if min_t <= turn and (max_turn is None or turn <= max_turn):
                 row_data[f"turn_{turn}"] = '<span class="turn-dot on"></span>'
             else:
                 row_data[f"turn_{turn}"] = '<span class="turn-dot"></span>'

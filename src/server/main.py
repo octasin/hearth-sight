@@ -17,6 +17,7 @@ from .api.sets import router as sets_router
 from .api.card_asset_registry import router as card_asset_registry_router
 from .api.search import router as search_router
 from .api.views import router as views_router
+from .api.compare import router as compare_router
 
 
 app = FastAPI(title="炉石卡查")
@@ -28,6 +29,7 @@ app.include_router(sets_router)
 app.include_router(card_asset_registry_router)
 app.include_router(search_router)
 app.include_router(views_router)
+app.include_router(compare_router)
 
 from .api.card_text_debug import router as card_text_debug_router
 

@@ -1,0 +1,110 @@
+/* compare 页专属样式 — 版本选择行、并排新旧图、分桶徽章、全灰 */
+
+/* ── 瀑布流：固定 6 列（覆盖 cards 的 auto-fill） ── */
+.card-grid {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+/* ── 版本选择行 ── */
+.version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.version-arrow {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  user-select: none;
+}
+.version-row .version-ac-wrap {
+  flex: 1;
+  max-width: 300px;
+}
+.version-row .version-ac-input {
+  width: 100%;
+}
+
+.search-mode-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.search-mode-toggle:disabled:hover {
+  color: var(--color-text-muted);
+  border-color: var(--color-border-subtle);
+}
+
+/* ── 并排新旧图：占 2 列，两张各正常大小 ── */
+.card-cell:has(.diff-pair) {
+  grid-column: span 2;
+}
+.diff-pair {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+}
+.diff-pair .card-cell-image {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 新旧角标/徽章 ──
+   .pair-badge（+ .pair-badge-old）：旧图右上角"旧"角标
+   .pair-badge-new：badges 区"新"徽章配色（挂在 .card-cell-badge 上） */
+.pair-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 700;
+  z-index: 2;
+}
+.pair-badge-old {
+  background: oklch(0.55 0.02 90 / 0.85);
+  color: oklch(0.98 0 0);
+}
+.pair-badge-new {
+  background: oklch(0.55 0.15 150 / 0.85);
+  color: oklch(0.98 0 0);
+}
+
+/* ── removed 全灰 ── */
+.grayscale .card-cell-image img {
+  filter: grayscale(1);
+}
+
+/* ── bucket 分组换行 ── */
+.bucket-sep {
+  grid-column: 1 / -1;
+  height: 16px;
+}
+
+/* ── 分桶徽章 ── */
+.card-cell-badge.bucket-added {
+  background: oklch(0.55 0.15 150 / 0.85);
+}
+.card-cell-badge.bucket-removed {
+  background: oklch(0.55 0.16 25 / 0.85);
+}
+.card-cell-badge.bucket-modified {
+  background: oklch(0.60 0.16 60 / 0.85);
+}
+
+/* ── 表格 chip 列拆 from/to：from 变灰 ── */
+.chip-cell.chip-from {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+/* ── stats 列 diff：旧值（删除线灰） + 新值并排 ── */
+.stat-diff-old {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+  margin-right: 6px;
+}
+.stat-diff-new {
+  color: var(--color-text);
+}

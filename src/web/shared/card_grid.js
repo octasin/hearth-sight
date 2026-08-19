@@ -87,6 +87,11 @@
       var html = '';
       for (var i = 0; i < cards.length; i++) {
         var card = cards[i];
+        if (self.opts.group) {
+          var prevCard = self.cards.length > 0 ? self.cards[self.cards.length - 1] : null;
+          var sep = self.opts.group(card, self.cards.length, prevCard);
+          if (sep) html += sep;
+        }
         self.cards.push(card);
         var badgesHtml = '';
         if (self.opts.badges) {

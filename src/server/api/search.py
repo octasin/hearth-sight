@@ -329,13 +329,12 @@ async def search_fields(q: str = "", limit: int = 8):
 
 
 @router.get("/search/values")
-async def search_values(field: str = "", q: str = "", limit: int = 8):
+async def search_values(field: str = "", q: str = ""):
     """右值 label 前缀补全。根据字段名解析 enum variant，返回匹配的 label。
 
     Query:
       field: 字段名（如 "职业"、"稀有度"、"法术派系"）
       q:     前缀搜索词
-      limit: 最多返回条数（默认 8）
 
     Response:
       {"values": [{"label": "法师", "value": 4}, ...]}
@@ -344,7 +343,6 @@ async def search_values(field: str = "", q: str = "", limit: int = 8):
         return {"values": []}
 
     field_name = field.strip()
-    limit = max(1, min(limit, 20))
     q_lower = (q or "").strip().lower()
 
     variant = _resolve_enum_variant(field_name)
@@ -355,11 +353,11 @@ async def search_values(field: str = "", q: str = "", limit: int = 8):
         from src.server.infra.keyword_text import keyword_text as _kt
         all_labels = {v.name: k for k, v in _kt._by_tag_id.items()}
         if not q_lower:
-            results = [{"label": name, "value": tid} for name, tid in sorted(all_labels.items())[:limit]]
+            results = [{"label": name, "value": tid} for name, tid in sorted(all_labels.items())]
         else:
             results = [{"label": name, "value": tid}
                        for name, tid in sorted(all_labels.items())
-                       if name.lower().startswith(q_lower)][:limit]
+                       if name.lower().startswith(q_lower)]
         return {"values": results}
 
     from src.server.infra.tag_enum import tag_enum
@@ -375,8 +373,8 @@ async def search_values(field: str = "", q: str = "", limit: int = 8):
         if not q_lower or label_zh.lower().startswith(q_lower):
             results.append({"label": label_zh, "value": v})
 
-    results.sort(key=lambda m: m["label"])
-    return {"values": results[:limit]}
+    results.sort(key=lambda m: m["value"])
+    return {"values": results}
 
 
 @router.post("/search/parse")

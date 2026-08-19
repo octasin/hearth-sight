@@ -32,6 +32,34 @@ public partial class AlphaTool : MonoBehaviour
 		}
 	}
 
+	private static DefLoader.DisposableCardDef _GetCardDef(string cardId, TAG_PREMIUM premiumType)
+	{
+		var defLoader = DefLoader.Get();
+		var defLoaderType = defLoader.GetType();
+
+		// 先尝试双参版本 GetCardDef(string, TAG_PREMIUM) — 主游戏
+		var method = defLoaderType.GetMethod("GetCardDef",
+			new Type[] { typeof(string), typeof(TAG_PREMIUM) });
+		if (method != null)
+		{
+			return (DefLoader.DisposableCardDef)method.Invoke(
+				defLoader, new object[] { cardId, premiumType });
+		}
+
+		// 回退到单参版本 GetCardDef(string) — Event 1
+		method = defLoaderType.GetMethod("GetCardDef",
+			new Type[] { typeof(string) });
+		if (method != null)
+		{
+			return (DefLoader.DisposableCardDef)method.Invoke(
+				defLoader, new object[] { cardId });
+		}
+
+		// 两个都没有 — 不应该发生
+		UnityEngine.Debug.Log("[inject] _GetCardDef — no compatible GetCardDef overload found");
+		return null;
+	}
+
 	private static GameObject CreateActor(string cardId, TAG_PREMIUM premiumType, bool bgs = false, bool isHero = false)
 	{
 		if (!DefLoader.Get().HasLoadedEntityDefs())
@@ -57,7 +85,7 @@ public partial class AlphaTool : MonoBehaviour
 		{
 			premiumType = TAG_PREMIUM.SIGNATURE;
 		}
-		DefLoader.DisposableCardDef cardDef = DefLoader.Get().GetCardDef(cardId, premiumType);
+		DefLoader.DisposableCardDef cardDef = _GetCardDef(cardId, premiumType);
 		if (cardDef == null)
 		{
 			AlphaTool.Get().Debug("CreateActor - cardDef is null, CardID = " + cardId);

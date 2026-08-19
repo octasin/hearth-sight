@@ -3,7 +3,7 @@
   'use strict';
 
   var _DEBOUNCE_MS = 200;
-  var _MAX_MATCHES = 8;
+  var _FIELD_LIMIT = 8;
 
   function isWordBoundary(ch) {
     return ch === ' ' || ch === '&' || ch === '>' || ch === '<';
@@ -187,10 +187,10 @@
       var url;
       if (pos.kind === 'field') {
         if (!pos.text) { self._hideDropdown(); return; }
-        url = '/api/search/fields?q=' + encodeURIComponent(pos.text) + '&limit=' + _MAX_MATCHES;
+        url = '/api/search/fields?q=' + encodeURIComponent(pos.text) + '&limit=' + _FIELD_LIMIT;
       } else {
         if (!pos.field) { self._hideDropdown(); return; }
-        url = '/api/search/values?field=' + encodeURIComponent(pos.field) + '&q=' + encodeURIComponent(pos.text) + '&limit=' + _MAX_MATCHES;
+        url = '/api/search/values?field=' + encodeURIComponent(pos.field) + '&q=' + encodeURIComponent(pos.text);
       }
 
       fetch(url)
@@ -198,9 +198,9 @@
         .then(function(data) {
           if (reqId !== self._requestId) return;
           if (pos.kind === 'field') {
-            self._matches = (data.fields || []).slice(0, _MAX_MATCHES);
+            self._matches = (data.fields || []).slice(0, _FIELD_LIMIT);
           } else {
-            self._matches = (data.values || []).slice(0, _MAX_MATCHES);
+            self._matches = data.values || [];
           }
           self._activeIdx = 0;
           if (self._matches.length) self._showDropdown();
@@ -355,11 +355,11 @@
       var q = self._input.value.trim();
       if (!q) { self._hideDropdown(); return; }
       var reqId = ++self._requestId;
-      fetch('/api/search/fields?q=' + encodeURIComponent(q) + '&limit=' + _MAX_MATCHES)
+      fetch('/api/search/fields?q=' + encodeURIComponent(q) + '&limit=' + _FIELD_LIMIT)
         .then(function(r) { return r.json(); })
         .then(function(data) {
           if (reqId !== self._requestId) return;
-          self._matches = (data.fields || []).slice(0, _MAX_MATCHES);
+          self._matches = (data.fields || []).slice(0, _FIELD_LIMIT);
           self._activeIdx = 0;
           if (self._matches.length) self._showDropdown();
           else self._hideDropdown();

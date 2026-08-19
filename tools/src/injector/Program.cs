@@ -132,6 +132,7 @@ class Program
             Patches.InjectCallSite(target);
             Patches.InjectOfflineCheck(target);
             Patches.PatchAntiCheatUrl(target);
+            Patches.InjectSpeedToggle(target);
 
             if (DryRun)
             {
