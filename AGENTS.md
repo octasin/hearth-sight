@@ -17,6 +17,7 @@
 | 区域 | 内容 | 版本控制 |
 |---|---|---|
 | `src/` `tests/` | 生产代码（管线 + 服务端 + web 静态页） | git |
+| `sql/` | 数据库侧定义：schema/ 镜像 DDL（对账基准，勿执行）+ functions/ 部署源（幂等） | git |
 | `tools/` | C# 管线工具链（enum_extractor / injector / alphatool） | git（bin/ 除外） |
 | `scripts/` | 仓库维护 Python（verify_* 校验、对账） | git |
 | `config/` | 三写者活数据（管线再生成 + Web 编辑 + 人工标注） | git |
