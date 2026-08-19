@@ -1,0 +1,10 @@
+#!/bin/sh
+# pre-commit: 仓库结构门禁（decisions 骨架 + docs/notes/lab 卫生 + specs 覆盖率）
+# 安装: git config core.hooksPath .githooks
+repo_root=$(git rev-parse --show-toplevel)
+python "$repo_root/scripts/verify_repo.py" --root "$repo_root" || {
+    echo ""
+    echo "pre-commit: verify_repo 未通过。修完违规再提交；若规则本身错了，"
+    echo "先改 docs/AGENTS.md 或 docs/decisions/README.md（规则先于内容）。"
+    exit 1
+}

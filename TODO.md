@@ -5,7 +5,8 @@
 按 `docs/_import/migration-plan-v1.md` 执行：
 
 - [ ] P0 骨架（本提交）
-- [ ] P1 密钥改造：pg_hba 本地 trust + check_pg.cmd 去密码 + pg_config 置空
+- [ ] P1 密钥改造：pg_hba 本地 trust + check_pg.cmd 去密码 + pg_config 置空；
+      安装 pre-commit 钩子（`git config core.hooksPath .githooks`）
 - [ ] P2 迁移：subtree 吸收 src/tests/specs/tools-src → 轻量复制 → 重量移动 → 路径修正
 - [ ] P3 验证：测试基线比对（6 条已知失败一致）+ 管线干跑 + web 冒烟
 - [ ] P4 记忆回填：`docs/_import/` 收割蒸馏 + decisions 回填 + notes 更新

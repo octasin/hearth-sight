@@ -37,4 +37,12 @@
 python scripts/verify_repo.py
 ```
 
+pre-commit 钩子（`.githooks/` + `core.hooksPath`）自动运行它——门禁靠机制，不靠记得。
+
+## 治理动作可执行化
+
+凡重复三次以上的治理动作（归档决策、收割蒸馏 `_import/` 条目、关闭 lab 实验），
+成熟后做成 `scripts/` 脚本或 skill；本树的规则文本只说"做什么与何时做"，
+不负责教"怎么做"——步骤属于脚本。
+
 格式漂移时先改本文件或 decisions/README.md（规则），再改记录（内容）；顺序不可反。
