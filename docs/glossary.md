@@ -1,0 +1,96 @@
+# glossary — 项目术语表
+
+规则（见 docs/AGENTS.md）：引入新持久概念先入册；首次使用处链接词条；禁止同义别名；
+改义 = 改词条 + 受影响文档同一提交。状态：active（使用中）/ retired（已废，留条目防复活旧义）。
+
+## 记忆与治理
+
+### 端口（port）
+C# CardTextBuilder 逻辑到 Python renderer 的移植层。本项目中"端口"**永远**不是网络端口。
+易混：端口新鲜度（不变量，见下）、移植（动作）、oracle（对照基准）。
+详见 decisions/…/2026-08-20-card-text-port-freshness-gate.md
+
+### 端口新鲜度（port freshness）
+不变量："卡图导出烙入的文本 = 已确认端口的输出"。由消费端三查在动作发生点校验。
+易混：基线锚定（机制之一）、覆盖率确认位（放行钥匙）。
+
+### 覆盖率确认位（ported_for_version）
+builder_coverage.toml `[metadata]` 的人工移植确认位，匹配当前版本即前滚基线放行。
+易混：pending（它是"没确认"的状态）。
+
+### 欠账锚点（pending manifest）
+`card_text_cs/pending_changes.toml`——机器可读的未移植债务，管线 fatal 时落盘。
+易混：question 卡（开放问题欠的是"人拍板"，pending 欠的是"移植"）。
+
+### 基线锚定 / 前滚（baseline anchor / advance）
+card_text_cs 基线只在移植确认后推进，绝不在"观察到"时推进——防旧 renderer 静默渲染新数据。
+
+### 日志三分（log three-roles）
+过程日志（轮转 5 份）/ 证据（`logs/card_image/v<版本>/<run>/`，版本寻址永不覆盖）/
+运行摘要（`runs/*.toml` 追加档案）。三者的析义见 decisions/…/2026-08-20-card-image-log-three-roles.md
+
+### 三个状态物
+state.toml（当前指针，覆盖写）≠ runs/ 档案（运行历史，追加）≠ checkpoint（断点续跑，成功即删）。
+
+### 三写者活数据
+config/ 的 tag_registry 等：管线再生成 + Web 编辑 + 人工共写，`.old.toml` 为运行时一代兜底，
+git 为跨版本历史。易混：builder_coverage 也是 registry 但属**权限表**（人写管线读，无再生成）。
+
+### 收割 / 冷冻 / 蒸馏
+`_import/` 冷冻区（只进不出只删不改，豁免校验）→ 蒸馏（分流到 notes/decisions/AGENTS）→ 删源。
+
+### 同一提交纪律（same-commit）
+非平凡变更与对应记录（decision/spec）同提交；讨论场景的翻译是"拍板即成文"。
+
+### 事实就地改写 / 禁追加历史
+已落地记录的事实（路径/默认值）直接改写原句；"YYYY-MM-DD 更新"式补丁段是反模式。
+
+### 负面经验标注
+Consequences 末尾的 `不适用范围:`（有证据的不适用）与 `约束:`（前提性成立）——防"没成功"泛化成"不行"。
+
+### 取代合并（consolidation）
+旧条目被完全取代可并入新条目后删，须保独特理由 + 修入链；部分取代保留互链。
+
+### 机制优先于纪律
+每条纪律是待机制化候选；机制化不了的目标从"不腐"降为"腐化可见"。
+详见 decisions/…/2026-08-19-mechanization-over-discipline.md
+
+### 卡片 / 判据 / 卡点 / 解锁条件
+todo/ 工作卡：task 必有**判据**（可核验完成标准），question 必有**卡点**（为何定不了）+
+**解锁条件**（什么输入能回答它）。卡片只装意图不装事实；完成即删文件。
+
+### 镜像 / 部署源（sql 三分）
+`sql/schema/` 镜像 DDL（对账基准，**永不执行**，契约"文件⊆库"+dynamic-columns 豁免）≠
+`sql/functions/` 部署源（幂等可执行，apply 显式部署）≠ specs 表文档（语义）。
+详见 sql/README.md
+
+## 领域
+
+### 版本（version_name + core_hash）
+游戏版本的唯一身份。**版本双轨**：部分模块取 PG 最新 version 行、部分从游戏文件现算
+（product.db + core_hash），两轨不一致时行为分叉——已知设计债（W3）。
+
+### 渲染覆盖（render override）
+change_card.json 的 cardText / tags / text_builder_type 三字段，注入游戏进程后渲染。
+**图面文字 = card_text 管线的 zhCN export_text**（brace_escape 后）——card_text 是 card_image
+的内容级依赖，不只是判变信号。
+
+### 判变四维
+增量导出范围判定：新卡 / card_tag diff / m_name diff / card_text.export_text diff。
+
+### previous/ 与 v\<version\> 归档
+previous/ 只有变更卡旧图（diff 视图用，**不是档案**，finalize 时按转移标记重建）；
+v\<version\>/ 是版本定址的全量归档（游戏更新后**不可重产**）。
+
+### TRUNCATE 型 / 分区型 / pipeline_meta
+表的三种判新形态：TRUNCATE+INSERT（无版本列，靠 pipeline_meta）/ version_id 分区 /
+meta 表登记 version_name+core_hash。
+
+## 状态：retired（防旧义复活）
+
+### ccb codegen（已废 2026-08-20）
+管线内无人值守 AI 改 renderer 的旧机制。禁止任何"恢复 ccb"的提议不经 decision 直接实现。
+### reference/sandbox/output 三层 lab（已废 2026-08-20）
+按代码稳定性的旧 lab 分层，被课题制实验协议取代。
+### TODO 单文件（已废 2026-08-19）
+平铺勾选列表，被卡片区+生成视图取代。

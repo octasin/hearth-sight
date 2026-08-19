@@ -119,7 +119,7 @@ def check_docs_hygiene(root: Path) -> list[str]:
     errors: list[str] = []
     docs = root / "docs"
     for entry in docs.iterdir():
-        if entry.is_file() and entry.name != "AGENTS.md":
+        if entry.is_file() and entry.name not in ("AGENTS.md", "glossary.md"):
             errors.append(f"docs/ 根下不允许散文件: {entry.name}（找子树归宿或进 _import/）")
     return errors
 
