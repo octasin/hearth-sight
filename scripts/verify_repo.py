@@ -69,8 +69,13 @@ def check_todo_cards(root: Path) -> list[str]:
             continue
         if tm.group(1) == "task" and not re.search(r"^## 判据\s*$", text, re.MULTILINE):
             errors.append(f"{rel}: task 卡片缺 `## 判据`——说不清判据的不是任务，去 lab 开实验")
-        if tm.group(1) == "question" and not re.search(r"^## 卡点\s*$", text, re.MULTILINE):
-            errors.append(f"{rel}: question 卡片缺 `## 卡点`")
+        if tm.group(1) == "question":
+            for sec in ("## 卡点", "## 解锁条件"):
+                if not re.search(rf"^{sec}\s*$", text, re.MULTILINE):
+                    errors.append(
+                        f"{rel}: question 卡片缺 `{sec}`"
+                        + ("——pika gate 的 release condition，写不出解锁条件先去 lab 开实验" if "解锁" in sec else "")
+                    )
         created = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
         age = (today - created).days
         if age > TODO_MAX_AGE_DAYS:
