@@ -37,33 +37,65 @@ def check_context_budgets(root: Path) -> list[str]:
     return errors
 
 
-# TODO 队列机制：带日期条目、6 周保鲜、禁勾选残留、行数预算
-TODO_LINE_BUDGET = 60
+# todo/ 卡片工作区机制：一卡一文件、骨架、6 周保鲜、数量预算、生成视图一致
 TODO_MAX_AGE_DAYS = 42
-TODO_ENTRY_RE = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})\s+\S")
+TODO_MAX_CARDS = 15
+TODO_FILE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-[a-z0-9-]+\.md$")
+TODO_TYPE_RE = re.compile(r"^type:\s*(task|question)\s*$", re.MULTILINE)
 
 
-def check_todo(root: Path) -> list[str]:
+def check_todo_cards(root: Path) -> list[str]:
+    import datetime as _dt
+
     errors: list[str] = []
-    path = root / "TODO.md"
-    if not path.is_file():
+    todo_dir = root / "todo"
+    if not todo_dir.is_dir():
         return errors
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if len(lines) > TODO_LINE_BUDGET:
-        errors.append(f"TODO.md: {len(lines)} 行超出预算 {TODO_LINE_BUDGET}——裁决优先级，删或转 lab")
     today = _dt.date.today()
-    for i, line in enumerate(lines, 1):
-        if "[x]" in line:
-            errors.append(f"TODO.md:{i}: 完成即删整行，禁止 [x] 勾选残留（git 是历史，这里不是奖杯陈列）")
-        m = TODO_ENTRY_RE.match(line)
-        if m:
-            entry_date = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            age = (today - entry_date).days
-            if age > TODO_MAX_AGE_DAYS:
-                errors.append(
-                    f"TODO.md:{i}: 条目已 {age} 天（上限 {TODO_MAX_AGE_DAYS}）——删除 / 重写续命 / 转 lab 实验"
-                )
+    cards: list[Path] = []
+    for path in sorted(todo_dir.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        rel = f"todo/{path.name}"
+        m = TODO_FILE_RE.match(path.name)
+        if not m:
+            errors.append(f"{rel}: 卡片文件名必须是 YYYY-MM-DD-<slug>.md")
+            continue
+        cards.append(path)
+        text = path.read_text(encoding="utf-8")
+        tm = TODO_TYPE_RE.search(text)
+        if not tm:
+            errors.append(f"{rel}: 缺 front-matter `type: task|question`")
+            continue
+        if tm.group(1) == "task" and not re.search(r"^## 判据\s*$", text, re.MULTILINE):
+            errors.append(f"{rel}: task 卡片缺 `## 判据`——说不清判据的不是任务，去 lab 开实验")
+        if tm.group(1) == "question" and not re.search(r"^## 卡点\s*$", text, re.MULTILINE):
+            errors.append(f"{rel}: question 卡片缺 `## 卡点`")
+        created = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        age = (today - created).days
+        if age > TODO_MAX_AGE_DAYS:
+            errors.append(f"{rel}: 卡片已 {age} 天（上限 {TODO_MAX_AGE_DAYS}）——删除 / 续命 / 转 lab 实验")
+    if len(cards) > TODO_MAX_CARDS:
+        errors.append(f"todo/: 活跃卡片 {len(cards)} 张超出预算 {TODO_MAX_CARDS}——裁决优先级")
     return errors
+
+
+def check_todo_index(root: Path) -> list[str]:
+    """TODO.md 必须是 todo/ 卡片的生成视图：改卡片不重新生成即失败。"""
+    sys.path.insert(0, str(root / "scripts"))
+    try:
+        import gen_todo
+    except ImportError:
+        return ["无法导入 scripts/gen_todo.py 做视图一致性检查"]
+    finally:
+        sys.path.pop(0)
+    todo_md = root / "TODO.md"
+    if not todo_md.is_file():
+        return ["TODO.md 不存在——运行 python scripts/gen_todo.py"]
+    current = todo_md.read_text(encoding="utf-8")
+    if current != gen_todo.build_index(root):
+        return ["TODO.md 与 todo/ 卡片不一致——运行 python scripts/gen_todo.py 重新生成（勿手改）"]
+    return []
 
 
 def check_docs_hygiene(root: Path) -> list[str]:
@@ -168,7 +200,9 @@ def main() -> int:
         errors.append(f"FAIL {e}")
     for e in check_context_budgets(root):
         errors.append(f"FAIL {e}")
-    for e in check_todo(root):
+    for e in check_todo_cards(root):
+        errors.append(f"FAIL {e}")
+    for e in check_todo_index(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率

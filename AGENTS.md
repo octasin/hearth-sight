@@ -6,7 +6,7 @@
 
 | 场景 | 先读 |
 |---|---|
-| 任何工作开始 | `TODO.md` — 任务队列与开放问题（只装说得清的任务和说得清的问题；说不清的去 lab 开实验） |
+| 任何工作开始 | `TODO.md` — 工作面板（**生成视图，勿手改**）：任务与开放问题一屏概览，详情下钻 `todo/` 卡片 |
 | 写任何文档/记录前 | `docs/AGENTS.md` — docs 树权限矩阵（什么写在哪、何时写、谁校验） |
 | 记决策/踩坑前 | `docs/decisions/README.md` — 记录骨架与规则 |
 | 做实验前 | `lab/AGENTS.md` — 实验协议 |
@@ -22,6 +22,7 @@
 | `scripts/` | 仓库维护 Python（verify_* 校验、对账） | git |
 | `config/` | 三写者活数据（管线再生成 + Web 编辑 + 人工标注） | git |
 | `run/` | 启动器 cmd | git |
+| `todo/` | 工作卡片区（一卡一文件，完成即删；`TODO.md` 为其生成视图） | git |
 | `docs/` | 记忆系统单树（specs/notes/decisions/game/tools） | git（game/tools/_import 除外） |
 | `lab/` | 实验区（默认删除） | 不进 git（仅 AGENTS.md） |
 | `artifacts/` | 可再生产物 + 版本归档卡图 | 不进 git |
