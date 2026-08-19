@@ -69,7 +69,17 @@ Python 层产出：
 - `card_images/current/` 无 WebP 文件
 - PG 无上一不同游戏版本
 
-全量导出和增量导出共用同一套目录管理逻辑——渲染期间写入 `staging/`，不碰 `current/` 和 `previous/`。全部批次完成后统一交换目录。断点续传重启时 `staging/` + checkpoint 保证已完成批次不丢失。
+全量导出和增量导出共用同一套目录管理逻辑——渲染期间写入 `staging/`，不碰 `current/` 和 `previous/`。
+断点续传重启时 `staging/` + checkpoint 保证已完成批次不丢失；resume 不复制 current → staging
+（未变更卡的图留在 current 原地，finalize 不会动它们）。
+
+finalize 采用崩溃安全顺序（旧版卡图在游戏更新后不可重渲染，current/ 中途不得失守）：
+1. previous/ 按转移标记 `previous/_transition.toml` 重建——同转移重跑保留已拷贝的真旧图，
+   新转移清空重拷；
+2. **copy**（非 move）current → previous；
+3. staging → current（覆盖变更卡旧图）；
+4. 已删卡的图从 current/ 移除；变更卡未再产出的变体（本次 finalize 为该卡交付过文件为前提）
+   同样移除——current/ 恒等于"当前版本应有的图集"。
 
 **增量导出**（incremental）：仅导出有变化的卡。
 

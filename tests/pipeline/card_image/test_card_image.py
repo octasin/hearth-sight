@@ -620,6 +620,45 @@ class TestFinalizeDirs:
         assert self._current_names(tmp_path) == {"10", "20"}
         assert self._previous_names(tmp_path) == {"20", "30"}
 
+    def test_same_transition_rerun_preserves_previous(self, tmp_path, tracker):
+        """Crash-rerun of the same transition must NOT overwrite previous/ copies.
+
+        After a partial finalize (some staging files already moved into current/),
+        a rerun would find the NEW image in current/ — skip-if-exists keeps the
+        true old copy in previous/.
+        """
+        self._write_current(tmp_path, "10")
+        (tmp_path / "card_images" / "current" / "10.webp").write_text("old")
+        self._write_staging(tmp_path, "10")
+        (tmp_path / "card_images" / "staging" / "10.webp").write_text("new")
+
+        step_finalize_dirs({10}, set(), tracker, version_name="36.2.2")
+        # Simulate crash aftermath: rerun finalize with empty staging (nothing new)
+        step_finalize_dirs({10}, set(), tracker, version_name="36.2.2")
+
+        prev = (tmp_path / "card_images" / "previous" / "10.webp").read_text()
+        assert prev == "old", "rerun must keep the true old image in previous/"
+        assert (tmp_path / "card_images" / "current" / "10.webp").read_text() == "new"
+
+    def test_new_transition_rebuilds_previous(self, tmp_path, tracker):
+        """A different transition clears stale previous/ copies and recopies."""
+        self._write_current(tmp_path, "10")
+        (tmp_path / "card_images" / "current" / "10.webp").write_text("old-1")
+        self._write_staging(tmp_path, "10")
+        (tmp_path / "card_images" / "staging" / "10.webp").write_text("new-1")
+
+        step_finalize_dirs({10}, set(), tracker, version_name="36.2.0")
+
+        # Next transition: current now holds new-1, which becomes the "old" of v2
+        staging = tmp_path / "card_images" / "staging"
+        staging.mkdir(parents=True, exist_ok=True)  # finalize rmdir'd it after phase 1
+        (staging / "10.webp").write_text("new-2")
+        step_finalize_dirs({10}, set(), tracker, version_name="36.2.2")
+
+        prev = (tmp_path / "card_images" / "previous" / "10.webp").read_text()
+        assert prev == "new-1", "new transition must rebuild previous from current"
+        assert (tmp_path / "card_images" / "current" / "10.webp").read_text() == "new-2"
+
     def test_variant_suffixes_moved(self, tmp_path, tracker):
         """_hero and _bgs variants move with their base card."""
         self._write_current(tmp_path, "10", "10_hero", "10_bgs")

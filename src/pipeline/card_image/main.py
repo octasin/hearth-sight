@@ -76,7 +76,7 @@ def run():
         if entries:
             result = step_render(entries, game_root, version_name, core_hash, scope,
                                  tracker, run_id=run_id)
-            step_finalize_dirs(dbf_ids, deleted_ids, tracker)
+            step_finalize_dirs(dbf_ids, deleted_ids, tracker, version_name=version_name)
         else:
             from src.card_image.render import RenderResult
             tracker.info("No entries to render")
@@ -211,22 +211,11 @@ def step_prepare_staging(version_name, core_hash, scope, tracker):
 
     ck = load_checkpoint(CHECKPOINT_PATH, version_name, core_hash, scope)
     if ck and ck.get("completed"):
-        tracker.info(f"Resuming: {len(ck['completed'])} batches already completed")
-        # Copy completed batch files from current/ to staging/
-        staging_files = set()
-        if STAGING_DIR.exists():
-            staging_files = {p.name for p in STAGING_DIR.glob("*.webp")}
-        STAGING_DIR.mkdir(parents=True, exist_ok=True)
-        copied = 0
-        for f in CURRENT_DIR.glob("*.webp"):
-            if f.name not in staging_files:
-                try:
-                    shutil.copy2(str(f), str(STAGING_DIR / f.name))
-                    copied += 1
-                except OSError as e:
-                    tracker.error(f"Failed to copy {f.name} to staging: {e}")
-        if copied > 0:
-            tracker.info(f"Copied {copied} existing WebP files to staging/")
+        # Resume: staging/ already holds completed batches' outputs and stays put.
+        # No full current→staging copy — unchanged cards' images remain in current/
+        # (finalize never touches them), so the copy was pure IO waste.
+        tracker.info(f"Resuming: {len(ck['completed'])} batches already completed — "
+                     f"staging/ keeps their outputs; current/ untouched")
     else:
         if STAGING_DIR.exists():
             for f in STAGING_DIR.glob("*.webp"):
@@ -234,47 +223,108 @@ def step_prepare_staging(version_name, core_hash, scope, tracker):
         STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def step_finalize_dirs(dbf_ids, deleted_ids, tracker):
+def step_finalize_dirs(dbf_ids, deleted_ids, tracker, version_name=None):
     """Move images into place after all batches complete.
 
-    Handles three version-change operations:
-      - 增: staging/ → current/
-      - 改: current/ old → previous/, staging/ new → current/
-      - 删: current/ old → previous/
+    Crash-safe ordering — old-version images are irreplaceable once the game
+    updates, so current/ must never lose them mid-finish:
+      1. previous/ rebuild for THIS transition (transition marker in
+         previous/_transition.toml): a crash-rerun of the same transition keeps
+         the already-copied true old images; a new transition clears and recopies.
+      2. COPY old current → previous (copy, not move — current stays complete).
+      3. MOVE staging → current (overwrites changed cards' old files).
+      4. DELETE deleted cards' files from current/ (no new version exists).
     """
-    # All cards whose old version should go to previous/
     old_set = set(dbf_ids) | deleted_ids
+    marker = PREVIOUS_DIR / "_transition.toml"
+    same_transition = False
+    if version_name and marker.exists():
+        try:
+            import tomllib
+            with open(marker, "rb") as f:
+                same_transition = tomllib.load(f).get("version_name") == version_name
+        except (OSError, tomllib.TOMLDecodeError):
+            same_transition = False
 
-    # Clear previous/ (diff view, not an archive)
-    for f in PREVIOUS_DIR.glob("*.webp"):
-        f.unlink()
+    if not same_transition:
+        # Clear previous/ (diff view, not an archive) — safe: current/ is intact
+        for f in PREVIOUS_DIR.glob("*.webp"):
+            f.unlink()
 
-    # Move old versions from current/ to previous/
-    moved = 0
+    # Copy old versions current → previous; skip existing copies (a same-transition
+    # rerun must not overwrite the true old image with an already-replaced new one)
+    copied = 0
     for dbf_id in old_set:
         for suffix in ("", "_bgs", "_hero"):
             src = CURRENT_DIR / f"{dbf_id}{suffix}.webp"
             dst = PREVIOUS_DIR / f"{dbf_id}{suffix}.webp"
-            if src.exists():
+            if src.exists() and not dst.exists():
                 try:
-                    shutil.move(str(src), str(dst))
-                    moved += 1
-                except OSError:
                     shutil.copy2(str(src), str(dst))
-    if moved > 0:
-        tracker.info(f"Moved {moved} old images to previous/")
+                    copied += 1
+                except OSError as e:
+                    tracker.error(f"Failed to copy {src.name} to previous/: {e}")
+    if copied > 0:
+        tracker.info(f"Copied {copied} old images to previous/")
+
+    if version_name:
+        import tomli_w
+        tmp = marker.with_suffix(".tmp")
+        with open(tmp, "wb") as f:
+            tomli_w.dump({"version_name": version_name}, f)
+        os.replace(tmp, marker)
 
     # Move staging/ → current/
     count = 0
+    moved_stems = set()
     for f in STAGING_DIR.glob("*.webp"):
         dst = CURRENT_DIR / f.name
         try:
             shutil.move(str(f), str(dst))
+            moved_stems.add(f.stem)
             count += 1
         except OSError:
             shutil.copy2(str(f), str(dst))
+            moved_stems.add(f.stem)
+            count += 1
     if count > 0:
         tracker.info(f"Moved {count} new images from staging/ to current/")
+
+    # Changed cards: variants the new version no longer produces must leave
+    # current/ (their old copies live in previous/) — keeps current/ exactly
+    # the new version's image set. Only applies to cards THIS call actually
+    # delivered files for; a crash-rerun with empty staging must not treat
+    # already-moved new images as stale.
+    stale_removed = 0
+    for dbf_id in dbf_ids:
+        delivered = any(f"{dbf_id}{s}" in moved_stems for s in ("", "_bgs", "_hero"))
+        if not delivered:
+            continue
+        for suffix in ("", "_bgs", "_hero"):
+            stem = f"{dbf_id}{suffix}"
+            p = CURRENT_DIR / f"{stem}.webp"
+            if p.exists() and stem not in moved_stems:
+                try:
+                    p.unlink()
+                    stale_removed += 1
+                except OSError as e:
+                    tracker.error(f"Failed to remove stale variant {stem}: {e}")
+    if stale_removed > 0:
+        tracker.info(f"Removed {stale_removed} stale variants of changed cards")
+
+    # Deleted cards leave current/ (their old image lives on in previous/)
+    removed = 0
+    for dbf_id in deleted_ids:
+        for suffix in ("", "_bgs", "_hero"):
+            p = CURRENT_DIR / f"{dbf_id}{suffix}.webp"
+            if p.exists():
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError as e:
+                    tracker.error(f"Failed to remove deleted card image {p.name}: {e}")
+    if removed > 0:
+        tracker.info(f"Removed {removed} deleted-card images from current/")
 
     # Clean up staging/
     try:
