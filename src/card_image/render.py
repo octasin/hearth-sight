@@ -39,7 +39,7 @@ def check_injection(dll_path):
     Does NOT catch exceptions — timeout / exe not found / OSError are
     infrastructure failures that the caller should handle (not false negatives).
     """
-    exe_path = paths.root() / "tools" / "bin" / "injector.exe"
+    exe_path = paths.root() / "tools" / "bin" / "injector" / "injector.exe"
     result = subprocess.run(
         [str(exe_path), "--verify", str(dll_path)],
         capture_output=True, timeout=60,
@@ -57,11 +57,8 @@ def run_injection(game_root, tracker):
     """
     from src.infra.paths import paths
     root = paths.root()
-    injector_exe = root / "tools" / "bin" / "injector.exe"
-    runtime_dll = (
-        root / "tools" / "src" / "AlphaToolRuntime"
-        / "bin" / "Release" / "netstandard2.0" / "AlphaToolRuntime.dll"
-    )
+    injector_exe = root / "tools" / "bin" / "injector" / "injector.exe"
+    runtime_dll = root / "tools" / "bin" / "alphatool" / "AlphaToolRuntime.dll"
 
     if not injector_exe.exists():
         tracker.fatal(

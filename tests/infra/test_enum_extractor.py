@@ -26,7 +26,7 @@ class TestExtract:
             patch.object(subprocess, "run") as mock_run,
         ):
             (game_dir / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll").write_text("fake dll")
-            tools = game_dir / "tools" / "bin"
+            tools = game_dir / "tools" / "bin" / "enum_extractor"
             tools.mkdir(parents=True)
             (tools / "enum_extractor.exe").write_text("fake exe")
             mock_run.return_value = MagicMock(returncode=0, stdout='{"1": "BASIC", "2": "CLASSIC"}')
@@ -62,7 +62,7 @@ class TestExtract:
             patch.object(subprocess, "run") as mock_run,
         ):
             (game_dir / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll").write_text("fake dll")
-            tools = game_dir / "tools" / "bin"
+            tools = game_dir / "tools" / "bin" / "enum_extractor"
             tools.mkdir(parents=True)
             (tools / "enum_extractor.exe").write_text("fake exe")
             mock_run.return_value = MagicMock(returncode=1, stderr="parse error")
@@ -79,7 +79,7 @@ class TestExtract:
             patch.object(subprocess, "run") as mock_run,
         ):
             (game_dir / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll").write_text("fake dll")
-            tools = game_dir / "tools" / "bin"
+            tools = game_dir / "tools" / "bin" / "enum_extractor"
             tools.mkdir(parents=True)
             (tools / "enum_extractor.exe").write_text("fake exe")
             mock_run.return_value = MagicMock(returncode=0, stdout="not json")
@@ -104,7 +104,7 @@ class TestExtract:
             patch.object(subprocess, "run") as mock_run,
         ):
             (game_dir / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll").write_text("fake dll")
-            tools = game_dir / "tools" / "bin"
+            tools = game_dir / "tools" / "bin" / "enum_extractor"
             tools.mkdir(parents=True)
             (tools / "enum_extractor.exe").write_text("fake exe")
             mock_run.return_value = MagicMock(returncode=0, stdout='{"4": "NATURE"}')
@@ -123,7 +123,7 @@ class TestExtract:
             patch.object(subprocess, "run") as mock_run,
         ):
             (game_dir / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll").write_text("fake dll")
-            tools = game_dir / "tools" / "bin"
+            tools = game_dir / "tools" / "bin" / "enum_extractor"
             tools.mkdir(parents=True)
             (tools / "enum_extractor.exe").write_text("fake exe")
             mock_run.return_value = MagicMock(returncode=0, stdout='{}')

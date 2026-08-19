@@ -14,7 +14,7 @@ class EnumExtractorModule(InfraModule):
         if not dll_path.exists():
             return self._err(f"Assembly-CSharp.dll not found: {dll_path}")
 
-        exe_path = paths.root() / "tools" / "bin" / "enum_extractor.exe"
+        exe_path = paths.root() / "tools" / "bin" / "enum_extractor" / "enum_extractor.exe"
         if not exe_path.exists():
             return self._err(f"enum_extractor.exe not found: {exe_path}")
 

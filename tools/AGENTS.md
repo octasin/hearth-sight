@@ -14,9 +14,18 @@
 
 **不确定时**：默认放 `lab/sandbox/`，稳定后再迁入。
 
-## bin/ — 可执行文件
+## bin/ — 编译产物（按工具分目录，各自携带依赖）
 
-编译好的、可直接运行的 `.exe`。
+```
+bin/
+├── enum_extractor/   # exe + dll + deps/runtimeconfig + Mono.Cecil*.dll
+├── injector/         # 同构，自含 Cecil
+└── alphatool/        # AlphaToolRuntime.dll（部署到游戏根目录的那份）
+```
+
+一应用一目录、依赖随行，不拍平混放。消费方路径（src/infra/enum_extractor.py、
+src/card_image/render.py）已指向本布局。统一构建 + 拷贝 + MANIFEST 出处见 W3 工具链
+正式化剩余项（tools/src 扁平化、injected→alphatool 归位、build.py）。
 
 ## src/ — 工具源码
 
