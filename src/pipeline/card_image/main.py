@@ -4,6 +4,7 @@ import os
 import shutil
 import time
 import subprocess
+from datetime import datetime, timezone
 import psycopg2
 from pathlib import Path
 
@@ -433,7 +434,6 @@ def _write_run_summary(version_name, core_hash, scope, run_id, entries,
     pipeline-log rotation.
     """
     import tomli_w
-    from datetime import datetime, timezone
 
     runs_dir = CARD_IMAGES_DIR / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -464,7 +464,6 @@ def _write_run_summary(version_name, core_hash, scope, run_id, entries,
 
 def step_write_state(version_name, core_hash, tracker, text_revision_value=None):
     import tomli_w
-    from datetime import datetime, timezone
 
     webp_count = len(list(CURRENT_DIR.glob("*.webp")))
 

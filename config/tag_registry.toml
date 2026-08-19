@@ -1,6 +1,6 @@
 [metadata]
-version = "36.2.0.248348"
-core_hash = "17730dfa0cbbc599be48715596c40a7b"
+version = "36.2.2.249896.248348"
+core_hash = "e26e8cca2fa188f1da1ea468b2b0e447"
 s_cardSetNames = "TAG_CARD_SET"
 s_cardSetNamesInitials = "TAG_CARD_SET"
 s_cardSetNamesShortened = "TAG_CARD_SET"
@@ -33,7 +33,7 @@ game_tag_name = "TAG_SCRIPT_DATA_NUM_1"
 aliases = []
 status = "done"
 first_seen_version = "6.0.0.13921"
-card_count = 5724
+card_count = 5726
 
 [tags.3]
 name = "data2"
@@ -43,7 +43,7 @@ game_tag_name = "TAG_SCRIPT_DATA_NUM_2"
 aliases = []
 status = "done"
 first_seen_version = "6.0.0.13921"
-card_count = 2167
+card_count = 2171
 
 [tags.4]
 type = "entity_id"
@@ -225,7 +225,7 @@ game_tag_name = "TRIGGER_VISUAL"
 aliases = []
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 3759
+card_count = 3761
 
 [tags.33]
 type = "unknown"
@@ -338,7 +338,7 @@ aliases = [
 ]
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 19092
+card_count = 19084
 
 [tags.49]
 type = "unknown"
@@ -400,7 +400,7 @@ aliases = [
 review_reason = "bool_kind 未决定，存在 >=2 的值: [0, 1]"
 status = "review"
 first_seen_version = "1.0.0.3140"
-card_count = 6875
+card_count = 6873
 
 [tags.176]
 type = "unknown"
@@ -469,7 +469,7 @@ game_tag_name = "TAUNT"
 aliases = []
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 1939
+card_count = 1938
 
 [tags.191]
 name = "潜行"
@@ -502,7 +502,7 @@ game_tag_name = "DIVINE_SHIELD"
 aliases = []
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 634
+card_count = 636
 
 [tags.197]
 name = "冲锋"
@@ -550,7 +550,7 @@ type = "ignored"
 description = "阵营，其实没啥用"
 game_tag_name = "FACTION"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "1.0.0.3140"
 card_count = 6294
 
@@ -644,7 +644,7 @@ game_tag_name = "DEATHRATTLE"
 aliases = []
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 2095
+card_count = 2094
 
 [tags.218]
 name = "战吼"
@@ -655,7 +655,7 @@ game_tag_name = "BATTLECRY"
 aliases = []
 status = "done"
 first_seen_version = "1.0.0.3140"
-card_count = 3574
+card_count = 3576
 
 [tags.219]
 name = "奥秘"
@@ -826,7 +826,7 @@ card_count = 4
 type = "ignored"
 description = "AttackVisualType 攻击特效"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "1.0.0.3140"
 card_count = 2647
 
@@ -904,7 +904,7 @@ card_count = 0
 type = "ignored"
 description = "DevState开发状态标记"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "1.0.0.3140"
 card_count = 726
 
@@ -1172,7 +1172,7 @@ type = "ignored"
 description = "入场可见附加效果"
 game_tag_name = "ENCHANTMENT_BIRTH_VISUAL"
 aliases = []
-status = "new"
+status = "done"
 first_seen_version = "1.0.0.3140"
 card_count = 2982
 
@@ -1181,7 +1181,7 @@ type = "ignored"
 description = "闲置可见附加效果"
 game_tag_name = "ENCHANTMENT_IDLE_VISUAL"
 aliases = []
-status = "new"
+status = "done"
 first_seen_version = "1.0.0.3140"
 card_count = 2950
 
@@ -2101,7 +2101,7 @@ card_count = 0
 type = "ignored"
 description = "MULTI_CLASS_GROUP多职业分组"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "7.0.0.15590"
 card_count = 1
 
@@ -2936,7 +2936,7 @@ game_tag_name = "START_OF_GAME_KEYWORD"
 aliases = []
 status = "done"
 first_seen_version = "11.0.0.23966"
-card_count = 101
+card_count = 100
 
 [tags.974]
 type = "unknown"
@@ -4218,7 +4218,7 @@ type = "ignored"
 description = "GAME_MODE_BUTTON_SLOT 是一个枚举型 tag，指定一张 GAME_MODE_BUTTON 类型的卡牌应该放置在哪个 UI 槽位。"
 game_tag_name = "GAME_MODE_BUTTON_SLOT"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "15.6.0.35747"
 card_count = 10
 
@@ -4289,7 +4289,7 @@ game_tag_name = "IS_BACON_POOL_MINION"
 aliases = []
 status = "done"
 first_seen_version = "15.6.0.35747"
-card_count = 381
+card_count = 382
 
 [tags.1458]
 type = "unknown"
@@ -4470,7 +4470,7 @@ card_count = 0
 type = "unknown"
 game_tag_name = "BACON_IN_COMBAT_PHASE"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -4621,7 +4621,7 @@ card_count = 23
 type = "unknown"
 game_tag_name = "BATTLEGROUNDS_HERO_OVERRIDE_1"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -4629,7 +4629,7 @@ card_count = 0
 type = "unknown"
 game_tag_name = "BATTLEGROUNDS_HERO_OVERRIDE_2"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -4637,18 +4637,18 @@ card_count = 0
 type = "unknown"
 game_tag_name = "BATTLEGROUNDS_HERO_OVERRIDE_3"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
 [tags.1580]
 type = "unknown"
+description = ""
 game_tag_name = "BATTLEGROUNDS_HERO_OVERRIDE_4"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
-description = ""
 
 [tags.1584]
 name = "特殊类型·猫"
@@ -5212,7 +5212,7 @@ bool_kind = "undecided"
 aliases = []
 status = "done"
 first_seen_version = "18.2.0.58213"
-card_count = 867
+card_count = 871
 
 [tags.1725]
 name = "任务线"
@@ -6150,7 +6150,7 @@ type = "ignored"
 description = "选择目标箭头类型"
 game_tag_name = "TARGETING_ARROW_TYPE"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "21.6.0.124497"
 card_count = 2
 
@@ -7524,7 +7524,7 @@ game_tag_name = "BACON_EVOLUTION_CARD_ID"
 aliases = []
 status = "done"
 first_seen_version = "23.2.0.137922"
-card_count = 313
+card_count = 315
 
 [tags.2522]
 name = "第二种族·海盗"
@@ -8400,7 +8400,7 @@ description = ""
 aliases = []
 status = "done"
 first_seen_version = "24.0.0.145077"
-card_count = 25
+card_count = 27
 
 [tags.2704]
 name = "酒馆·潜行"
@@ -8764,8 +8764,7 @@ type = "ignored"
 description = "费用消耗何种资源\n  0 = MANA              — 法力值（正常消耗，非替代）\n  1 = HEALTH            — 生命值\n  2 = ARMOR             — 护甲\n  3 = CORPSES           — 残骸\n  4 = OPPONENTS_HEALTH  — 对手生命值\n  5 = ALT_TAVERN_COIN   — 时光标记"
 game_tag_name = "CARD_ALTERNATE_COST"
 aliases = []
-review_reason = "bool_kind 未决定，存在 >=2 的值: [1, 3]"
-status = "review"
+status = "done"
 first_seen_version = "25.0.0.158725"
 card_count = 3
 
@@ -8774,7 +8773,7 @@ type = "ignored"
 description = "皮肤角色"
 game_tag_name = "EMOTECHARACTER"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "26.0.0.170824"
 card_count = 796
 
@@ -8801,7 +8800,7 @@ type = "ignored"
 description = "表情枚举"
 game_tag_name = "EMOTECLASS"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "26.0.0.170824"
 card_count = 801
 
@@ -9021,7 +9020,7 @@ game_tag_name = "TAG_SCRIPT_DATA_NUM_4"
 aliases = []
 status = "done"
 first_seen_version = "25.4.0.165029"
-card_count = 49
+card_count = 51
 
 [tags.2920]
 name = "data5"
@@ -9407,7 +9406,7 @@ bool_kind = "undecided"
 aliases = []
 status = "done"
 first_seen_version = "26.2.0.174258"
-card_count = 281
+card_count = 280
 
 [tags.3090]
 type = "unknown"
@@ -9616,7 +9615,7 @@ bool_kind = "undecided"
 aliases = []
 status = "done"
 first_seen_version = "27.0.0.181554"
-card_count = 36
+card_count = 40
 
 [tags.3174]
 type = "unknown"
@@ -9998,7 +9997,7 @@ card_count = 102
 type = "unknown"
 status = "pending"
 first_seen_version = "28.2.0.190416"
-card_count = 49
+card_count = 50
 
 [tags.3399]
 name = "扩大"
@@ -10140,7 +10139,7 @@ bool_kind = "eq1"
 aliases = []
 status = "done"
 first_seen_version = "30.2.0.205267"
-card_count = 68
+card_count = 67
 
 [tags.3444]
 name = "白银之手新兵"
@@ -10356,7 +10355,7 @@ type = "ignored"
 description = ""
 game_tag_name = "HERO_FRAME_TYPE"
 aliases = []
-status = "pending"
+status = "done"
 first_seen_version = "29.2.0.198037"
 card_count = 60
 
@@ -10415,7 +10414,7 @@ description = ""
 aliases = []
 status = "done"
 first_seen_version = "30.2.0.205267"
-card_count = 54
+card_count = 9
 
 [tags.3548]
 type = "unknown"
@@ -10483,7 +10482,7 @@ card_count = 10
 
 [tags.3566]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 3
 
@@ -10919,7 +10918,7 @@ bool_kind = "undecided"
 aliases = []
 status = "done"
 first_seen_version = "32.2.2.226642"
-card_count = 15
+card_count = 16
 
 [tags.3777]
 type = "unknown"
@@ -12221,19 +12220,19 @@ card_count = 34
 
 [tags.4315]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 1
 
 [tags.4324]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
-card_count = 3
+card_count = 1
 
 [tags.4325]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 2
 
@@ -12249,7 +12248,7 @@ card_count = 0
 type = "unknown"
 status = "pending"
 first_seen_version = "32.2.2.226642"
-card_count = 8
+card_count = 9
 
 [tags.4352]
 type = "unknown"
@@ -12394,7 +12393,7 @@ game_tag_name = "LOCK_VISUAL"
 aliases = []
 status = "done"
 first_seen_version = "33.6.0.228587"
-card_count = 3
+card_count = 4
 
 [tags.4415]
 type = "unknown"
@@ -12406,7 +12405,7 @@ card_count = 0
 
 [tags.4421]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 2
 
@@ -12805,7 +12804,7 @@ card_count = 3
 
 [tags.4588]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 1
 
@@ -13090,7 +13089,7 @@ bool_kind = "undecided"
 aliases = []
 status = "done"
 first_seen_version = "35.2.0.239550"
-card_count = 164
+card_count = 165
 
 [tags.4705]
 name = "贿赂"
@@ -13223,9 +13222,9 @@ card_count = 6
 
 [tags.4785]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
-card_count = 18
+card_count = 20
 
 [tags.4801]
 type = "unknown"
@@ -13263,7 +13262,7 @@ card_count = 0
 
 [tags.4811]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 20
 
@@ -13341,12 +13340,12 @@ card_count = 1
 
 [tags.4839]
 type = "ignored"
+description = ""
 game_tag_name = "INTERACTABLE_OBJECT_PASSIVE_ANIMATION_TYPE"
 aliases = []
-status = "new"
+status = "done"
 first_seen_version = "36.2.0.248348"
 card_count = 35
-description = ""
 
 [tags.4840]
 type = "unknown"
@@ -13374,64 +13373,64 @@ card_count = 2
 
 [tags.4845]
 type = "unknown"
+description = ""
 game_tag_name = "BACON_DARK_GIFTS_ACTIVE"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
-description = ""
 
 [tags.4846]
 type = "unknown"
+description = ""
 game_tag_name = "GAME_MODE_BUTTON_TYPE"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 1
-description = ""
 
 [tags.4853]
+name = "酒馆·黑暗之赐·最小回合数"
 type = "scalar"
-status = "new"
+description = ""
+aliases = []
+status = "done"
 first_seen_version = "36.2.0.248348"
 card_count = 42
-aliases = []
-description = ""
-name = "酒馆·黑暗之赐·最小回合数"
 
 [tags.4854]
-type = "scalar"
-status = "new"
-first_seen_version = "36.2.0.248348"
-card_count = 22
-aliases = []
-description = ""
 name = "酒馆·黑暗之赐·最大回合数"
+type = "scalar"
+description = ""
+aliases = []
+status = "done"
+first_seen_version = "36.2.0.248348"
+card_count = 28
 
 [tags.4855]
+name = "酒馆·黑暗之赐池"
 type = "bool"
-status = "new"
+description = ""
+bool_kind = "undecided"
+aliases = []
+status = "done"
 first_seen_version = "36.2.0.248348"
 card_count = 43
-aliases = []
-bool_kind = "undecided"
-description = ""
-name = "酒馆·黑暗之赐池"
 
 [tags.4856]
+name = "酒馆·黑暗之赐·刷出权重"
 type = "unknown"
-status = "new"
+description = ""
+aliases = []
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 13
-name = "酒馆·黑暗之赐·刷出权重"
-aliases = []
-description = ""
 
 [tags.4858]
 type = "unknown"
 game_tag_name = "CAN_TARGET_SELF"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -13439,24 +13438,24 @@ card_count = 0
 type = "unknown"
 game_tag_name = "DARK_GIFT_ENTITY"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
 [tags.4867]
+name = "酒馆·发动"
 type = "bool"
+description = ""
+bool_kind = "undecided"
 game_tag_name = "BACON_ACTIVATE_TOOLTIP"
 aliases = []
-status = "new"
+status = "done"
 first_seen_version = "36.2.0.248348"
 card_count = 34
-name = "酒馆·发动"
-bool_kind = "undecided"
-description = ""
 
 [tags.4868]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 2
 
@@ -13464,34 +13463,34 @@ card_count = 2
 type = "unknown"
 game_tag_name = "GAME_MODE_BUTTON_IS_EXHAUSTABLE"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 1
 
 [tags.4874]
 type = "bool"
-status = "new"
-first_seen_version = "36.2.0.248348"
-card_count = 21
-aliases = []
-bool_kind = "undecided"
 description = ""
+bool_kind = "undecided"
+aliases = []
+status = "done"
+first_seen_version = "36.2.0.248348"
+card_count = 20
 
 [tags.4876]
 type = "bool"
+description = "进击不能被人为触发"
+bool_kind = "undecided"
 game_tag_name = "BACON_RALLY_CANT_BE_ARTIFICIALLY_TRIGGERED"
 aliases = []
-status = "new"
+status = "done"
 first_seen_version = "36.2.0.248348"
 card_count = 26
-bool_kind = "undecided"
-description = "进击不能被人为触发"
 
 [tags.4877]
 type = "unknown"
 game_tag_name = "WAS_EVER_AN_INTERACTABLE_OBJECT"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -13499,7 +13498,7 @@ card_count = 0
 type = "unknown"
 game_tag_name = "BACON_DARK_GIFT_PRESSABLE_VFX"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -13507,7 +13506,7 @@ card_count = 0
 type = "unknown"
 game_tag_name = "ALLOW_TARGETING_ARROW_WITH_NO_TARGET"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 0
 
@@ -13515,12 +13514,18 @@ card_count = 0
 type = "unknown"
 game_tag_name = "ONLY_GOLD_IN_GUIDE"
 aliases = []
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 2
 
 [tags.4912]
 type = "unknown"
-status = "new"
+status = "pending"
 first_seen_version = "36.2.0.248348"
 card_count = 1
+
+[tags.4944]
+type = "unknown"
+status = "new"
+first_seen_version = "36.2.2.249896.248348"
+card_count = 7
