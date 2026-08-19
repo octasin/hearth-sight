@@ -2,17 +2,19 @@
 type: task
 created: 2026-08-19
 ---
-# P2 迁移（字节级保真）
+# P2 迁移（含第 0 步密钥安全，冻结优先）
 
 ## 目标
 
-src/tests/specs/tools-src 四仓库历史 subtree 吸收入根仓库；轻量内容复制；重量目录移动。
+一天内完成搬迁并冻结旧仓库：密钥安全 → 四仓库历史吸收 + 工作区覆盖 → 归位/路径/改名 → 重量移动。
+长尾（收割/回填/W3 改造）全部后置到新仓库慢慢做。
 
 ## 判据
 
-`git log --oneline -- src` 可追到旧仓库历史；新根 `uv sync` 通过；
-硬编码 `D:\code\hearthstone` 的 3 处生产文件改毕；artifacts/backups 移动前后 du 对账一致。
+第 0 步：trust 生效、提交前 grep 无密钥形态；每步吸收后文件数比对通过；
+工作区覆盖提交 diff 与旧仓库未提交清单一致；重量目录 du 对账一致；P3 全绿后旧仓库冻结只读。
 
 ## 关联
 
-docs/_import/migration-plan-v1.md W5 / §1.6
+docs/_import/migration-plan-v1.md §4 执行顺序（冻结优先修订版）/ W5 十二步执行序；
+Q4 机械分流、Q1/Q6 原样搬后处置、Q9 现在迁——随本卡定案
