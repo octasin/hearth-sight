@@ -1,0 +1,389 @@
+"""Card image export pipeline — scope detection, entry generation, game rendering."""
+
+import os
+import shutil
+import subprocess
+import psycopg2
+from pathlib import Path
+
+from src.infra.logging import setup_logger, ErrorTracker
+from src.infra.paths import paths
+from src.infra.pg import get_pg_connection_with_retry
+from src.infra.version_check import get_current_version
+
+from src.card_image.entries import load_cards, generate_entries
+from src.card_image.render import (
+    check_injection, run_injection, split_batches, run_render_loop,
+    load_blacklist, load_checkpoint,
+)
+from src.card_image.regen import read_queue, regenerate, delete_queue
+
+from .scope import read_state, determine_scope, detect_changes
+
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+
+PROJECT_ROOT = paths.root()
+ARTIFACTS = PROJECT_ROOT / "artifacts"
+CARD_IMAGES_DIR = ARTIFACTS / "card_images"
+CURRENT_DIR = CARD_IMAGES_DIR / "current"
+PREVIOUS_DIR = CARD_IMAGES_DIR / "previous"
+STAGING_DIR = CARD_IMAGES_DIR / "staging"
+IMAGE_STATE = CARD_IMAGES_DIR / "state.toml"
+BLACKLIST_PATH = CARD_IMAGES_DIR / "render_blacklist.toml"
+CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
+REGEN_QUEUE_PATH = CARD_IMAGES_DIR / "regeneration_queue.toml"
+
+# 渲染所需 artifacts/ 所在盘最小可用空间 (GB)。覆盖: CARD_IMAGE_MIN_FREE_GB 环境变量。
+MIN_FREE_DISK_GB = 10
+
+
+CARD_IMAGE_LOG_DIR = PROJECT_ROOT / "logs" / "card_image"
+
+
+def run():
+    _clean_batch_logs()
+    logger = setup_logger("card_image")
+    tracker = ErrorTracker(logger)
+
+    # Compute version from game files (not PG)
+    version_name, core_hash = get_current_version(tracker)
+    step_check_complete(version_name, core_hash, tracker)
+
+    game_root = step_get_game_path(tracker)
+    conn = step_get_version(tracker)
+
+    try:
+        version_id = _get_version_id(conn, version_name, core_hash, tracker)
+        _check_required_columns(conn, tracker)
+        scope, prev_version_id = step_determine_scope(conn, tracker)
+        blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
+        dbf_ids, deleted_ids = step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker)
+        cards = load_cards(conn, version_id, dbf_ids)
+        entries, filtered_type, filtered_blist = generate_entries(cards, blacklist_dbf_ids)
+
+        tracker.info(
+            f"Generated {len(entries)} render entries "
+            f"(type_blacklisted: {filtered_type}, blist_blacklisted: {filtered_blist})"
+        )
+
+        _check_disk_space(tracker)
+
+        step_prepare_staging(version_name, core_hash, scope, tracker)
+
+        if entries:
+            step_render(entries, game_root, version_name, core_hash, scope, tracker)
+            step_finalize_dirs(dbf_ids, deleted_ids, tracker)
+        else:
+            tracker.info("No entries to render")
+
+        step_process_regeneration_queue(scope, dbf_ids, tracker)
+
+        step_write_state(version_name, core_hash, tracker)
+
+    finally:
+        conn.close()
+
+    tracker.summary_and_exit()
+
+
+# ── Step helpers ──────────────────────────────────────────────────────────────
+
+def step_get_version(tracker):
+    tracker.info("Connecting to PostgreSQL...")
+    try:
+        conn = get_pg_connection_with_retry(tracker.logger)
+    except (psycopg2.Error, RuntimeError) as e:
+        tracker.fatal(f"PG connection failed: {e}", "card_image 失败", f"PG 连接失败: {e}")
+    return conn
+
+
+def step_get_game_path(tracker):
+    result = paths.game()
+    if paths.is_error(result):
+        tracker.fatal(
+            f"Failed to get game path: {paths.error_message(result)}",
+            "card_image 失败",
+            f"游戏路径获取失败: {paths.error_message(result)}",
+        )
+    tracker.info(f"Game root: {result}")
+    return result
+
+
+def step_check_complete(version_name, core_hash, tracker):
+    """Skip if state.toml version_name + core_hash already matches."""
+    state = read_state(IMAGE_STATE)
+    if (
+        state is not None
+        and state.get("version_name") == version_name
+        and state.get("core_hash") == core_hash
+    ):
+        tracker.info(f"Already exported — version_name={version_name} core_hash={core_hash}")
+        tracker.summary_and_exit()
+
+
+def _get_version_id(conn, version_name, core_hash, tracker):
+    """Look up version_id from PG by version_name + core_hash."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM version WHERE version_name = %s AND core_hash = %s ORDER BY id DESC LIMIT 1",
+            (version_name, core_hash),
+        )
+        row = cur.fetchone()
+        if row is None:
+            tracker.fatal("No version row — run version pipeline first",
+                          "card_image 失败", "version 表为空，请先运行 version 管道")
+        return row[0]
+
+
+def _check_required_columns(conn, tracker):
+    """Verify dynamic columns needed by card_image exist in card_asset_data."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_name = 'card_asset_data'
+              AND column_name IN ('m_name', 'm_noteminiguid')
+        """)
+        existing = {r[0] for r in cur.fetchall()}
+        for col in ("m_name", "m_noteminiguid"):
+            if col not in existing:
+                tracker.fatal(
+                    f"Required column '{col}' not found in card_asset_data — CARD asset schema has changed",
+                    "card_image 失败",
+                    f"card_asset_data 缺少必要列 '{col}'，CARD asset 结构异常",
+                )
+
+
+def step_determine_scope(conn, tracker):
+    state = read_state(IMAGE_STATE)
+    scope, prev_version_id = determine_scope(conn, state, CURRENT_DIR)
+    tracker.info(f"Export scope: {scope.upper()}" +
+                 (f" (prev_version_id={prev_version_id})" if prev_version_id else ""))
+    return scope, prev_version_id
+
+
+def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
+    if scope == "full":
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT m_id FROM card_asset_data WHERE version_id = %s ORDER BY m_id",
+                (version_id,),
+            )
+            dbf_ids = [row[0] for row in cur.fetchall()]
+        tracker.info(f"Full export: {len(dbf_ids)} cards")
+        return dbf_ids, set()
+
+    changed = detect_changes(conn, version_id, prev_version_id)
+    sorted_ids = sorted(changed)
+    tracker.info(f"Incremental: {len(changed)} cards changed: {sorted_ids}")
+
+    # Detect deleted cards (old version has them, new version doesn't)
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
+            EXCEPT
+            SELECT m_id FROM card_asset_data WHERE version_id = %s
+        """, (prev_version_id, version_id))
+        deleted = {row[0] for row in cur.fetchall()}
+    if deleted:
+        tracker.info(f"  (including {len(deleted)} deleted cards)")
+
+    return changed, deleted
+
+
+def step_prepare_staging(version_name, core_hash, scope, tracker):
+    """Prepare staging/ for rendering.
+
+    Checks checkpoint metadata — if version_name + core_hash + scope all match,
+    this is a resume: copy completed batch WebP files from current/ to staging/
+    (so finalize can safely swap current/ → previous/ → staging/ → current/).
+    Otherwise clean slate.
+    """
+    CURRENT_DIR.mkdir(parents=True, exist_ok=True)
+    PREVIOUS_DIR.mkdir(parents=True, exist_ok=True)
+
+    ck = load_checkpoint(CHECKPOINT_PATH, version_name, core_hash, scope)
+    if ck and ck.get("completed"):
+        tracker.info(f"Resuming: {len(ck['completed'])} batches already completed")
+        # Copy completed batch files from current/ to staging/
+        staging_files = set()
+        if STAGING_DIR.exists():
+            staging_files = {p.name for p in STAGING_DIR.glob("*.webp")}
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
+        copied = 0
+        for f in CURRENT_DIR.glob("*.webp"):
+            if f.name not in staging_files:
+                try:
+                    shutil.copy2(str(f), str(STAGING_DIR / f.name))
+                    copied += 1
+                except OSError as e:
+                    tracker.error(f"Failed to copy {f.name} to staging: {e}")
+        if copied > 0:
+            tracker.info(f"Copied {copied} existing WebP files to staging/")
+    else:
+        if STAGING_DIR.exists():
+            for f in STAGING_DIR.glob("*.webp"):
+                f.unlink()
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def step_finalize_dirs(dbf_ids, deleted_ids, tracker):
+    """Move images into place after all batches complete.
+
+    Handles three version-change operations:
+      - 增: staging/ → current/
+      - 改: current/ old → previous/, staging/ new → current/
+      - 删: current/ old → previous/
+    """
+    # All cards whose old version should go to previous/
+    old_set = set(dbf_ids) | deleted_ids
+
+    # Clear previous/ (diff view, not an archive)
+    for f in PREVIOUS_DIR.glob("*.webp"):
+        f.unlink()
+
+    # Move old versions from current/ to previous/
+    moved = 0
+    for dbf_id in old_set:
+        for suffix in ("", "_bgs", "_hero"):
+            src = CURRENT_DIR / f"{dbf_id}{suffix}.webp"
+            dst = PREVIOUS_DIR / f"{dbf_id}{suffix}.webp"
+            if src.exists():
+                try:
+                    shutil.move(str(src), str(dst))
+                    moved += 1
+                except OSError:
+                    shutil.copy2(str(src), str(dst))
+    if moved > 0:
+        tracker.info(f"Moved {moved} old images to previous/")
+
+    # Move staging/ → current/
+    count = 0
+    for f in STAGING_DIR.glob("*.webp"):
+        dst = CURRENT_DIR / f.name
+        try:
+            shutil.move(str(f), str(dst))
+            count += 1
+        except OSError:
+            shutil.copy2(str(f), str(dst))
+    if count > 0:
+        tracker.info(f"Moved {count} new images from staging/ to current/")
+
+    # Clean up staging/
+    try:
+        STAGING_DIR.rmdir()
+    except OSError:
+        pass
+
+
+def step_render(entries, game_root, version_name, core_hash, scope, tracker):
+    dll_path = Path(game_root) / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll"
+
+    if not dll_path.exists():
+        tracker.fatal(
+            f"Assembly-CSharp.dll not found: {dll_path}",
+            "card_image 失败",
+            f"游戏 DLL 不存在: {dll_path}",
+        )
+
+    try:
+        already_injected = check_injection(dll_path)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        tracker.fatal(
+            f"Failed to check injection status: {e}",
+            "card_image 失败",
+            f"注入状态检查失败: {e}",
+        )
+
+    if not already_injected:
+        tracker.info("DLL not injected — running injector")
+        run_injection(game_root, tracker)
+    else:
+        tracker.info("DLL already injected — skipping injection")
+
+    batches = split_batches(entries)
+    tracker.info(f"Split into {len(batches)} batches: "
+                 + ", ".join(f"batch_{i+1}={len(b)}" for i, b in enumerate(batches)))
+
+    total_collected = run_render_loop(
+        batches, game_root, STAGING_DIR, tracker,
+        checkpoint_path=CHECKPOINT_PATH, version_name=version_name,
+        core_hash=core_hash, scope=scope,
+    )
+    tracker.info(f"Render complete: {total_collected} images collected")
+
+
+def step_write_state(version_name, core_hash, tracker):
+    import tomli_w
+    from datetime import datetime, timezone
+
+    webp_count = len(list(CURRENT_DIR.glob("*.webp")))
+
+    state = {
+        "version_name": version_name,
+        "core_hash": core_hash,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "webp_count": webp_count,
+    }
+
+    CURRENT_DIR.mkdir(parents=True, exist_ok=True)
+    with open(IMAGE_STATE, "wb") as f:
+        tomli_w.dump(state, f)
+
+    tracker.info(f"Export state written: webp_count={webp_count}")
+
+
+def step_process_regeneration_queue(scope, dbf_ids, tracker):
+    """Process regeneration_queue.toml after normal rendering completes.
+
+    Full: delete queue file. Incremental: render queued cards not already
+    covered by this pipeline run, then clear the queue.
+    """
+    if scope == "full":
+        delete_queue()
+        tracker.info("Full export — regeneration queue deleted")
+        return
+
+    # incremental
+    queue_ids = read_queue()
+    if not queue_ids:
+        return
+
+    pending = queue_ids - set(dbf_ids)
+    if pending:
+        tracker.info(f"Regeneration queue: {len(pending)} cards to process")
+        regenerate(list(pending), tracker=tracker)
+    else:
+        tracker.info(f"Regeneration queue: all {len(queue_ids)} cards already in this pipeline run")
+
+    # Clear queue (regen.py clear_queue)
+    from src.card_image.regen import clear_queue
+    clear_queue()
+    tracker.info("Regeneration queue cleared")
+
+
+def _clean_batch_logs():
+    """Remove stale player_batch_* logs from logs/card_image/."""
+    if not CARD_IMAGE_LOG_DIR.is_dir():
+        return
+    for f in CARD_IMAGE_LOG_DIR.glob("player_batch_*"):
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def _check_disk_space(tracker):
+    """Fatal if artifacts/ disk has less than MIN_FREE_DISK_GB available."""
+    usage = shutil.disk_usage(ARTIFACTS)
+    free_gb = usage.free / (1024 ** 3)
+    threshold = float(os.environ.get("CARD_IMAGE_MIN_FREE_GB", MIN_FREE_DISK_GB))
+
+    if free_gb < threshold:
+        tracker.fatal(
+            f"Disk space insufficient: {free_gb:.1f} GB free on {ARTIFACTS.drive}, "
+            f"need at least {threshold:.0f} GB",
+            "card_image 失败",
+            f"磁盘空间不足：{ARTIFACTS.drive} 剩余 {free_gb:.1f} GB，需要至少 {threshold:.0f} GB",
+        )
+    tracker.info(f"Disk check OK — {free_gb:.1f} GB free on {ARTIFACTS.drive}")

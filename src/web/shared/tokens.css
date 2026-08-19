@@ -1,0 +1,63 @@
+/* ============================================================
+   tokens.css — 全项目共享视觉令牌
+
+   所有页面必须 import 此文件。颜色/间距/圆角/字体从变量取，禁止硬编码。
+   变量命名全语义化——表达用途而非色值，改色不改名。
+   颜色统一使用 oklch 色彩空间。
+   ============================================================ */
+
+:root {
+  /* ── 颜色：亮色主题（加深羊皮纸） ── */
+  --color-surface:            oklch(0.83 0.06 78);
+  --color-surface-raised:     oklch(0.92 0.04 81);
+  --color-surface-nav:        oklch(0.18 0.03 20);
+  --color-surface-hover:      oklch(0.38 0.05 63 / 0.08);
+  --color-surface-dark:       oklch(0.10 0.02 23);
+
+  --color-text:               oklch(0.38 0.05 63);
+  --color-text-secondary:     oklch(0.55 0.04 71);
+  --color-text-muted:         oklch(0.38 0.05 63 / 0.5);
+  --color-text-inverse:       oklch(1 0 0);
+
+  --color-border:             oklch(0.38 0.05 63 / 0.35);
+  --color-border-subtle:      oklch(0.38 0.05 63 / 0.2);
+
+  --color-accent:             oklch(0.30 0.07 265);
+  --color-accent-highlight:   oklch(0.86 0.15 94);
+
+  /* ── 颜色：状态色 ── */
+  --color-status-new:         oklch(0.58 0.12 140);
+  --color-status-changed:     oklch(0.60 0.13 75);
+  --color-status-error:       oklch(0.55 0.18 25);
+  --color-status-pending:     oklch(0.38 0.05 63 / 0.25);
+
+  /* ── 字体 ── */
+  --font-display:  'Belwe Bold', 'Georgia', serif;
+  --font-body:     'FZLanTingHeiS-B-GB', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono:     'Consolas', 'Courier New', monospace;
+
+  /* ── 字号阶梯 ── */
+  --text-xs:   11px;
+  --text-sm:   13px;
+  --text-base: 14px;
+  --text-md:   16px;
+  --text-lg:   18px;
+
+  /* ── 间距阶梯 ── */
+  --space-xs:  4px;
+  --space-sm:  8px;
+  --space-md:  16px;
+  --space-lg:  24px;
+  --space-xl:  32px;
+
+  /* ── 圆角阶梯 ── */
+  --radius-xs:   6px;
+  --radius-sm:   8px;
+  --radius-card: 10px;
+  --radius-pill: 15px;
+
+  /* ── 阴影 ── */
+  --shadow-card:       0 2px 8px oklch(0.25 0.03 47 / 0.12);
+  --shadow-card-hover: 0 4px 16px oklch(0.25 0.03 47 / 0.2);
+  --shadow-panel:      0 0 40px oklch(0 0 0 / 0.4);
+}

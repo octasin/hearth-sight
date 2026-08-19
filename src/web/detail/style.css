@@ -1,0 +1,607 @@
+/* ============================================================
+   card_detail.css — card detail component (shared by page + drawer)
+
+   Import after tokens.css. All colors/spacing from CSS variables.
+   硬编码颜色统一使用 oklch 色彩空间。
+   ============================================================ */
+
+.card-detail {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Subheader bar inside card-detail ── */
+.card-subheader {
+  padding: 10px 20px;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: oklch(0.74 0.06 75);
+  border-bottom: 1px solid oklch(0.38 0.05 63 / 0.25);
+  flex-shrink: 0;
+}
+
+.card-subinfo {
+  font-family: var(--font-mono);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── Identity chips ── */
+.card-chips {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 8px;
+}
+
+.id-chip {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: var(--text-sm); font-weight: 500;
+  background: oklch(1 0 0 / 0.55);
+  color: var(--color-text);
+  border: 1px solid oklch(0.38 0.05 63 / 0.15);
+}
+
+
+/* ── Stats bar ── */
+.card-stats {
+  display: flex; gap: 16px; flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.stat-item {
+  display: inline-flex; align-items: baseline; gap: 3px;
+}
+
+.stat-val {
+  font-size: var(--text-lg); font-weight: 700;
+  font-family: 'Belwe Bold', var(--font-body);
+}
+
+.stat-label {
+  font-size: var(--text-xs);
+  color: oklch(0 0 0 / 0.55);
+}
+
+/* Image + accordion row */
+.card-detail-row {
+  display: flex; flex: 1; min-height: 0;
+}
+
+/* ── Left: card image + metadata ── */
+.card-detail-image {
+  width: 300px; flex-shrink: 0;
+  padding: 16px;
+  display: flex; flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+.card-detail-image img {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+/* no-image placeholder */
+.card-detail-image .cd-no-img {
+  width: 100%; aspect-ratio: 512/707;
+  border-radius: var(--radius-card);
+  background: oklch(0.38 0.05 63 / 0.08);
+  border: 2px solid oklch(0.38 0.05 63 / 0.12);
+  display: flex; align-items: center; justify-content: center;
+}
+.card-detail-image .cd-no-img span {
+  font-size: var(--text-lg); color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+/* ── Card image carousel ── */
+.cd-img-carousel {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%;
+}
+.cd-img-stage {
+  flex: 1; min-width: 0;
+  position: relative;
+}
+/* In a column context (single image, no carousel), override flex:1 to prevent
+   vertical stretching that pushes version/diff/regen to the bottom */
+.card-detail-image > .cd-img-stage {
+  flex: none; width: 100%;
+}
+.cd-img-stage img {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+/* Variant badge overlay */
+.cd-variant-badge {
+  position: absolute; top: 6px; right: 6px;
+  font-size: 10px; font-weight: 700;
+  color: oklch(1 0 0);
+  background: oklch(0 0 0 / 0.55);
+  padding: 2px 6px; border-radius: var(--radius-xs);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  pointer-events: none;
+}
+/* Navigation arrows */
+.cd-img-nav {
+  flex-shrink: 0;
+  width: 26px; height: 26px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 50%;
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+  font-size: 16px; line-height: 1;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  transition: background .15s, color .15s;
+}
+.cd-img-nav:hover:not(:disabled) {
+  background: oklch(0.38 0.05 63 / 0.15);
+  color: var(--color-text);
+}
+.cd-img-nav:disabled {
+  opacity: .25; cursor: default;
+}
+/* Dots indicator */
+.cd-img-dots {
+  display: flex; justify-content: center; gap: 5px;
+  margin-top: 8px;
+}
+.cd-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--color-border);
+  cursor: pointer;
+  transition: background .15s;
+}
+.cd-dot.active { background: var(--color-text); }
+.cd-dot:hover:not(.active) { background: var(--color-text-muted); }
+
+/* Stats row inside left panel */
+.card-detail-image .stats-row {
+  display: flex; gap: 4px; margin-top: 12px; width: 100%; justify-content: center;
+}
+.card-detail-image .stat-block {
+  width: 56px; text-align: center; padding: 5px 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+}
+.card-detail-image .stat-value { font-size: 16px; font-weight: 700; color: var(--color-text); line-height: 1.2; }
+.card-detail-image .stat-label { font-size: 9px; color: var(--color-text-muted); margin-top: 1px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* Version info inside left panel */
+.card-detail-image .version-row {
+  font-size: var(--text-xs); color: oklch(0.65 0 0);
+  display: flex; flex-direction: column; gap: 2px;
+  margin-top: 4px; width: 100%;
+}
+.card-detail-image .version-row span { font-weight: 500; color: oklch(0.55 0 0); }
+
+/* Status badge */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: var(--radius-pill);
+  font-size: var(--text-xs); font-weight: 700;
+  letter-spacing: 0.5px; align-self: flex-start;
+}
+.status-badge.new { background: oklch(0.90 0.04 145); color: oklch(0.52 0.12 145); }
+.status-badge.changed { background: oklch(0.95 0.02 80); color: oklch(0.55 0.11 75); }
+.status-badge.unchanged { background: oklch(0.97 0 0); color: oklch(0.65 0 0); }
+
+/* Tab panes inside detail-tab-content */
+.cd-pane { display: none; }
+.cd-pane.active { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+
+/* ── Display tab ── */
+.display-sections {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  padding: 24px 28px;
+}
+
+.display-card-name {
+  font-family: 'Belwe Bold', var(--font-display);
+  font-size: 24px; font-weight: 400;
+  color: var(--color-text);
+  margin-bottom: 14px;
+  line-height: 1.3;
+}
+
+.display-chips {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 20px;
+}
+
+.display-chip {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm); font-weight: 500;
+  border: 1px solid oklch(0.38 0.05 63 / 0.12);
+}
+
+/* ── BG races section ── */
+.display-bg-races {
+  margin-bottom: 16px;
+}
+.bg-race-row {
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 5px;
+}
+.bg-race-label {
+  font-size: var(--text-xs); color: var(--color-text-muted);
+  min-width: 56px; flex-shrink: 0;
+}
+
+/* ── Keyword chips ── */
+.display-keywords {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 16px;
+}
+
+.keyword-chip {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm); font-weight: 500;
+}
+
+/* 具有 */
+.keyword-chip.kw-has {
+  background: oklch(0.68 0.12 145 / 0.15);
+  color: oklch(0.52 0.12 145);
+}
+
+/* 引用 */
+.keyword-chip.kw-ref {
+  background: oklch(0.66 0 0 / 0.12);
+  color: oklch(0.45 0 0);
+}
+
+/* 具有+引用 */
+.keyword-chip.kw-both {
+  background: oklch(0.72 0.15 70 / 0.15);
+  color: oklch(0.55 0.13 68);
+}
+
+/* stats — standalone blocks, no section wrapper */
+.display-stats-row {
+  display: flex; gap: 6px; flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.display-stat {
+  width: 72px; text-align: center;
+  padding: 10px 4px;
+  border-radius: var(--radius-sm);
+  background: oklch(0.38 0.05 63 / 0.06);
+}
+
+.display-stat-value {
+  display: block;
+  font-size: var(--text-lg); font-weight: 700;
+  font-family: 'Belwe Bold', var(--font-body);
+  color: var(--color-text); line-height: 1.2;
+}
+
+.display-stat-label {
+  display: block;
+  font-size: var(--text-xs); color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+
+.display-stat-sublabel {
+  display: block;
+  font-size: 10px; opacity: .55;
+  margin-top: 1px;
+}
+
+/* card text — subtle box */
+.display-text-body {
+  background: oklch(0.38 0.05 63 / 0.04);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  font-size: var(--text-md); line-height: 1.7;
+  color: var(--color-text);
+  margin-bottom: 10px;
+}
+
+/* hero power — indented, left accent */
+.display-hero-power {
+  background: oklch(0.38 0.05 63 / 0.03);
+  border-left: 3px solid oklch(0.55 0.13 68 / 0.35);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  margin-left: 8px;
+}
+.display-hero-power-header {
+  display: flex; align-items: baseline; gap: 8px;
+  margin-bottom: 6px;
+}
+.hp-name {
+  font-family: 'Belwe Bold', var(--font-display);
+  font-size: var(--text-md); font-weight: 400;
+  color: var(--color-text);
+}
+.hp-cost {
+  font-size: var(--text-sm); color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
+.display-hero-power-text {
+  font-size: var(--text-md); line-height: 1.7;
+  color: var(--color-text);
+}
+
+/* flavor text — italic, left border */
+.display-flavor {
+  font-style: italic;
+  color: var(--color-text-muted);
+  font-size: var(--text-base);
+  padding: 8px 12px;
+  border-left: 3px solid oklch(0.38 0.05 63 / 0.1);
+  margin-top: 10px;
+  margin-bottom: 20px;
+}
+
+.display-text-meta {
+  font-size: var(--text-xs); color: var(--color-text-muted);
+  margin-top: 8px;
+}
+
+/* card info section — subtle grid at bottom */
+.display-info-section {
+  background: oklch(0.38 0.05 63 / 0.03);
+  border: 1px solid oklch(0.38 0.05 63 / 0.08);
+  border-radius: var(--radius-card);
+  padding: 14px 16px;
+}
+
+.display-info-title {
+  font-size: var(--text-xs); font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  margin-bottom: 10px;
+}
+
+.display-info-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 8px 24px;
+}
+
+.display-info-item { min-width: 0; }
+
+.display-info-label {
+  font-size: var(--text-xs); color: var(--color-text-muted);
+}
+
+.display-info-value {
+  font-size: var(--text-base); font-weight: 500;
+  color: var(--color-text);
+}
+
+/* ── Text fields (text tab) ── */
+.text-fields {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  padding: 12px 16px;
+}
+.text-field { margin-bottom: 16px; }
+.text-field-link {
+  display: block;
+  color: inherit; text-decoration: none;
+  border-radius: var(--radius-xs);
+  transition: background .12s;
+}
+.text-field-link:hover { background: var(--color-surface-hover); }
+.builder-type-name { color: var(--color-text-muted); font-size: var(--text-xs); }
+.text-field-label {
+  font-size: 10px; font-weight: 700; color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+.text-field-value {
+  font-size: var(--text-sm); font-family: var(--font-mono);
+  color: var(--color-text);
+}
+.text-field-pre {
+  font-family: var(--font-mono); font-size: var(--text-sm);
+  background: var(--color-surface-hover); color: var(--color-text);
+  padding: 10px 12px; border-radius: var(--radius-xs);
+  white-space: pre-wrap; overflow-x: auto;
+  line-height: 1.5; margin: 0;
+}
+.text-field-html {
+  font-size: var(--text-base);
+  color: var(--color-text);
+  line-height: 1.6;
+  padding: 10px 12px;
+  background: var(--color-surface-hover);
+  border-radius: var(--radius-xs);
+}
+
+/* Full-width tabs (diff, history): hide left image panel */
+.card-detail-row.cd-wide .card-detail-image {
+  display: none;
+}
+.card-detail-row.cd-wide .card-detail-body {
+  border-left: none;
+}
+
+/* ── Accordion & tag rows — 见 accordion.css ── */
+
+/* ── Card asset data table ── */
+.card-info-table {
+  width: 100%; border-collapse: collapse;
+  font-size: var(--text-base);
+}
+.card-info-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: top;
+}
+.card-info-table .ci-key {
+  color: var(--color-text-muted);
+  width: 240px; min-width: 160px;
+  font-size: var(--text-sm); font-family: var(--font-mono);
+  overflow-wrap: break-word;
+}
+.card-info-table .ci-val {
+  font-family: var(--font-mono); font-size: var(--text-base);
+  word-break: break-all;
+}
+.card-info-group {
+  font-size: var(--text-xs); font-weight: 600;
+  color: var(--color-text-muted);
+  padding: 10px 8px 4px;
+  text-transform: uppercase; letter-spacing: 0.5px;
+}
+
+/* ── Set info table ── */
+.set-name {
+  font-size: var(--text-md); font-weight: 700;
+  margin-bottom: 2px;
+}
+.set-detail-table {
+  width: 100%; margin-top: 8px;
+  font-size: var(--text-base);
+}
+.set-detail-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.set-detail-table .skey {
+  color: var(--color-text-muted); font-size: var(--text-sm);
+  width: 120px; font-family: var(--font-mono);
+}
+
+/* ── Diff section / regen / diff tab — 见 diff.css ── */
+
+/* ── Drawer: hide subheader (drawer has own header) ── */
+.drawer .card-subheader { display: none; }
+
+/* ── Diff tab / entries / stats — 见 diff.css ── */
+
+/* ── History tab (compact table) ── */
+.history-timeline {
+  flex: 1; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  padding: 0;
+}
+
+.history-compact-table-wrap {
+  overflow-x: auto;
+}
+
+.history-compact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.history-compact-table thead {
+  position: sticky; top: 0; z-index: 1;
+}
+
+.history-compact-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding: 6px 10px;
+}
+
+.history-compact-table td {
+  padding: 5px 10px;
+  vertical-align: baseline;
+  border-bottom: 1px solid oklch(0.38 0.05 63 / 0.08);
+}
+
+/* Version block separator */
+.ht-block-break td {
+  border-top: 2px solid var(--color-border);
+}
+
+/* Version cell */
+.ht-ver {
+  white-space: nowrap;
+  vertical-align: top !important;
+  font-size: var(--text-xs);
+  text-align: right;
+  color: var(--color-text);
+  padding-right: 10px !important;
+  border-right: 1px solid var(--color-border-subtle);
+}
+
+.ht-arr {
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+
+/* Source cell */
+.ht-src {
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-weight: 450;
+}
+
+/* Field cell */
+.ht-field {
+  font-family: var(--font-mono, "Cascadia Code", "Fira Code", "JetBrains Mono", Consolas, monospace);
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* Compare cell */
+.ht-compare {
+  width: 100%;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ht-old {
+  color: oklch(0.5 0.04 20);
+}
+
+.ht-new {
+  color: oklch(0.45 0.08 145);
+  font-weight: 500;
+}
+
+.ht-arrow {
+  color: var(--color-text-muted);
+  margin: 0 3px;
+}
+
+.ht-label {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* ── Responsive ── */
+@media (max-width: 600px) {
+  .card-detail { flex-direction: column; }
+  .card-detail-image { width: 100%; flex-direction: row; padding: 12px; gap: 12px; }
+  .card-detail-image .cd-img-stage img { width: 120px; }
+  .card-detail-image .cd-no-img { width: 120px; aspect-ratio: auto; height: 166px; }
+  .cd-img-nav { width: 22px; height: 22px; font-size: 14px; }
+  .card-detail-body { border-left: none; border-top: 1px solid var(--color-border-subtle); }
+  .card-detail-image .stats-row,
+  .card-detail-image .version-row,
+  .card-detail-image .diff-section { display: none; }
+}

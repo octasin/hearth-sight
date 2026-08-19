@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卡牌浏览器 — 炉石卡查</title>
+<link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/layout.css">
+<link rel="stylesheet" href="/web/shared/tabs.css">
+<link rel="stylesheet" href="/web/shared/diff_chip.css">
+<link rel="stylesheet" href="/web/cards/sidebar.css">
+<link rel="stylesheet" href="/web/cards/table.css">
+<link rel="stylesheet" href="/web/cards/chips.css">
+<link rel="stylesheet" href="/web/cards/style.css">
+<link rel="stylesheet" href="/web/shared/card_grid.css">
+<link rel="stylesheet" href="/web/shared/card_drawer.css">
+<link rel="stylesheet" href="/web/shared/race_colors.css">
+<link rel="stylesheet" href="/web/shared/identity_chips.css">
+<link rel="stylesheet" href="/web/detail/accordion.css">
+<link rel="stylesheet" href="/web/detail/diff.css">
+<link rel="stylesheet" href="/web/detail/style.css">
+<style>
+  @font-face {
+    font-family: 'Belwe Bold';
+    src: url('https://hs.res.netease.com/pc/zt/20241016190615/assets/Belwe_Bold_2ac8b634.woff') format('woff');
+    font-weight: normal; font-style: normal;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <button id="sidebar-toggle" class="topbar-toggle" title="视图菜单">&#9776;</button>
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
+  <span class="topbar-title-sep">/</span>
+  <span id="topbar-view-title" class="topbar-view-title">卡牌浏览器</span>
+  <span class="topbar-spacer"></span>
+  <span id="parse-status" class="nav-status"></span>
+</header>
+
+<!-- 侧栏抽屉 -->
+<div id="sidebar-overlay" class="sidebar-overlay">
+  <div class="sidebar-mask" id="sidebar-mask"></div>
+  <nav id="view-sidebar" class="view-sidebar"></nav>
+</div>
+
+<main class="search-main">
+    <!-- 搜索区域（滚动时固定） -->
+    <div class="search-header">
+      <div class="search-row">
+      <div class="search-bar" style="position:relative">
+        <span class="search-icon">&#128269;</span>
+        <input
+          id="search-input"
+          class="search-input"
+          type="text"
+          placeholder="费用:>5&类型:法术 职业:「法师 牧师」"
+          autocomplete="off"
+          autofocus
+        >
+        <div id="ac-dropdown" class="ac-dropdown"></div>
+        <button id="search-btn" class="search-btn" title="搜索">搜索</button>
+      </div>
+      <button id="view-mode-toggle" class="search-mode-toggle" style="display:none" title="切换视图模式">卡图</button>
+      <div class="version-ac-wrap">
+        <input id="version-ac-input" class="version-ac-input" type="text" placeholder="版本…" autocomplete="off">
+        <div id="version-ac-dropdown" class="ac-dropdown"></div>
+      </div>
+      </div>
+
+      <!-- Chip 面板 -->
+      <div id="chip-panel" class="chip-panel"></div>
+
+      <!-- 排序面板 -->
+      <div id="order-panel" class="order-panel">
+        <span class="order-label" style="display:none">排序:</span>
+        <div id="order-chips" class="order-chips"></div>
+        <button id="order-add-btn" class="order-add-btn" title="添加排序">+</button>
+        <div class="order-input-wrap">
+          <input id="order-input" class="order-input" type="text" placeholder="输入字段名…" style="display:none" autocomplete="off">
+          <div id="order-ac-dropdown" class="ac-dropdown"></div>
+        </div>
+      </div>
+
+      <!-- 空状态 -->
+      <div id="empty-hint" class="empty-hint">
+        <div class="empty-hint-title">输入查询语法，实时查看解析结果</div>
+        <div class="empty-hint-body">
+          <div>空格 = OR　　<code>&amp;</code> = AND　　<code>:</code> 限定字段　　<code>!</code> 取反</div>
+          <div><code>「」</code> 字段作用域　　<code>"..."</code> 引号包裹</div>
+        </div>
+        <div class="empty-hint-examples">
+          <span>试试：</span>
+          <a href="?q=火球 寒冰">火球 寒冰</a>
+          <a href="?q=费用:>5&类型:法术">费用:>5&类型:法术</a>
+          <a href="?q=职业:「法师 牧师」">职业:「法师 牧师」</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡图结果 -->
+    <div id="card-grid" class="card-grid"></div>
+  </main>
+
+<!-- 卡牌详情 Drawer -->
+<div class="drawer-overlay" id="drawer-overlay"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-header">
+    <span class="drawer-title" id="drawer-title">卡牌详情</span>
+    <button class="drawer-close" id="drawer-close-btn">&times;</button>
+  </div>
+  <div id="drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
+</div>
+
+<script src="/web/shared/escape.js"></script>
+<script src="/web/shared/card_drawer.js"></script>
+<script src="/web/shared/card_grid.js"></script>
+<script src="/web/detail/diff.js"></script>
+<script src="/web/detail/history.js"></script>
+<script src="/web/detail/component.js"></script>
+<script src="/web/cards/autocomplete.js"></script>
+<script src="/web/cards/sidebar.js"></script>
+<script src="/web/cards/chips.js"></script>
+<script src="/web/cards/table.js"></script>
+<script src="/web/cards/app.js"></script>
+
+</body>
+</html>

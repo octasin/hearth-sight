@@ -1,0 +1,71 @@
+/* ── Identity chip 色板 ──
+   每个 chip 定义 --chip-a / --chip-b（OKLab 色度），
+   亮度 --chip-bg-l / --chip-color-l 集中在 .display-chip 一处，
+   改浅改深只需调这两个数字。 */
+
+/* 基础规则：用自定义属性拼 oklab */
+.display-chip {
+  --_bg: oklab(var(--chip-bg-l, 0.95) var(--chip-a, 0) var(--chip-b, 0));
+  --_color: oklab(var(--chip-color-l, 0.34) var(--chip-a, 0) var(--chip-b, 0));
+  background: var(--chip-bg, var(--_bg));
+  color: var(--chip-color, var(--_color));
+}
+
+/* ── 系列（无 per-label 色，统一金色）── */
+.ic-set {
+  --chip-bg: rgba(200,170,100,.35);
+  --chip-color: inherit;
+  --chip-a: 0; --chip-b: 0;
+}
+
+/* ── 职业 ── */
+.ic-class-死亡骑士 { --chip-a: -0.0603; --chip-b: -0.0485; }
+.ic-class-德鲁伊   { --chip-a:  0.0313; --chip-b:  0.0601; }
+.ic-class-猎人     { --chip-a: -0.0603; --chip-b:  0.0663; }
+.ic-class-法师     { --chip-a:  0.0009; --chip-b: -0.0749; }
+.ic-class-圣骑士   { --chip-a:  0.0415; --chip-b:  0.1109; }
+.ic-class-牧师     { --chip-a: -0.0070; --chip-b: -0.0127; }
+.ic-class-潜行者   { --chip-a:  0.0015; --chip-b: -0.0105; }
+.ic-class-萨满祭司 { --chip-a:  0.0066; --chip-b: -0.0766; }
+.ic-class-术士     { --chip-a:  0.0538; --chip-b: -0.0471; }
+.ic-class-战士     { --chip-a:  0.0985; --chip-b:  0.0586; }
+.ic-class-恶魔猎手 { --chip-a: -0.0979; --chip-b:  0.1385; }
+.ic-class-中立     { --chip-a:  0.0159; --chip-b:  0.0420; }
+
+/* ── 类型 ── */
+.ic-type-英雄     { --chip-a:  0.0075; --chip-b:  0.1313; }
+.ic-type-随从     { --chip-a: -0.0285; --chip-b:  0.0333; }
+.ic-type-法术     { --chip-a: -0.0342; --chip-b: -0.0921; }
+.ic-type-武器     { --chip-a:  0.0629; --chip-b:  0.1038; }
+.ic-type-地标     { --chip-a:  0.0177; --chip-b:  0.0742; }
+.ic-type-英雄技能 { --chip-a:  0.0069; --chip-b:  0.1125; }
+
+/* ── 稀有度 ── */
+.ic-rarity-免费 { --chip-a: 0.0000; --chip-b:  0.0000; }
+.ic-rarity-普通 { --chip-a: 0.0000; --chip-b:  0.0000; }
+.ic-rarity-稀有 { --chip-a: -0.0437; --chip-b: -0.0996; }
+.ic-rarity-史诗 { --chip-a:  0.1448; --chip-b: -0.1317; }
+.ic-rarity-传说 { --chip-a:  0.0327; --chip-b:  0.1233; }
+
+/* ── 种族 ── */
+.ic-race-亡灵 { --chip-a: -0.0603; --chip-b: -0.0485; }
+.ic-race-元素 { --chip-a:  0.0009; --chip-b: -0.0749; }
+.ic-race-机械 { --chip-a:  0.0415; --chip-b:  0.1109; }
+.ic-race-鱼人 { --chip-a:  0.0066; --chip-b: -0.0766; }
+.ic-race-恶魔 { --chip-a:  0.0538; --chip-b: -0.0471; }
+.ic-race-野猪人 { --chip-a: 0.0313; --chip-b:  0.0601; }
+.ic-race-纳迦 { --chip-a: -0.0979; --chip-b:  0.1385; }
+.ic-race-野兽 { --chip-a: -0.0603; --chip-b:  0.0663; }
+.ic-race-龙   { --chip-a:  0.0985; --chip-b:  0.0586; }
+.ic-race-海盗 { --chip-a:  0.0015; --chip-b: -0.0105; }
+.ic-race-图腾 { --chip-a:  0.0000; --chip-b:  0.0000; }
+.ic-race-融合怪 { --chip-a: 0.0000; --chip-b:  0.0000; }
+
+/* ── 法术派系 ── */
+.ic-school-奥术 { --chip-a:  0.0875; --chip-b: -0.0577; }
+.ic-school-火焰 { --chip-a:  0.1142; --chip-b:  0.0874; }
+.ic-school-冰霜 { --chip-a: -0.0764; --chip-b: -0.0452; }
+.ic-school-自然 { --chip-a: -0.1410; --chip-b:  0.1042; }
+.ic-school-神圣 { --chip-a: -0.0237; --chip-b:  0.0729; }
+.ic-school-暗影 { --chip-a:  0.0638; --chip-b: -0.1697; }
+.ic-school-邪能 { --chip-a: -0.1468; --chip-b:  0.1183; }

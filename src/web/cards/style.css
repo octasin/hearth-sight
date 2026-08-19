@@ -1,0 +1,458 @@
+/* search.css — 搜索页面样式 */
+
+/* ── Topbar 上的视图切换 ────────────────────────────────────────────── */
+
+.topbar-toggle {
+  flex-shrink: 0;
+  width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent;
+  color: oklch(1 0 0 / 0.7);
+  font-size: 20px; cursor: pointer;
+  transition: color .15s;
+}
+.topbar-toggle:hover { color: oklch(1 0 0); }
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-mode-toggle {
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s;
+}
+.search-mode-toggle:hover {
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+
+.version-ac-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.version-ac-input {
+  width: 130px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  outline: none;
+}
+.version-ac-input::placeholder {
+  color: var(--color-text-muted);
+}
+.version-ac-input:focus {
+  border-color: var(--color-accent);
+}
+
+.topbar-title-sep {
+  color: oklch(1 0 0 / 0.3);
+  font-size: var(--text-sm);
+  margin: 0 4px;
+  user-select: none;
+}
+
+.topbar-view-title {
+  font-size: var(--text-sm);
+  color: oklch(1 0 0 / 0.8);
+  font-weight: 500;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 表格视图 — 见 table.css ── */
+
+/* ── 排序面板 ──────────────────────────────────────────────────────────── */
+
+.order-panel {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.order-label {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.order-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 2px 3px 10px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  transition: background .1s;
+}
+.order-chip:hover { background: var(--color-surface-hover); }
+
+.order-chip.dragging {
+  opacity: .4;
+}
+.order-chip.drag-over {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.order-chip-field {
+  font-weight: 500;
+  color: var(--color-accent);
+}
+
+.order-chip-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background .1s, color .1s;
+}
+.order-chip-dir:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.order-chip-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .1s, color .1s;
+}
+.order-chip-delete:hover {
+  background: var(--color-status-error);
+  color: oklch(1 0 0);
+}
+
+.order-add-btn {
+  flex-shrink: 0;
+  width: 24px; height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px dashed var(--color-border-subtle);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: background .1s, border-color .1s;
+}
+.order-add-btn:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+}
+
+.order-input-wrap {
+  position: relative;
+  display: inline;
+}
+
+.order-input {
+  width: 140px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  outline: none;
+}
+.order-input:focus {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* ── 主区域 ──────────────────────────────────────────────────────────── */
+
+.search-main {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0 24px 80px;
+}
+
+/* 搜索区域 — 滚动时固定 */
+.search-header {
+  position: sticky;
+  top: 40px;  /* 紧贴 topbar 下方 */
+  z-index: 40;
+  background: var(--color-surface);
+  padding-top: 32px;
+  padding-bottom: 20px;
+}
+
+/* 全宽卡牌网格：自适应列数，无间距 */
+.card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0;
+  margin-top: 12px;
+}
+
+/* ── 搜索栏 ──────────────────────────────────────────────────────────── */
+
+.search-bar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition: border-color .15s, box-shadow .15s;
+}
+.search-bar:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.search-icon {
+  padding: 0 12px;
+  font-size: 16px;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.search-input {
+  flex: 1;
+  padding: 14px 8px 14px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: var(--color-text);
+}
+.search-input::placeholder {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+/* ── 补全下拉 ── */
+
+.ac-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 48px;
+  min-width: 200px;
+  max-width: 360px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-card);
+  max-height: 220px;
+  overflow-y: auto;
+  z-index: 50;
+  display: none;
+}
+.ac-dropdown.show { display: block; }
+
+.ac-dropdown-item {
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  transition: background .1s;
+}
+.ac-dropdown-item:hover,
+.ac-dropdown-item.active {
+  background: var(--color-surface-hover);
+}
+.ac-dropdown-item .ac-name {
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.ac-dropdown-item .ac-type {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+/* ── Chip 面板 & AND 连接符 — 见 chips.css ── */
+
+/* ── 空状态提示 ──────────────────────────────────────────────────────── */
+
+.empty-hint {
+  margin-top: 48px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.empty-hint-title {
+  font-size: var(--text-md);
+  margin-bottom: 16px;
+}
+.empty-hint-body {
+  font-size: var(--text-sm);
+  line-height: 2;
+}
+.empty-hint-body code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--color-surface-raised);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--color-border-subtle);
+}
+.empty-hint-examples {
+  margin-top: 20px;
+  font-size: var(--text-sm);
+}
+.empty-hint-examples a {
+  display: inline-block;
+  margin: 4px 6px;
+  color: var(--color-accent);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--color-accent);
+  transition: border-color .15s;
+}
+.empty-hint-examples a:hover {
+  border-bottom-style: solid;
+}
+
+/* ── 搜索按钮 ────────────────────────────────────────────────────────── */
+
+.search-btn {
+  flex-shrink: 0;
+  margin: 4px;
+  padding: 8px 20px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: var(--color-accent);
+  color: oklch(1 0 0);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background .15s;
+}
+.search-btn:hover {
+  background: oklch(0.25 0.06 265);
+}
+.search-btn:active {
+  background: oklch(0.18 0.05 265);
+}
+
+/* ── 卡图结果 ───────────────────────────────────────────────────────── */
+
+.card-grid {
+  margin-top: 8px;
+  min-height: 120px;
+}
+
+/* hero 视图 — 英雄技能图更大 */
+.card-grid-hero {
+  row-gap: 0;
+  column-gap: 0;
+}
+.card-grid-hero .card-cell {
+  margin: -60px -30px;
+}
+.card-grid-hero .card-cell:hover {
+  transform: none;
+}
+.card-grid-hero .card-cell-image > img:first-child {
+  width: 120%;
+  max-width: 120%;
+  margin-left: -10%;
+}
+.card-grid-hero .card-cell-image .card-cell-hero-power {
+  width: 80%;
+  bottom: -10%;
+  right: -10%;
+}
+
+/* triple 视图 — 3对/行并排 */
+.card-grid.card-grid-triple {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.card-grid-triple .card-cell-image.card-cell-triple {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+}
+.card-grid-triple .triple-base,
+.card-grid-triple .triple-golden {
+  flex: 1;
+  min-width: 0;
+}
+.card-grid-triple .triple-base img,
+.card-grid-triple .triple-golden img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-card);
+}
+
+/* badge 配色 */
+.badge-cost {
+  background: oklch(0.50 0.12 250 / 0.5) !important;
+}
+.badge-type {
+  background: oklch(0.38 0.05 63 / 0.55) !important;
+}
+
+/* ── 状态指示 ────────────────────────────────────────────────────────── */
+
+.nav-status {
+  font-size: var(--text-xs);
+  color: oklch(1 0 0 / 0.45);
+}
+.nav-status.warn {
+  color: var(--color-accent-highlight);
+}
+.nav-status.error {
+  color: var(--color-status-error);
+}
+
+/* ── 后端语义警告 — 见 chips.css ── */

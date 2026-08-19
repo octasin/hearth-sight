@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Asset Editor</title>
+<link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/shared/tokens.css">
+<link rel="stylesheet" href="/web/shared/layout.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+button { font: inherit; cursor: pointer; border: none; outline: none; }
+input, textarea { font: inherit; outline: none; }
+
+@font-face {
+  font-family: 'Belwe Bold';
+  src: url('https://hs.res.netease.com/pc/zt/20241016190615/assets/Belwe_Bold_2ac8b634.woff') format('woff');
+  font-weight: normal; font-style: normal;
+}
+
+/* ── Search bar ── */
+.search-bar {
+  padding: 10px 24px; position: sticky; top: 40px; z-index: 10;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  display: flex; align-items: center; gap: 12px;
+}
+.search-input {
+  width: 100%; max-width: 300px;
+  padding: 6px 12px; border: 1px solid var(--color-border);
+  border-radius: 4px; background: oklch(0.83 0.06 78); font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.search-input:focus { outline: none; border-color: var(--color-accent); }
+.search-count { font-size: var(--text-xs); color: var(--color-text-muted); white-space: nowrap; }
+
+/* ── Table ── */
+.table-wrap { padding: 0 16px 24px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table-layout: auto; }
+thead { position: sticky; top: 40px; z-index: 10; }
+th {
+  text-align: left; padding: 10px 8px;
+  font-size: 10px; font-weight: 700; color: var(--color-text-muted);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  background: var(--color-surface);
+  border-bottom: 2px solid var(--color-border);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+th:hover { color: var(--color-text); }
+th.col-order { width: 50px; }
+th.col-field { width: 140px; }
+th.col-type { width: 90px; }
+th.col-name { width: 120px; }
+th.col-aliases { }
+th.col-desc { }
+
+td { padding: 6px 8px; border-bottom: 1px solid var(--color-border-subtle); vertical-align: middle; }
+tr:hover td { background: var(--color-surface-hover); }
+
+/* read-only columns — same visual weight as editable */
+.cell-ro { font-size: var(--text-sm); }
+.cell-ro.field-key { font-family: var(--font-mono); font-size: var(--text-xs); }
+
+/* editable inputs */
+.cell-input {
+  width: 100%; padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  transition: border-color .15s, background .15s;
+}
+.cell-input:hover { background: var(--color-surface-hover); }
+.cell-input:focus {
+  border-color: var(--color-accent);
+  background: oklch(0.83 0.06 78);
+}
+.cell-input::placeholder { color: var(--color-text-muted); }
+
+/* aliases chips */
+.aliases-cell { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 28px; cursor: text; }
+.chip {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 6px; border-radius: 4px;
+  background: var(--color-surface-hover);
+  border: 1px solid var(--color-border-subtle);
+  font-size: var(--text-xs); line-height: 1.6;
+  white-space: nowrap;
+}
+.chip-remove {
+  cursor: pointer; opacity: .5; font-size: 13px; line-height: 1;
+  padding: 0 1px; color: var(--color-text-muted);
+}
+.chip-remove:hover { opacity: 1; color: var(--color-text); }
+.alias-input {
+  flex: 1; min-width: 60px;
+  padding: 2px 4px; border: none; background: transparent;
+  color: var(--color-text); font-size: var(--text-sm);
+}
+.alias-input:focus { outline: none; }
+
+/* saved flash */
+@keyframes saved-flash { from { background: oklch(0.58 0.12 140 / 0.15); } to { background: transparent; } }
+tr.saved td { animation: saved-flash .6s ease-out; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="topbar-brand" href="/web/index.html">炉石卡查</a>
+  <span class="topbar-spacer"></span>
+  <span class="topbar-subtitle">Card Asset Editor</span>
+</header>
+
+<div class="search-bar">
+  <input class="search-input" id="search" placeholder="搜索字段名…" autofocus>
+  <span class="search-count" id="count"></span>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th class="col-order" data-sort="order">#</th>
+        <th class="col-field" data-sort="field_name">字段</th>
+        <th class="col-type" data-sort="type">类型</th>
+        <th class="col-name" data-sort="name">中文名</th>
+        <th class="col-aliases" data-sort="aliases">别名</th>
+        <th class="col-desc" data-sort="description">描述</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<script src="/web/shared/escape.js"></script>
+<script>
+// ── State ──
+let allFields = [];
+let sortCol = "order";
+let sortDir = "asc";
+let dirtyFields = new Set();
+
+// ── Load ──
+async function load() {
+  const res = await fetch("/api/card-asset-registry");
+  const data = await res.json();
+  allFields = data.fields;
+  render();
+}
+
+// ── Render ──
+function render() {
+  const q = document.getElementById("search").value.toLowerCase();
+  const filtered = allFields.filter(f => {
+    if (!q) return true;
+    return f.field_name.toLowerCase().includes(q) ||
+           (f.name && f.name.toLowerCase().includes(q));
+  });
+  document.getElementById("count").textContent = `${filtered.length} / ${allFields.length}`;
+
+  // Sort (handle aliases as comma-joined for sort)
+  const cmp = (a, b) => {
+    let va, vb;
+    if (sortCol === "aliases") {
+      va = (a.aliases || []).join(",").toLowerCase();
+      vb = (b.aliases || []).join(",").toLowerCase();
+    } else {
+      va = (a[sortCol] != null ? a[sortCol] : "");
+      vb = (b[sortCol] != null ? b[sortCol] : "");
+    }
+    if (typeof va === "number" && typeof vb === "number") return va - vb;
+    va = String(va).toLowerCase();
+    vb = String(vb).toLowerCase();
+    if (va < vb) return -1;
+    if (va > vb) return 1;
+    return 0;
+  };
+  filtered.sort((a, b) => sortDir === "asc" ? cmp(a, b) : cmp(b, a));
+
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = filtered.map(f => {
+    const chipsHtml = (f.aliases || []).map(a =>
+      `<span class="chip">${esc(a)}<span class="chip-remove" data-alias="${esc(a)}">&times;</span></span>`
+    ).join("");
+    return `<tr id="row-${f.field_name}">
+      <td class="cell-ro">${f.order}</td>
+      <td class="cell-ro field-key">${f.field_name}</td>
+      <td class="cell-ro">${f.type}</td>
+      <td><input class="cell-input name-input" data-field="${f.field_name}" value="${esc(f.name)}" placeholder="—"></td>
+      <td><div class="aliases-cell" data-field="${f.field_name}">${chipsHtml}<input class="alias-input" placeholder="+"></div></td>
+      <td><input class="cell-input desc-input" data-field="${f.field_name}" value="${esc(f.description || '')}" placeholder="—"></td>
+    </tr>`;
+  }).join("");
+
+  // Bind chip interactions
+  tbody.querySelectorAll(".aliases-cell").forEach(cell => {
+    const fieldName = cell.dataset.field;
+    const input = cell.querySelector(".alias-input");
+
+    // Remove chip on X click
+    cell.querySelectorAll(".chip-remove").forEach(btn => {
+      btn.addEventListener("click", () => {
+        btn.parentElement.remove();
+        dirtyFields.add(fieldName);
+        saveRow(fieldName);
+      });
+    });
+
+    // Enter to add chip
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const val = input.value.trim();
+        if (!val) return;
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.innerHTML = `${esc(val)}<span class="chip-remove" data-alias="${esc(val)}">&times;</span>`;
+        chip.querySelector(".chip-remove").addEventListener("click", () => {
+          chip.remove();
+          dirtyFields.add(fieldName);
+          saveRow(fieldName);
+        });
+        cell.insertBefore(chip, input);
+        input.value = "";
+        dirtyFields.add(fieldName);
+        saveRow(fieldName);
+      }
+    });
+
+    // Blur on the alias input — if it has text, add it as chip and save
+    input.addEventListener("blur", () => {
+      const val = input.value.trim();
+      if (val) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.innerHTML = `${esc(val)}<span class="chip-remove" data-alias="${esc(val)}">&times;</span>`;
+        chip.querySelector(".chip-remove").addEventListener("click", () => {
+          chip.remove();
+          dirtyFields.add(fieldName);
+          saveRow(fieldName);
+        });
+        cell.insertBefore(chip, input);
+        input.value = "";
+      }
+      if (dirtyFields.has(fieldName)) {
+        saveRow(fieldName);
+      }
+    });
+  });
+
+  // Bind blur auto-save for name + desc inputs
+  tbody.querySelectorAll(".cell-input").forEach(input => {
+    input.addEventListener("blur", () => {
+      const fieldName = input.dataset.field;
+      if (dirtyFields.has(fieldName)) {
+        saveRow(fieldName);
+      }
+    });
+    input.addEventListener("input", () => {
+      dirtyFields.add(input.dataset.field);
+    });
+  });
+}
+
+// ── Save ──
+async function saveRow(fieldName) {
+  const row = document.getElementById(`row-${fieldName}`);
+  if (!row) return;
+  const nameEl = row.querySelector(".name-input");
+  const descEl = row.querySelector(".desc-input");
+  const aliasesCell = row.querySelector(".aliases-cell");
+  if (!nameEl || !aliasesCell || !descEl) return;
+
+  const aliases = [];
+  aliasesCell.querySelectorAll(".chip").forEach(chip => {
+    const text = chip.textContent.replace(/×$/, "").trim();
+    if (text) aliases.push(text);
+  });
+
+  const body = {
+    name: nameEl.value.trim(),
+    aliases: aliases,
+    description: descEl.value.trim(),
+  };
+
+  try {
+    const res = await fetch(`/api/card-asset-registry/${encodeURIComponent(fieldName)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      console.error(`保存 ${fieldName} 失败:`, err.detail || res.status);
+      return;
+    }
+    // Update local state
+    const f = allFields.find(x => x.field_name === fieldName);
+    if (f) {
+      f.name = body.name;
+      f.aliases = body.aliases;
+      f.description = body.description;
+    }
+    dirtyFields.delete(fieldName);
+    row.classList.add("saved");
+    setTimeout(() => row.classList.remove("saved"), 800);
+  } catch (e) {
+    console.error(`保存 ${fieldName} 失败:`, e.message);
+  }
+}
+
+// ── Search (flush dirty before re-render) ──
+document.getElementById("search").addEventListener("input", () => {
+  flushDirty().then(() => render());
+});
+
+// ── Sort (flush dirty before re-render) ──
+document.querySelectorAll("th[data-sort]").forEach(th => {
+  th.addEventListener("click", () => {
+    const col = th.dataset.sort;
+    if (sortCol === col) {
+      sortDir = sortDir === "asc" ? "desc" : "asc";
+    } else {
+      sortCol = col;
+      sortDir = "asc";
+    }
+    flushDirty().then(() => render());
+  });
+});
+
+async function flushDirty() {
+  for (const fn of dirtyFields) {
+    await saveRow(fn);
+  }
+}
+
+// ── Init ──
+load();
+</script>
+</body>
+</html>

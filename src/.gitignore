@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Solo
+.solomd/
+
+# Independent git repos
+pipeline/card_text/renderer/
+
+# macOS
+.DS_Store

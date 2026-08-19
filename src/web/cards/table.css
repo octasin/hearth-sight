@@ -1,0 +1,81 @@
+/* table.css — 表格视图样式 */
+
+.card-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+}
+.card-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 39;
+}
+.card-table th {
+  background: var(--color-surface-nav);
+  color: var(--color-text-inverse);
+  padding: 8px 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  border-right: 1px solid oklch(1 0 0 / 0.1);
+}
+.card-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  color: var(--color-text);
+  vertical-align: top;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+.card-table tbody tr:hover {
+  background: var(--color-surface-hover);
+}
+
+.bc-override {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs);
+  background: oklch(0.78 0.14 85 / 0.35);
+  color: oklch(0.45 0.08 70);
+  font-weight: 700;
+}
+
+.table-load-more {
+  text-align: center;
+  padding: 20px;
+}
+.table-load-more button {
+  padding: 8px 32px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background .15s;
+}
+.turn-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: oklch(0.35 0.01 270 / 0.12);
+  vertical-align: middle;
+}
+.turn-dot.on {
+  background: oklch(0.62 0.18 145);
+  box-shadow: 0 0 4px oklch(0.62 0.18 145 / 0.35);
+}
+.turn-inf {
+  font-size: 14px;
+  font-weight: 700;
+  color: oklch(0.62 0.18 145);
+  vertical-align: middle;
+}
+
+.table-load-more button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
