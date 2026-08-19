@@ -36,4 +36,9 @@
 
 ## 技术栈
 
-（迁移 P2 时填充：Python 版本、PG、启动方式、外部依赖清单）
+- Python ≥3.14（uv 管理；入口 `run/*.cmd` → `src/run/*`，无 entry points）
+- PostgreSQL 18（`D:\app\postgresql`，库名 hearthstone；本地连接 trust 免密，pg_config.toml 无密码）
+- 游戏安装路径经 Battle.net product.db 解析（`src/infra/paths.py`）
+- 服务：`uv run uvicorn src.server.main:app --port 8000`（回环 + X-API-Key 鉴权）
+- 测试：`uv run pytest`（基线：3 条 search hop 失败 + card_text 测试文件收集错误为已知失败）
+- C# 工具链：`dotnet build`（tools/，详见其 AGENTS.md）；`ilspycmd`（full_cs 反编译）

@@ -24,3 +24,5 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["tests"]
+norecursedirs = ["docs/_import", "lab", "artifacts", "backups", "tools"]
