@@ -3,7 +3,7 @@
 Strategy: ``read_queue`` / ``clear_queue`` / ``delete_queue`` operate on
 ``QUEUE_PATH`` which resolves to ``artifacts/card_images/regeneration_queue.toml``.
 An autouse fixture patches ``QUEUE_PATH`` to a ``tmp_path`` file so tests never
-touch the real artifacts directory.  ``_get_current_version_id`` takes a mock
+touch the real artifacts directory.  ``_get_current_version`` takes a mock
 connection and tracker, following the same pattern used in existing card_image tests.
 """
 
@@ -14,7 +14,7 @@ import pytest
 
 import src.card_image.regen as _regen_mod
 from src.card_image.regen import (
-    _get_current_version_id,
+    _get_current_version,
     clear_queue,
     delete_queue,
     read_queue,
@@ -121,10 +121,10 @@ class TestDeleteQueue:
         delete_queue()
 
 
-# ── _get_current_version_id ───────────────────────────────────────
+# ── _get_current_version ───────────────────────────────────────
 
 class TestGetCurrentVersionId:
-    """Tests for _get_current_version_id() — reading latest version id."""
+    """Tests for _get_current_version() — reading latest version id."""
 
     def _make_conn(self, fetchone_result):
         """Build a mock PG connection whose cursor returns *fetchone_result*."""
@@ -135,15 +135,15 @@ class TestGetCurrentVersionId:
         return conn, cur
 
     def test_returns_version_id_when_row_exists(self):
-        """Version table has a row — returns its id."""
-        conn, cur = self._make_conn((5,))
+        """Version table has a row — returns (id, version_name)."""
+        conn, cur = self._make_conn((5, "36.2.2.249896"))
         tracker = MagicMock()
 
-        result = _get_current_version_id(conn, tracker)
+        result = _get_current_version(conn, tracker)
 
-        assert result == 5
+        assert result == (5, "36.2.2.249896")
         cur.execute.assert_called_once_with(
-            "SELECT id FROM version ORDER BY id DESC LIMIT 1",
+            "SELECT id, version_name FROM version ORDER BY id DESC LIMIT 1",
         )
 
     def test_calls_fatal_when_table_empty(self):
@@ -155,7 +155,7 @@ class TestGetCurrentVersionId:
         tracker.fatal.side_effect = SystemExit(1)
 
         with pytest.raises(SystemExit):
-            _get_current_version_id(conn, tracker)
+            _get_current_version(conn, tracker)
 
         tracker.fatal.assert_called_once()
         call_args = tracker.fatal.call_args[0]
