@@ -1,0 +1,336 @@
+# card_image — 卡图导出管道
+
+游戏版本更新后，检测版本变化、确定导出范围、生成 `change_card.json`，启动游戏渲染卡图 WebP。
+
+Python 管道负责：版本检测、范围判断、条目生成、分 batch、游戏启动/监控、崩溃日志、黑名单过滤、重生成队列集成。
+C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card.json` → 逐张调用 CardRenderer → 写 WebP 到指定的临时目录（libwebp P/Invoke）→ 写 checkpoint 文件 → `Application.Quit()`。
+
+> **渲染引擎**：`src/card_image/`（entries.py / render.py / regen.py），管道和手动重生成共享。引擎 spec 见 `specs/infra/card_image.md`。
+>
+> C# DLL 注入、AlphaTool 渲染循环、checkpoint 机制的细节见 `tools/alphatool.md`。
+
+## 输入
+
+| 输入项 | 来源 | 说明 |
+|--------|------|------|
+| PG `card_asset_data` | 最新 + 上一版本 | `dbf_id`、`guid`、`name` |
+| PG `card_set` | 最新 + 上一版本 | `set_id` |
+| PG `card_tag` | 最新 + 上一版本 | tag 对比 |
+| PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
+| `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
+| `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知无法渲染的卡（手动维护，按 dbf_id） |
+| `regeneration_queue.toml` | `artifacts/card_images/regeneration_queue.toml` | 手动坏卡重生成队列（管线增量时顺手修复） |
+| 游戏安装目录 | `infra/paths/` | `paths.game()` → 游戏根目录 |
+
+## 输出
+
+```
+artifacts/card_images/
+├── current/                   # 最新版本全量 WebP（渲染完成后从 staging/ 移入）
+├── previous/                  # 上一版本（仅变更卡 WebP）
+├── staging/                   # 渲染临时目录（管道运行时存在，完成后清空）
+├── state.toml                 # 导出状态
+├── render_blacklist.toml      # 已知崩溃卡
+├── checkpoint.toml            # 断点续导（管道运行时存在，全部完成后删除）
+└── regeneration_queue.toml    # 手动坏卡重生成队列
+```
+
+`current/` 下每个卡图只产出 `.webp`（lossless WebP，由 C# 层 `libwebp` P/Invoke 编码），如 `1234.webp`。
+
+Python 层产出：
+
+| 输出项 | 说明 |
+|--------|------|
+| `change_card.json` | 游戏根目录，待导出卡牌列表 |
+| `state.toml` | `version_name`、`core_hash`、`exported_at`、`webp_count` |
+| `render_blacklist.toml` | 已知崩溃卡（手动维护），管道仅读取过滤 |
+
+---
+
+## 处理流程
+
+### 1. 获取版本信息
+
+从 `version` 表取最新 `version_id` 和 `version_name`。调用 `paths.game()` 获取游戏安装目录，`is_error` → fatal。
+
+无 version 行 → fatal。
+
+### 2. 确定导出范围
+
+查询 PG 中上一不同游戏版本（`version_name` 不同且 `id < current` 的最大 id）。
+
+**全量导出**（full）触发条件：
+- `state.toml` 不存在
+- `card_images/current/` 无 WebP 文件
+- PG 无上一不同游戏版本
+
+全量导出和增量导出共用同一套目录管理逻辑——渲染期间写入 `staging/`，不碰 `current/` 和 `previous/`。全部批次完成后统一交换目录。断点续传重启时 `staging/` + checkpoint 保证已完成批次不丢失。
+
+**增量导出**（incremental）：仅导出有变化的卡。
+
+变化判断（四个维度，全走独立表）：
+- 新卡：`dbf_id` 在上一版本 card_asset_data 中不存在
+- `card_tag` 变化：同 `(dbf_id, tag_id)` 的 `value IS DISTINCT FROM`，或 tag 数量变化
+- `card_text.export_text` 变化（任意 locale 的 IS DISTINCT FROM）
+- `card_asset_data.m_name` 变化（任意 locale 的 IS DISTINCT FROM）
+
+### 2a. 磁盘空间检查
+
+渲染开始前检查 `artifacts/` 所在盘剩余空间。阈值：10 GB（可通过 `CARD_IMAGE_MIN_FREE_GB` 环境变量覆盖）。
+
+低于阈值 → fatal。设计理由：全量导出 + staging/current/previous 三份副本约需 12GB，10GB 是安全底限。不检查其他盘（pagefile / 游戏临时文件可能在其他盘，我们只管产出能不能放下）。
+
+### 3. 生成渲染任务
+
+从 `card_asset_data` 加载卡牌（dbf_id、guid、name），从 `card_set` 加载 set_id，从 `card_tag` 加载全部 tag。跳过无 guid 的卡。
+
+**类型过滤**：跳过以下 card type（tag 202 值）——ENCHANTMENT(6)、GAME_MODE_BUTTON(12)、MOVE_MINION_HOVER_TARGET(22)、PET(45)。同时跳过 `render_blacklist.toml` 中列出的 dbf_id。
+
+渲染参数：
+
+| 条目 | 规则 |
+|------|------|
+| `cardID` | `card_asset_data.m_noteminiguid` |
+| `premium` | `NORMAL`；若 `tag 12=1` 且 `(tag 1440>1 或 set_id=1453)` → `GOLDEN` |
+| `width` / `height` | 固定 512 / 707 |
+| `useHeroStyle` | 见下方 BG 规则 |
+| `useBattlegroundsStyle` | 见下方 BG 规则 |
+| `outName` | `"{dbf_id}"`；HERO 变体 → `"{dbf_id}_hero"`；战棋变体 → `"{dbf_id}_bgs"` |
+| `folder` | `"export/batch_{N}_{<random>}"`（每批独立导出目录，可溯源） |
+| `waitTime` | 0.1；**最后一条 5**（确保最后一张卡渲染完成后再 quit） |
+| `tags` | 该卡的全部 tag：`{tagId: tagValue, ...}` |
+| `dynamic` | `false` |
+| `noChange` | `false` |
+| `export` | `true` |
+
+#### 渲染变体规则（优先级从高到低）
+
+| 优先级 | 条件 | 条目数 | 参数 |
+|--------|------|--------|------|
+| 1 | HERO（tag 202=3） | 2 | 第 1 条 `useHeroStyle: false`；第 2 条 `_hero` 变体，`useHeroStyle: true`。不受 BG 规则影响，不产生 `_bgs` |
+| 2 | set_id = 1453 | 1 | `useBattlegroundsStyle: true`（BG 原生） |
+| 3 | set_id ≠ 1453 且 tag 1440 > 0 | 2 | 第 1 条 `useBGStyle: false`；第 2 条 `_bgs` 变体，`useBGStyle: true` |
+| 4 | 其他 | 1 | `useBattlegroundsStyle: false`，`useHeroStyle: false` |
+
+### 4. 分 batch
+
+条目按 `dbf_id` 分组（同卡变体不拆分到不同 batch），每组 ≤ 1000。若总数 ≤ 1000 则为单 batch。
+
+**幂等保证**：entries 按 dbf_id 排序生成，`split_batches` 使用确定性的贪心分组（按序填充，满 1000 开新批）。同一版本、同一组 dbf_id 始终产出相同的批次划分——同一个 dbf_id 永远落在同一个 batch index。这是 checkpoint 只需记录批次号而无需逐卡记录的前提。若此前提被打破，断点续传将不可靠。
+
+### 5. 准备暂存目录
+
+渲染产出写入 `staging/`，不直接写入 `current/`——保证渲染期间 `current/` 始终完整。
+
+**staging/ 的清理策略**：
+
+先读取 `checkpoint.toml`，对比元数据：
+
+| 字段 | 说明 |
+|------|------|
+| `version_name` | 游戏版本号 |
+| `core_hash` | 游戏 DLL 校验值 |
+| `scope` | `"full"` 或 `"incremental"` |
+
+- 三者全部匹配 → **续传**，保留 `staging/`（已完成批次的 WebP 不丢）
+- 任一不匹配或 checkpoint 不存在 → **新跑**，清空 `staging/`
+
+checkpoint.toml 完整格式：
+
+```toml
+version_name = "36.0.0.245258"
+core_hash = "a1b2c3d4e5f6..."
+scope = "full"
+completed = [0, 1, 2, 3]
+missing = ["63476", "63476_hero"]
+
+[[crash_retry]]
+rendering = []
+unrendered = ["12345", "12346"]
+
+[[crash_retry]]
+rendering = ["111458"]
+unrendered = ["111459", "111460"]
+```
+
+### 6. 渲染循环
+
+**断点续导**：启动时加载 `checkpoint.toml`，元数据匹配后跳过 `completed` 中的批次。每个批次只要有产出（`collected > 0`）就原子写入 checkpoint——不要求 100% 收集。
+
+**常规批次完成后**，将 `crash_retry` 中的卡编为队尾批次：
+- `rendering` → 逐卡隔离（每张一个 mini batch）
+- `unrendered` → 打包重试
+
+队尾批次同样走渲染循环 + checkpoint 写入。完成后仍未产出 → 移入 `missing`。
+
+**checkpoint 写入时机**：每个批次处理完后立即写（原子 `os.replace`），不等到整轮结束。蓝屏/断电最差丢当前批次中已收集但未写 checkpoint 的那部分。
+
+所有批次 + 队尾重试全部完成后，删除游戏根目录下 `export/` 目录。
+
+对每个 batch：
+1. 若在 checkpoint 中 → SKIP
+2. 创建 `export/batch_{N}_{random}/` 为本次导出目录（`N` 为批次号 1-based，`random` 为随机值防冲突）
+3. 写入 `change_card.json` 到游戏根目录（`folder` 字段 = 本次导出目录路径，最后一条 `waitTime=5`）
+4. 启动游戏：`Hearthstone.exe -offline -launch -autoexport -export-delay 10`，超时 600s
+5. 收集 WebP：导出目录下 `*.webp` → `artifacts/card_images/staging/`，之后删除导出目录
+6. 崩溃检测：检查临时目录下 `checkpoints/` 残留文件
+   - 无 `checkpoints/` 目录 → **startup_crash** → fatal
+   - 有残留 → 残留文件 = `rendering`，批次其余未收集 = `unrendered` → 写入 `crash_retry`
+   - 无残留但游戏 crash → 整批未收集 = `unrendered` → 写入 `crash_retry`
+   - 无 crash → 未收集的 = 无资源 → 直接写入 `missing`
+7. **更新 checkpoint**：若 `collected > 0`，将本批次索引写入 `completed`，按上述分类写入 `missing` 或 `[[crash_retry]]`，原子写入 `checkpoint.toml`
+8. 缺失 WebP 或 crash 时，保存 `Player.log` 和 `Player-prev.log` 到 `logs/pipeline/player_batch_{N}_{tag}.log`（tag 为 `crash` 或 `missing{count}`）。两个文件均位于 `%USERPROFILE%/AppData/LocalLow/Blizzard Entertainment/Hearthstone/`——prev 保存的是上一次启动的日志，崩溃现场可能在 prev 中
+9. 清理 `change_card.json`
+10. 批次间等待 10s
+
+### 7. 目录交换
+
+全部批次完成后，将渲染产出从 `staging/` 合并到 `current/`。覆盖三种版本变更操作：
+
+| 操作 | `previous/` | `current/` |
+|------|------------|-----------|
+| 增（新卡） | 无旧版 | staging/ 新版 |
+| 改（变化卡） | current/ 旧版 | staging/ 新版 |
+| 删（移除卡） | current/ 旧版 | 无 |
+
+步骤：
+
+1. 清空 `previous/`
+2. 将操作卡的旧版 WebP 从 `current/` → `previous/`。操作卡集合 = 变更卡 + 删除卡（增量导出时额外查询旧版本有、新版本无的 dbf_id）。full export 时集合即全量 dbf_ids，效果等同全部旧卡移入 `previous/`
+3. 将 `staging/` 下所有 WebP 移入 `current/`
+4. 删除 `staging/` 目录
+
+若 entries 为空（增量导出无变化），跳过本步骤，`current/` 和 `previous/` 保持不动。
+
+### 7a. 重生成队列处理
+
+处理 `regeneration_queue.toml` 中的坏卡。
+
+**Full 时**：直接删除 `regeneration_queue.toml`。全量已重建，队列无意义。
+
+**Incremental 时**：
+
+```
+1. 读 regeneration_queue.toml → queue_ids
+2. queue_ids -= dbf_ids  # 剔除已在增量中重渲的卡
+3. if queue_ids:
+      从 src.card_image.regen import regenerate
+      regenerate(list(queue_ids))  # 渲染 → 直接覆盖 current/
+4. 清空队列（ids = []）
+```
+
+`regenerate()` 不经过 `step_finalize_dirs`——直接将渲染产出从 staging/ 搬到 current/，不碰 previous/。坏图被覆盖不进入 diff 视图。
+
+队列中的卡如果在当前版本已删除（PG 中无对应 dbf_id），`load_cards()` 自然跳过——不在队列中去重。
+
+队列文件不存在或 ids 为空 → 跳过此步骤。
+
+### 8. 崩溃处理
+
+游戏崩溃时，AlphaTool 的 checkpoint 机制已在 `export/checkpoints/` 中留下精确现场：
+
+- **launch_failure**：`subprocess.Popen` 返回 None（exe 不存在、权限被拒、反病毒拦截）→ **fatal**。不可自愈，不应重试
+- **startup_crash**：游戏启动但 `checkpoints/` 目录不存在 → 注入器可能破坏了启动流程 → **fatal**
+- 游戏起来了但崩：按 `checkpoints/` 残留文件数量决定
+
+崩溃批次中未收集的卡拆为两组，写入 `checkpoint.toml` 的 `[[crash_retry]]`：
+
+| 组 | 来源 | 处理 |
+|----|------|------|
+| `rendering` | checkpoint 残留文件 | **不重试**——可能是肇事卡，留给人工介入 |
+| `unrendered` | 批次内其余未收集的卡 | 被连累的，打包重试 |
+
+**收敛流程**：
+
+checkpoint 每次写入均为**全量覆盖**（tomli_w），不存在追加或旧条目不清理的问题。
+
+1. 所有常规批次跑完后，若 `crash_retry` 中存在 `unrendered` → **先将该 `unrendered` 从 checkpoint 中清空**（这些卡即将进入队尾批次，清空后若蓝屏则 pipeline 重跑时会当作未完成批次重新渲染，不丢数据），然后编为队尾批次打包重试
+2. 重试成功 → 不作额外操作（`unrendered` 已在步骤 1 清空）
+3. 重试崩溃：
+   - 能定位肇事卡（checkpoint 残留）→ 肇事卡写入新的 `rendering`，其余 `unrendered` 留空（下次收敛继续）或重新编入队尾
+   - 无法定位 → 全体进 `rendering`
+4. 回到步骤 1，直到所有 `crash_retry` 的 `unrendered` 均为空
+
+**收敛后**：
+- 若存在 `rendering` → **不删除 `checkpoint.toml`**，留给人工介入排查肇事卡
+- 若 `rendering` 全空 → 正常删除 checkpoint
+
+**收敛后**：
+- 若存在 `rendering` → **不删除 `checkpoint.toml`**，留给人工介入排查肇事卡
+- 若 `rendering` 全空 → 正常删除 checkpoint
+
+```toml
+[[crash_retry]]
+rendering = ["111458"]
+unrendered = ["111459", "111460"]
+
+[[crash_retry]]
+rendering = []
+unrendered = ["12345", "12346", "12347"]
+```
+
+注意不存在 `batch_index`——`crash_retry` 只关心哪些卡要隔离、哪些要重试，不关心来源批次。
+
+### 8a. render_blacklist.toml — 已知无法渲染的卡
+
+手动维护的排除列表。部分卡牌因资源缺失、引擎 bug 等原因永远无法渲染，将其 `dbf_id` 加入此列表，管道在 `generate_entries()` 中跳过。
+
+**格式**：
+
+```toml
+[[entries]]
+dbf_id = 67890
+
+[[entries]]
+dbf_id = 12345
+```
+
+**生命周期**：
+
+- 纯手动管理——管道仅读取，不自动写入
+- 版本更新后条目不清除（若某卡在新版本中已修复，手动移除即可）
+- 不存在 `status` 字段（在列表里就是排除，不在就是不排除）
+
+### 9. 汇总缺失文件
+
+所有批次完成后，从 checkpoint 读取 `missing` 列表，逐条 log error（含 `outName`），汇总输出缺失总数。之后删除 `checkpoint.toml`。
+
+这些 error 在 `card_image.log` 和 pipeline summary 中可见，供后续人工二次处理（排查原因、手动补渲、加入黑名单等）。
+
+### 10. 写入状态
+
+```toml
+version_name = "36.0.0.245258"
+core_hash = "a1b2c3d4e5f6..."
+exported_at = "2026-07-07T12:00:00+00:00"
+webp_count = 31830
+```
+
+## 注入检测
+
+Pipeline 在渲染前检查游戏 DLL 是否已包含 AlphaTool：
+
+```python
+data = open(dll_path, 'rb').read()
+is_injected = b'A\x00l\x00p\x00h\x00a\x00T\x00o\x00o\x00l\x00' in data
+```
+
+未注入 → 部署 `AlphaToolRuntime.dll` 到游戏根目录 + 调用 `injector.exe <游戏DLL>` 注入 Bootstrap。注入失败 → fatal。
+
+## 日志
+
+日志写入 `logs/pipeline/card_image.log`。fatal 级别弹出 toast 通知。
+
+## 与其他资产的关系
+
+| 上游资产 | 使用方式 |
+|----------|---------|
+| `pipeline/backup/` | 游戏文件快照 |
+| `pipeline/version/` | 版本检测 |
+| `pipeline/card_asset_data/` | dbf_id、guid、卡名 |
+| `pipeline/card_tag/` | tag 加载 + 增量对比 |
+| `pipeline/card_text/` | export_text 增量对比 |
+| `pipeline/card_snapshot/` | 顺序锁（卡图在快照之后） |
+| `pipeline/tag_registry/` | 顺序锁 |
+| `pipeline/set_registry/` | 顺序锁 |
+| `infra/paths/` | 游戏安装目录 |

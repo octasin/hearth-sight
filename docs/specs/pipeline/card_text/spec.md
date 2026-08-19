@@ -1,0 +1,137 @@
+# card_text — 文本渲染与导入
+
+从 `card_asset_data` 读取卡牌原始数据，用 card_text_renderer 渲染描述文本，写入 `card_text` 表。
+
+> **前置依赖**：
+> - `pipeline/version/` — version 行必须已存在
+> - `pipeline/card_asset_data/` — card_asset_data 必须有同版本数据
+> - `pipeline/card_tag/` — card_tag 必须有同版本数据（渲染时 tag 值替换）
+> - `pipeline/card_counterpart/` — 顺序锁（确保 card_counterpart 先写入）
+> - `pipeline/card_related/` — 顺序锁（确保 card_related 先写入）
+
+## 输入
+
+| 输入项 | 来源 | 说明 |
+|--------|------|------|
+| `card_asset_data` | PG | 最新 `version_id` 的全部卡牌数据（`m_textInHand`、`m_cardTextBuilderType`、`m_noteMiniGuid`） |
+| `card_tag` | PG | 最新 `version_id` 的全部 tag 数据（用于渲染时 tag 值替换） |
+| card_text_renderer | `src/pipeline/card_text/renderer/` | 各 builder type 的 Python 实现 |
+
+> card_text_renderer 负责将 `m_textInHand` 模板解析为可读文本（`$1`/`$2` 占位符替换、`<b>` 标签处理、引用链展开）。其实现细节不在本 spec 范围内——此处只定义管道的输入输出契约。
+
+## 输出 — card_text 表
+
+表结构见 `specs/schema/pg/card_text.md`。每卡一行，14 locale 的渲染文本内联为 `locale_text` 复合列。
+
+**设计决策**：
+- `text_builder_type` 冗余存储：此值已存于 `card_raw.data.CARD.m_cardTextBuilderType`，但冗余一列可避免 JSONB 深层取值，便于按 type 批量查询
+- 空文本用 `''` 而非 NULL：部分卡某些 locale 无文本，统一用空字符串避免 NULL 检查
+- `ON DELETE CASCADE`：card_asset_data 行被删除时自动清理对应 text
+- locale 维度从行变为列：14 locale × 4 文本类型（raw/html/plain/export）= 4 个 `locale_text` 复合列，每卡一行
+
+## 14 种 locale
+
+```
+enUS, deDE, esES, esMX, frFR, itIT, jaJP, koKR, plPL, ptBR, ruRU, thTH, zhCN, zhTW
+```
+
+索引顺序与 `pipeline/card_raw/` 中多语言字段展开一致，对应 `locale_text` composite type 的 field 顺序。
+
+---
+
+## 处理流程
+
+管道入口根据 C# builder 文件是否变更（`cs_changed` 标志，由 `tools/decompile.md` 检测）分为两条路径：
+
+- **cs_changed=False（常规路径）**：Step 3-6，直接 DELETE + INSERT 渲染文本
+- **cs_changed=True（codegen 路径）**：先走 `tools/codegen.md` 的自动修改渲染器流程（git 基线 → ccb 修改 → importlib.reload → diff → HTML 报告），再走常规渲染
+
+以下描述常规路径各步骤。
+
+### 1. 连接 PG 并建表/分区
+
+创建 `locale_text` composite type（如不存在），创建 `card_text` 分区父表及 trigram 索引。DDL 见 `schema/pg/card_text.md`。
+
+在写入前确保当前版本的分区存在：
+
+```sql
+CREATE TABLE IF NOT EXISTS card_text_v{version_id}
+    PARTITION OF card_text FOR VALUES IN ({version_id});
+```
+
+### 2. 获取 version_id
+
+通过 `get_current_version()` 计算 `version_name + core_hash`，在 PG `version` 表中查找对应的 `id`。无匹配 → fatal。
+
+### 3. 验证 card_asset_data 数据
+
+验证 `card_asset_data` 存在必要列（`m_textinhand`、`m_cardtextbuildertype`、`m_noteminiguid`），且同版本有数据行。缺列或缺数据 → fatal。
+
+### 4. 反编译变更检测
+
+从 `full_cs` 提取 builder `.cs` 文件，对比上次快照的 git diff。有变动则触发 codegen 路径（见 `tools/codegen.md`），无变动走常规路径。
+
+### 5. 渲染并写入
+
+整个 DELETE + INSERT 包在一个事务中：
+
+```python
+BEGIN;
+DELETE FROM card_text WHERE version_id = %s;
+
+for each (version_id, dbf_id) in card_asset_data WHERE version_id = latest:
+    text_builder_type = card_data["CARD"].get("m_cardTextBuilderType", 0)
+
+    # 为 14 locales 分别渲染，收集结果
+    raw_texts = {loc: card_data["CARD"].get("m_textInHand", {}).get(loc, "") for loc in LOCALES}
+    html_texts = {}
+    for loc in LOCALES:
+        try:
+            html_texts[loc] = build_text(card_data, loc)
+        except Exception:
+            html_texts[loc] = raw_texts[loc]  # 降级：用原文
+            log error
+
+    plain_texts = {loc: _normalize_newlines(strip_html_tags(html_texts[loc])) for loc in LOCALES}
+    export_texts = {loc: brace_escape(html_texts[loc]) for loc in LOCALES}
+
+    # 构建 4 个 locale_text 复合值，INSERT 一行
+    INSERT INTO card_text (version_id, dbf_id, text_builder_type,
+                           raw_text, html_text, plain_text, export_text)
+    VALUES (%s, %s, %s,
+            ROW(...)::locale_text, ROW(...)::locale_text,
+            ROW(...)::locale_text, ROW(...)::locale_text)
+
+COMMIT;
+```
+
+每卡产出一行，14 locale 的文本分别编入 4 个 `ROW(…)::locale_text` 值。
+
+**四个文本列的处理差异**：
+
+| 列 | 处理 |
+|----|------|
+| `raw_text` | 原始 `m_textInHand`，不做任何处理 |
+| `html_text` | `build_text()` 产物，换行归一化为空格（`\n` → ` `） |
+| `plain_text` | `html_text` 去 HTML 标签，换行归一化 |
+| `export_text` | `html_text` 做 brace escape（`{NAME}` → `{{NAME}}`），**保留**换行（供 AlphaTool 使用） |
+
+> `_normalize_newlines` 只应用于 `html_text` 和 `plain_text`（展示/搜索用途）。`export_text` 保留原始换行——AlphaTool 需要 `\n` 来正确处理卡牌描述的换行。
+
+## 日志与错误处理
+
+日志写入 `logs/pipeline/card_text.log`。fatal 级别弹出 toast 通知。重复运行跳过仅写日志，不弹通知。
+
+| 级别 | 场景 |
+|------|------|
+| **fatal** | version 表无数据 / card_asset_data 无同版本数据 / 必要列缺失 / PG 连接失败 |
+| **error** | 单卡单 locale 渲染失败（降级用原文） / 卡牌缺少 `CARD` 或 `m_textInHand` |
+
+所有 error 降级后管道继续，结束时累计 error 数 > 0 则 exit code ≠ 0。
+
+## 边界情况
+
+- **某卡某 locale 无文本**：`m_textInHand[locale]` 为空字符串或不存在 → `html_text`/`plain_text`/`export_text` 均为 `''`
+- **card_text_renderer 实现不完整**：仅有 `default_0` 时，`text_builder_type` 仍写卡牌实际值，`html_text` 按 `default_0` 渲染。后续补充 builder 后重跑即可修正
+- **重复运行**：DELETE + INSERT 在同一事务，幂等覆盖
+- **locale 列表变更**：若游戏新增或删除语言，需同步更新管道中的 locale 列表
