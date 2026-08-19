@@ -1,17 +1,22 @@
-# TODO
+# TODO — 任务队列与开放问题
 
-## 迁移（当前阶段）
+规则（`scripts/verify_repo.py` 强制）：
 
-按 `docs/_import/migration-plan-v1.md` 执行：
+- 只装两类：**任务**（一句话 + 完成判据，说得清的）/ **开放问题**（一句话问题 + 卡在哪）。
+  说不清的任务不是任务——降级为问题，或去 `lab/` 开实验（NOTES 的 `## 目的` 就是"搞清楚它"）。
+- 每条以 `YYYY-MM-DD` 开头；超过 6 周未清即校验失败（删除 / 重写续命 / 转 lab 实验）。
+- 禁止已完成勾选标记，完成即删整行——git 是历史，这里是队列不是奖杯陈列。
+- 进度与状态不归这里：系统现状在 specs，过程在 git log，实验在 lab。
+- 行数预算 60，超了就裁决优先级。
 
-- [ ] P0 骨架（本提交）
-- [ ] P1 密钥改造：pg_hba 本地 trust + check_pg.cmd 去密码 + pg_config 置空；
-      安装 pre-commit 钩子（`git config core.hooksPath .githooks`）
-- [ ] P2 迁移：subtree 吸收 src/tests/specs/tools-src → 轻量复制 → 重量移动 → 路径修正
-- [ ] P3 验证：测试基线比对（6 条已知失败一致）+ 管线干跑 + web 冒烟
-- [ ] P4 记忆回填：`docs/_import/` 收割蒸馏 + decisions 回填 + notes 更新
-- [ ] P5 改造：W3 清单逐项（card_text 去 ccb、工具链正式化…）
+## 任务
+
+- 2026-08-19 P1 密钥改造：pg_hba 本地 trust + check_pg.cmd 去密码 + pg_config 置空 + 安装 pre-commit 钩子
+- 2026-08-19 P2 迁移：subtree 吸收四仓库 → 轻量复制 → 重量移动 → 硬编码路径修正（3 处）
+- 2026-08-19 P3 验证：测试基线比对（6 条已知失败一致）+ 管线干跑 + web 冒烟
+- 2026-08-19 P4 记忆收割：`~/.claude` memory 415 篇冷冻入 `_import/`，按活跃度分批蒸馏
+- 2026-08-19 P5 改造：W3 清单逐项（card_text 去 ccb / sql apply 脚本 / 工具链正式化 / registry 读回校验…）
 
 ## 开放问题
 
-见迁移计划第 5 节 Q1–Q10。
+- 2026-08-19 Q1/Q2/Q4/Q6-Q9 未定案（副本收编、hsdata-output、quality gate、knowledge/game、

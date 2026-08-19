@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import re
 import subprocess
 import sys
@@ -33,6 +34,35 @@ def check_context_budgets(root: Path) -> list[str]:
         n = len(path.read_text(encoding="utf-8").splitlines())
         if n > budget:
             errors.append(f"{rel}: {n} 行超出预算 {budget}——内容下沉到 specs/decisions，入口只留地图")
+    return errors
+
+
+# TODO 队列机制：带日期条目、6 周保鲜、禁勾选残留、行数预算
+TODO_LINE_BUDGET = 60
+TODO_MAX_AGE_DAYS = 42
+TODO_ENTRY_RE = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})\s+\S")
+
+
+def check_todo(root: Path) -> list[str]:
+    errors: list[str] = []
+    path = root / "TODO.md"
+    if not path.is_file():
+        return errors
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if len(lines) > TODO_LINE_BUDGET:
+        errors.append(f"TODO.md: {len(lines)} 行超出预算 {TODO_LINE_BUDGET}——裁决优先级，删或转 lab")
+    today = _dt.date.today()
+    for i, line in enumerate(lines, 1):
+        if "[x]" in line:
+            errors.append(f"TODO.md:{i}: 完成即删整行，禁止 [x] 勾选残留（git 是历史，这里不是奖杯陈列）")
+        m = TODO_ENTRY_RE.match(line)
+        if m:
+            entry_date = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            age = (today - entry_date).days
+            if age > TODO_MAX_AGE_DAYS:
+                errors.append(
+                    f"TODO.md:{i}: 条目已 {age} 天（上限 {TODO_MAX_AGE_DAYS}）——删除 / 重写续命 / 转 lab 实验"
+                )
     return errors
 
 
@@ -137,6 +167,8 @@ def main() -> int:
     for e in check_lab_structure(root):
         errors.append(f"FAIL {e}")
     for e in check_context_budgets(root):
+        errors.append(f"FAIL {e}")
+    for e in check_todo(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率
