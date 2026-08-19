@@ -16,6 +16,25 @@ TIMESTAMP_NAME_RE = re.compile(r"\d{8}(T\d+)?$|\d{8}T\d+")
 DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".cmd", ".bat", ".exe"}
 
+# 入口文件行数预算（pika 有界加载的机制化）：入口是地图不是堆场，超标内容下沉 specs/decisions
+LINE_BUDGETS = {
+    "AGENTS.md": 100,
+    "docs/AGENTS.md": 150,
+    "lab/AGENTS.md": 120,
+}
+
+
+def check_context_budgets(root: Path) -> list[str]:
+    errors: list[str] = []
+    for rel, budget in LINE_BUDGETS.items():
+        path = root / rel
+        if not path.is_file():
+            continue
+        n = len(path.read_text(encoding="utf-8").splitlines())
+        if n > budget:
+            errors.append(f"{rel}: {n} 行超出预算 {budget}——内容下沉到 specs/decisions，入口只留地图")
+    return errors
+
 
 def check_docs_hygiene(root: Path) -> list[str]:
     errors: list[str] = []
@@ -57,8 +76,22 @@ def check_lab_structure(root: Path) -> list[str]:
             continue
         if not DATE_PREFIX_RE.match(entry.name):
             errors.append(f"lab/{entry.name}: 实验目录必须带日期前缀 YYYY-MM-DD-<topic>")
-        elif not (entry / "NOTES.md").is_file():
-            errors.append(f"lab/{entry.name}: 缺少 NOTES.md（目的/假设/过程/结论/去留决定）")
+        else:
+            notes = entry / "NOTES.md"
+            if not notes.is_file():
+                errors.append(f"lab/{entry.name}: 缺少 NOTES.md（目的/假设/过程/结论/去留决定）")
+            else:
+                text = notes.read_text(encoding="utf-8")
+                if not re.search(r"^## 目的\s*$", text, re.MULTILINE):
+                    errors.append(f"lab/{entry.name}/NOTES.md: 缺少 `## 目的` 节")
+                # pika 验证者独立性的结构化：实验关闭（写了去留）必须同时给出验证证据
+                if re.search(r"^## 去留\s*$", text, re.MULTILINE) and not re.search(
+                    r"^## 验证\s*$", text, re.MULTILINE
+                ):
+                    errors.append(
+                        f"lab/{entry.name}/NOTES.md: 已有 `## 去留` 但缺 `## 验证`——"
+                        f"promote/archive 必须附验证证据（测试/diff/报告），不写即视为未验证"
+                    )
     return errors
 
 
@@ -96,12 +129,14 @@ def main() -> int:
     if r.returncode != 0:
         errors.append("decisions 校验未通过（详见上方 FAIL 行）")
 
-    # 2. docs / notes / lab 卫生
+    # 2. docs / notes / lab 卫生 + 入口行数预算
     for e in check_docs_hygiene(root):
         errors.append(f"FAIL {e}")
     for e in check_notes_hygiene(root):
         errors.append(f"FAIL {e}")
     for e in check_lab_structure(root):
+        errors.append(f"FAIL {e}")
+    for e in check_context_budgets(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率
