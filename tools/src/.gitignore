@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+
+# Published binaries
+publish/
+*.exe
+*.dll
+*.pdb
+
+# Solo
+.solomd/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.idea/
+.vs/
+*.csproj.user
+*.user
