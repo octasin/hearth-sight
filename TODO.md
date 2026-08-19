@@ -20,3 +20,4 @@
 ## 开放问题
 
 - 2026-08-19 Q1/Q2/Q4/Q6-Q9 未定案（副本收编、hsdata-output、quality gate、knowledge/game、
+  tag_code_refs、迁移时机）——推荐答案见迁移计划第 5 节，逐条定案后删行
