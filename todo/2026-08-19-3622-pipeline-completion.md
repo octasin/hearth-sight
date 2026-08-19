@@ -2,19 +2,18 @@
 type: task
 created: 2026-08-19
 ---
-# 36.2.2 管线补全运行（陪同执行，不无人值守）
+# 36.2.2 card_image 补全导出（陪同执行）
 
 ## 目标
 
-旧仓库停在 card_text 的 ccb 环节，36.2.2 后半程未完成。在新仓库补全运行；
-card_text 的 builder 移植按新决定人工/陪同进行（不跑无人值守 ccb）。
+card_text 36.2.2 已完成（35713 行，门禁放行基线前滚，六槽移植就绪）；
+剩余 card_image 增量导出——图面文字烙新端口文本，需陪同（游戏渲染）。
 
 ## 判据
 
-card_text 以显式决定的 renderer 版本完成 36.2.2 渲染入库；card_snapshot / tag_registry /
-card_image 增量跑完；卡图增量正常产出；全程无 ccb 无人值守调用。
+端口新鲜度三查通过；增量渲染完成且 runs/ 摘要落盘；判变命中的卡含
+type 31 任务卡（若有）；全程无 ccb；证据按 v36.2.2/<run>/ 寻址。
 
 ## 关联
 
-docs/decisions/implemented/architecture/2026-08-19-no-unattended-ai-in-pipeline.md；
-docs/_import/migration-plan-v1.md W3（builder 注册表方案可在本次首演）
+todo 卡片 2026-08-19 原"管线补全"卡的 card_text 部分已于 2026-08-20 完成（提交 9343be7）
