@@ -1,0 +1,206 @@
+# card_text builder 移植覆盖注册表——人工维护，管线只读。
+#
+# [metadata] 为人工移植确认位：attended 移植完成并验证后，把 ported_for_version /
+# ported_core_hash 更新为当前游戏版本。card_text 管线据此放行并前滚 card_text_cs 基线；
+# card_image / regen 在导出前校验无 pending 差异（端口新鲜度不变量）。
+#
+# status:
+#   ported      = renderer/BUILDERS 有对应实现
+#   fallback    = 无实现，渲染时回退 type 0（通用处理）
+#   unsupported = 明确决定不移植（note 记录理由与 reopen 条件）
+[metadata]
+ported_for_version = "36.2.2.249896.248348"
+ported_core_hash = "e26e8cca2fa188f1da1ea468b2b0e447"
+
+[builders.0]
+status = "ported"
+enum = "DEFAULT"
+
+[builders.1]
+status = "ported"
+enum = "JADE_GOLEM"
+
+[builders.2]
+status = "ported"
+enum = "JADE_GOLEM_TRIGGER"
+
+[builders.3]
+status = "ported"
+enum = "MODULAR_ENTITY"
+
+[builders.4]
+status = "ported"
+enum = "KAZAKUS_POTION_EFFECT"
+
+[builders.5]
+status = "ported"
+enum = "PRIMORDIAL_WAND"
+
+[builders.6]
+status = "ported"
+enum = "ALTERNATE_CARD_TEXT"
+
+[builders.7]
+status = "ported"
+enum = "SCRIPT_DATA_NUM_1"
+
+[builders.8]
+status = "ported"
+enum = "GALAKROND_COUNTER"
+
+[builders.9]
+status = "ported"
+enum = "DECORATE"
+
+[builders.10]
+status = "ported"
+enum = "PLAYER_TAG_THRESHOLD"
+
+[builders.11]
+status = "ported"
+enum = "ENTITY_TAG_THRESHOLD"
+
+[builders.12]
+status = "ported"
+enum = "MULTIPLE_ENTITY_NAMES"
+
+[builders.13]
+status = "ported"
+enum = "GAMEPLAY_STRING"
+
+[builders.14]
+status = "ported"
+enum = "ZOMBEAST"
+
+[builders.15]
+status = "ported"
+enum = "ZOMBEAST_ENCHANTMENT"
+
+[builders.16]
+status = "ported"
+enum = "HIDDEN_CHOICE"
+
+[builders.17]
+status = "ported"
+enum = "INVESTIGATE"
+
+[builders.18]
+status = "ported"
+enum = "REFERENCE_CREATOR_ENTITY"
+
+[builders.19]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_ENTITY"
+
+[builders.20]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY"
+
+[builders.21]
+status = "ported"
+enum = "UNDATAKAH_ENCHANT"
+
+[builders.22]
+status = "ported"
+enum = "SPELL_DAMAGE_ONLY"
+
+[builders.23]
+status = "ported"
+enum = "DRUSTVAR_HORROR"
+
+[builders.24]
+status = "ported"
+enum = "HIDDEN_ENTITY"
+
+[builders.25]
+status = "ported"
+enum = "SCORE_VALUE_COUNT_DOWN"
+
+[builders.26]
+status = "ported"
+enum = "SCRIPT_DATA_NUM_1_NUM_2"
+
+[builders.27]
+status = "ported"
+enum = "POWERED_UP"
+
+[builders.28]
+status = "ported"
+enum = "MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS"
+
+[builders.29]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_ENTITY_POWER"
+
+[builders.30]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_CARD_DBID"
+
+[builders.31]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_CARD_RACE"
+
+[builders.32]
+status = "ported"
+enum = "BG_QUEST"
+
+[builders.33]
+status = "ported"
+enum = "MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS_REF_SDN6_CARD_DBID"
+
+[builders.34]
+status = "ported"
+enum = "ZILLIAX_DELUXE_3000"
+
+[builders.35]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY_POWER"
+
+[builders.36]
+status = "ported"
+enum = "BATTLEGROUNDS_ZILLIAX"
+
+[builders.37]
+status = "ported"
+enum = "SPELL_ABSORB"
+
+[builders.38]
+status = "ported"
+enum = "ALT_TEXT_REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY_POWER"
+
+[builders.39]
+status = "ported"
+enum = "REWIND_MECHANIC_CARD_TEXT_BUILDER"
+
+[builders.40]
+status = "ported"
+enum = "BATTLEGROUNDS_TAVERN_SPELL"
+
+[builders.41]
+status = "ported"
+enum = "DYNAMIC_KEYWORD"
+
+[builders.42]
+status = "ported"
+enum = "REFERENCE_SCRIPT_DATA_NUM_1_CLASS"
+
+[builders.43]
+status = "ported"
+enum = "HERALD"
+
+[builders.44]
+status = "ported"
+enum = "ALTERNATE_CARD_TEXT_WITH_SCRIPT_DATA"
+
+[builders.45]
+status = "ported"
+enum = "BATTLEGROUNDS_DEEP_BLUES_SPELL"
+
+[builders.46]
+status = "ported"
+enum = "SILVER_HAND_RECRUIT"
+
+[builders.47]
+status = "unsupported"
+enum = "UNIVERSAL"
+note = "DSL 解析器 2000+ 行 C#，仅 1 张卡依赖，2026-08 拍板不移植；BUILDERS 映射 build_default 回退。reopen 条件：出现第 2 张依赖卡或引擎简化"

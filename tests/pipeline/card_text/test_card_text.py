@@ -15,7 +15,7 @@ from src.pipeline.card_text.main import (
     strip_html_tags,
     brace_escape,
 )
-from src.pipeline.card_text._report import count_source_files
+from src.pipeline.card_text.freshness import count_source_files
 from src.pipeline.card_text._git import git_clean
 import src.pipeline.card_text._git as _git_mod
 from src.pipeline.card_text.renderer import build_text
@@ -252,3 +252,36 @@ class TestCheckCardAssetData:
             ["m_textinhand", "m_cardtextbuildertype", "m_noteminiguid"], 0)
         with pytest.raises(_Fatal):
             step_check_card_asset_data(conn, 1, self._tracker())
+
+
+class TestReferenceSdnCardRaceSixSlots:
+    """36.2.2 六槽移植：{0}..{5} 全部占位符替换（C# 数组循环泛化）。"""
+
+    def _card(self, text):
+        return {
+            "CARD": {
+                "m_cardTextBuilderType": 31,
+                "m_ID": 1,
+                "m_textInHand": {"zhCN": text},
+                "m_scriptDataNum1": 1, "m_scriptDataNum2": 2,
+                "m_scriptDataNum3": 0, "m_scriptDataNum4": 0,
+                "m_scriptDataNum5": 5, "m_scriptDataNum6": 6,
+            },
+            "tags": {535: 3},
+        }
+
+    def test_six_slots_all_replaced(self):
+        card = self._card("招募{0}、{1}、{2}、{3}、{4}和{5}。@")
+        out = build_text(card, "zhCN")
+        assert out.count("随从类型") == 6
+        assert "{" not in out and "}" not in out
+
+    def test_two_slot_text_unchanged_behavior(self):
+        card = self._card("招募{0}和{1}。")
+        out = build_text(card, "zhCN")
+        assert out.count("随从类型") == 2
+
+    def test_no_placeholder_passthrough(self):
+        card = self._card("造成$1点伤害。")
+        out = build_text(card, "zhCN")
+        assert "随从类型" not in out

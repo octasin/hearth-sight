@@ -1,3 +1,21 @@
+# card_text 移植指南（人工协议）
+
+> 本文件由 renderer/PROMPT.md（ccb 时代的移植经验）升格而来。管线内不再运行任何
+> 代码生成；C# builder 变更时由本协议人工（或 attended agent 在 lab 中）完成移植。
+
+## 协议
+
+1. 管线 fatal 后读 `artifacts/card_text_cs/pending_changes.toml`（欠账锚点）。
+2. 对照 `full_cs/` 的 diff 逐 builder 判类：数据类（表/枚举/参数增减）直接改
+   `renderer/builders.py`；逻辑类（新 builder / 引擎级变更）在 lab 开实验移植，
+   经渲染对照 + 测试后 promote。
+3. 更新 `config/builder_coverage.toml`：逐 type 的 status 与新增项；
+   `[metadata]` 的 `ported_for_version/ported_core_hash` 写当前版本（确认位）。
+4. 重跑 card_text 管线：门禁放行 → 基线前滚 → 渲染入库。
+5. 验证：`/web/editors/card_text.html` 调试页对照 C# 源码抽查渲染结果。
+
+## 原经验文档
+
 # ccb codegen — lessons learned
 
 Update when ccb gets something wrong. Keep compact — ccb reads this on every codegen run.

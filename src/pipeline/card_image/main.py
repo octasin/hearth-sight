@@ -49,7 +49,6 @@ def run():
 
     # Compute version from game files (not PG)
     version_name, core_hash = get_current_version(tracker)
-    step_check_complete(version_name, core_hash, tracker)
 
     game_root = step_get_game_path(tracker)
     conn = step_get_version(tracker)
@@ -57,6 +56,18 @@ def run():
     try:
         started = time.time()
         version_id = _get_version_id(conn, version_name, core_hash, tracker)
+
+        # ── Port freshness 三查（消费端校验，不信任上游顺序）─────────────────
+        # 卡图烙入的文本 = card_text zhCN export。三条任一不过即拒绝：
+        #   1) card_text_cs 无未移植确认的 C# 差异
+        #   2) card_text 有当前版本完整行
+        revision = step_check_port_freshness(conn, version_id, tracker)
+
+        # 幂等跳过升级：版本 + 文本指纹都匹配才跳过（防"导出后端口修正重渲"滞留旧图）
+        if step_check_complete(version_name, core_hash, revision, tracker,
+                               _exit=False):
+            tracker.summary_and_exit()
+
         _check_required_columns(conn, tracker)
         scope, prev_version_id = step_determine_scope(conn, tracker)
         blacklist_dbf_ids = load_blacklist(BLACKLIST_PATH)
@@ -84,7 +95,7 @@ def run():
 
         step_process_regeneration_queue(scope, dbf_ids, tracker)
 
-        step_write_state(version_name, core_hash, tracker)
+        step_write_state(version_name, core_hash, tracker, text_revision_value=revision)
         _write_run_summary(version_name, core_hash, scope, run_id, entries,
                            dbf_ids, deleted_ids, result, time.time() - started, tracker)
 
@@ -117,16 +128,58 @@ def step_get_game_path(tracker):
     return result
 
 
-def step_check_complete(version_name, core_hash, tracker):
-    """Skip if state.toml version_name + core_hash already matches."""
+def step_check_complete(version_name, core_hash, text_revision_value, tracker,
+                        _exit=True):
+    """Skip if state.toml version + core_hash + text_revision all match.
+
+    text_revision is the fingerprint of card_text zhCN export at export time —
+    a mismatch means the text was re-rendered (e.g. port fix) after these images
+    were baked, and skipping would leave stale text on the card faces forever.
+    Returns True when complete (and exits, unless _exit=False).
+    """
     state = read_state(IMAGE_STATE)
     if (
         state is not None
         and state.get("version_name") == version_name
         and state.get("core_hash") == core_hash
+        and state.get("text_revision") == text_revision_value
     ):
         tracker.info(f"Already exported — version_name={version_name} core_hash={core_hash}")
-        tracker.summary_and_exit()
+        if _exit:
+            tracker.summary_and_exit()
+        return True
+    if (
+        state is not None
+        and state.get("version_name") == version_name
+        and state.get("core_hash") == core_hash
+        and state.get("text_revision") != text_revision_value
+    ):
+        tracker.info("Export exists but card_text changed since — re-export required")
+    return False
+
+
+def step_check_port_freshness(conn, version_id, tracker):
+    """消费端三查：C# 无欠账 + card_text 有行；返回 text_revision."""
+    from src.pipeline.card_text.freshness import (
+        card_text_row_count, pending_changes, text_revision)
+
+    has_pending, changed = pending_changes()
+    if has_pending:
+        tracker.fatal(
+            "card_text 端口欠账未清 — 卡图将烙入过期文本，拒绝导出。\n"
+            f"  pending: {', '.join(changed)}\n"
+            "先完成 card_text（人工移植 + builder_coverage 确认）。",
+            "card_image 失败", "card_text 端口未确认——先运行 card_text 管道",
+        )
+    rows = card_text_row_count(conn, version_id)
+    if rows == 0:
+        tracker.fatal(
+            "card_text 当前版本无数据 — 卡图将退回游戏原始文本（与管线文本不一致）。",
+            "card_image 失败", "card_text 尚未渲染当前版本",
+        )
+    revision = text_revision(conn, version_id)
+    tracker.info(f"Port fresh — card_text rows={rows}, text_revision={revision[:8] if revision else None}")
+    return revision
 
 
 def _get_version_id(conn, version_name, core_hash, tracker):
@@ -409,7 +462,7 @@ def _write_run_summary(version_name, core_hash, scope, run_id, entries,
                  f" (missing={len(result.missing)}, crash_rendering={result.rendering})")
 
 
-def step_write_state(version_name, core_hash, tracker):
+def step_write_state(version_name, core_hash, tracker, text_revision_value=None):
     import tomli_w
     from datetime import datetime, timezone
 
@@ -420,6 +473,7 @@ def step_write_state(version_name, core_hash, tracker):
         "core_hash": core_hash,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "webp_count": webp_count,
+        "text_revision": text_revision_value or "",
     }
 
     CURRENT_DIR.mkdir(parents=True, exist_ok=True)

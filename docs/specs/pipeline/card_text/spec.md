@@ -41,12 +41,24 @@ enUS, deDE, esES, esMX, frFR, itIT, jaJP, koKR, plPL, ptBR, ruRU, thTH, zhCN, zh
 
 ## 处理流程
 
-管道入口根据 C# builder 文件是否变更（`cs_changed` 标志，由 `tools/decompile.md` 检测）分为两条路径：
+### 0. 端口新鲜度门禁（先于幂等跳过）
 
-- **cs_changed=False（常规路径）**：Step 3-6，直接 DELETE + INSERT 渲染文本
-- **cs_changed=True（codegen 路径）**：先走 `tools/codegen.md` 的自动修改渲染器流程（git 基线 → ccb 修改 → importlib.reload → diff → HTML 报告），再走常规渲染
+`freshness.py` 刷新 `artifacts/card_text_cs/`（clean → 从 full_cs 拷贝 factory+builders → 写 version），
+对比基线 HEAD：
 
-以下描述常规路径各步骤。
+- **无差异** → 端口与 C# 一致，进入常规路径。
+- **有差异** → 查 `config/builder_coverage.toml` 的 `[metadata]` 人工确认位：
+  - `ported_for_version/core_hash` **匹配当前版本**（人工移植已完成）→ 前滚基线
+    （git commit），进入常规路径；
+  - **不匹配** → 写欠账清单 `card_text_cs/pending_changes.toml` 并 **fatal fail-closed**。
+    管线内不运行任何 agent/代码生成；人工移植协议见 `porting-guide.md`。
+
+> 门禁位于幂等跳过**之前**：已存在的行不能绕过端口欠账检查——"完整"退出 + 过期端口
+> 会把错误文本送进 card_image（图面文字烙的是 card_text zhCN export）。
+
+### 常规路径
+
+Step 3-6：幂等检查（已有本版本行则跳过，`--force` 跳过检查）→ DELETE + INSERT 渲染文本。
 
 ### 1. 连接 PG 并建表/分区
 

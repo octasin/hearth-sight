@@ -16,7 +16,7 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 | PG `card_asset_data` | 最新 + 上一版本 | `dbf_id`、`guid`、`name` |
 | PG `card_set` | 最新 + 上一版本 | `set_id` |
 | PG `card_tag` | 最新 + 上一版本 | tag 对比 |
-| PG `card_text` | 最新 + 上一版本 | `export_text` 对比 |
+| PG `card_text` | 最新 + 上一版本 | `export_text` 对比；**zhCN export 是图面文字的内容输入**（见渲染覆盖） |
 | `state.toml` | `artifacts/card_images/state.toml` | 上次导出状态 |
 | `render_blacklist.toml` | `artifacts/card_images/render_blacklist.toml` | 已知无法渲染的卡（手动维护，按 dbf_id） |
 | `regeneration_queue.toml` | `artifacts/card_images/regeneration_queue.toml` | 手动坏卡重生成队列（管线增量时顺手修复） |
@@ -113,6 +113,20 @@ finalize 采用崩溃安全顺序（旧版卡图在游戏更新后不可重渲�
 | `outName` | `"{dbf_id}"`；HERO 变体 → `"{dbf_id}_hero"`；战棋变体 → `"{dbf_id}_bgs"` |
 | `folder` | `"export/batch_{N}_{<random>}"`（每批独立导出目录，可溯源） |
 | `waitTime` | 0.1；**最后一条 5**（确保最后一张卡渲染完成后再 quit） |
+
+### 渲染覆盖（图面文字的真实来源）
+
+`change_card.json` 条目携带三类**覆盖值**，注入游戏进程后再渲染（AlphaTool.Pipeline）：
+
+| 字段 | 作用 | 管线取值 |
+|------|------|---------|
+| `cardText` | 覆盖 dbf `TextInHand` locale string——**图上烙的是 card_text 管线的 zhCN export_text**（brace_escape 后），不是游戏原始文本 | `card_text.export_text.zhCN` |
+| `tags` | 覆盖渲染所需 tag 值 | 该卡 `card_tag` |
+| `text_builder_type` | 覆盖 builder（OVERRIDECARDTEXTBUILDER） | `m_cardTextBuilderType` |
+
+因此 card_text 是 card_image 的**内容级依赖**（不只是判变信号）。导出前置端口新鲜度三查：
+card_text_cs 无 pending 差异、card_text 有当前版本行、state.toml 的 `text_revision`
+（导出时刻 zhCN export 指纹）与当前一致——版本匹配但指纹不匹配 = 导出后文本变过，必须重导。
 | `tags` | 该卡的全部 tag：`{tagId: tagValue, ...}` |
 | `dynamic` | `false` |
 | `noChange` | `false` |

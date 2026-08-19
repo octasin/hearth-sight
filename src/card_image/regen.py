@@ -45,6 +45,23 @@ def regenerate(dbf_ids, *, tracker=None):
 
     try:
         version_id, version_name = _get_current_version(conn, tracker)
+
+        # Port freshness（与管线步同一不变量：regen 烙的文本必须是已确认端口的输出）
+        from src.pipeline.card_text.freshness import (
+            card_text_row_count, pending_changes)
+        has_pending, changed = pending_changes()
+        if has_pending:
+            tracker.fatal(
+                "card_text 端口欠账未清 — regen 将烙入过期文本，拒绝渲染。\n"
+                f"  pending: {', '.join(changed)}",
+                "regen 失败", "card_text 端口未确认——先运行 card_text 管道",
+            )
+        if card_text_row_count(conn, version_id) == 0:
+            tracker.fatal(
+                "card_text 当前版本无数据 — regen 将退回游戏原始文本。",
+                "regen 失败", "card_text 尚未渲染当前版本",
+            )
+
         cards = load_cards(conn, version_id, dbf_ids)
 
         loaded_ids = {c.dbf_id for c in cards}

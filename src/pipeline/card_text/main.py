@@ -15,13 +15,16 @@ from src.infra.paths import paths
 from src.infra.pg import get_pg_connection_with_retry, register_types
 from src.infra.version_check import get_current_version
 
-from ._codegen import (
-    renderer_git_init,
-    renderer_git_snapshot,
-    step_codegen,
+from .freshness import (
+    advance_baseline,
+    coverage_confirmed_for,
+    ensure_baseline,
+    load_coverage,
+    pending_changes,
+    refresh_cs,
+    write_pending_manifest,
+    write_version_file,
 )
-from ._git import CARDTEXT_CS, git_check, git_clean
-from ._report import generate_report
 
 
 def run():
@@ -39,49 +42,37 @@ def run():
     # Register composite for reading locale_text columns from card_asset_data
     register_types(conn)
 
+    # ── Port freshness gate — BEFORE the idempotent skip ─────────────────────
+    # Existing rows must never bypass the port-debt check: stale-port rows with
+    # a "complete" exit would send wrong text downstream to card_image.
+    refresh_cs(tracker)
+    write_version_file(version_name, core_hash)
+    ensure_baseline(version_name, tracker)
+    has_pending, changed = pending_changes()
+    if has_pending:
+        coverage = load_coverage()
+        if coverage_confirmed_for(coverage, version_name, core_hash):
+            advance_baseline(version_name, core_hash)
+            tracker.info(
+                f"Port confirmed for {version_name} — baseline advanced "
+                f"({len(changed)} changed builder files)"
+            )
+        else:
+            manifest = write_pending_manifest(version_name, core_hash, changed, coverage)
+            pending_for = coverage.get("metadata", {}).get("ported_for_version", "(空)")
+            tracker.fatal(
+                "C# builder 变更未移植确认 — fail-closed。\n"
+                f"  变更文件: {', '.join(changed)}\n"
+                f"  registry 确认位: {pending_for}\n"
+                f"  欠账清单: {manifest}\n"
+                "人工移植后更新 config/builder_coverage.toml 的 ported_for_version 再运行。",
+                "card_text 失败", "C# builder 变更未移植——请先完成人工移植",
+            )
+
     # Check completeness for all paths — exits early if already rendered
     step_check_complete(conn, version_id, tracker, force=force)
 
-    # Decompile check before rendering — detect C# changes
-    cs_changed, cs_diff = step_decompile_check(version_name, core_hash, tracker)
-
-    if cs_changed:
-        # 1. Init renderer git (first run) + freeze baseline
-        renderer_git_init(tracker)
-        renderer_git_snapshot(version_name, tracker)
-
-        # 2. Render baseline with current (pre-codegen) renderer
-        tracker.info("Rendering baseline (pre-codegen)...")
-        rows_before = _render_cards(conn, version_id, tracker)
-
-        # 3. Run codegen
-        ccb_output = step_codegen(tracker)
-
-        # 4. Reload renderer to pick up codegen changes.
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer.common"])
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer.game_strings"])
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer.minion_type_ref"])
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer.bonus_effects"])
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer.builders"])
-        importlib.reload(sys.modules["src.pipeline.card_text.renderer"])
-
-        # 5. Render with new code
-        tracker.info("Rendering post-codegen...")
-        rows_after = _render_cards(conn, version_id, tracker)
-
-        # 6. Render diff
-        render_diff = _diff_results(rows_before, rows_after, tracker)
-
-        # 7. Generate HTML report (side-by-side diffs generated inside)
-        cs_repo = paths.root() / "artifacts" / "card_text_cs"
-        py_repo = paths.root() / "src" / "pipeline" / "card_text" / "renderer"
-        generate_report(render_diff, cs_repo, py_repo,
-                        ccb_output, version_name, core_hash, tracker)
-
-        # 8. Write final results to PG
-        _write_rows(conn, version_id, rows_after, tracker)
-    else:
-        step_render(conn, version_id, tracker)
+    step_render(conn, version_id, tracker)
 
     conn.close()
     tracker.summary_and_exit()
@@ -205,58 +196,6 @@ def step_check_complete(conn, version_id, tracker, force=False):
                 tracker.summary_and_exit()
 
 
-# ── Step 5: decompile check ────────────────────────────────────────────────────
-
-def step_decompile_check(version_name, core_hash, tracker):
-    """Extract builder .cs files from full_cs, git diff against baseline.
-    Returns (cs_changed, cs_diff) — cs_diff is the card_text_cs diff string."""
-    tracker.info("Decompile check: extracting builder .cs files...")
-
-    full_cs = paths.root() / "artifacts" / "full_cs"
-    if not full_cs.is_dir():
-        tracker.error("full_cs directory not found — run full_cs pipeline first")
-        return False, None
-
-    factory = full_cs / "CardTextBuilderFactory.cs"
-    if not factory.exists():
-        tracker.error("CardTextBuilderFactory.cs not found in full_cs")
-        return False, None
-
-    # Parse builder class names from factory
-    factory_text = factory.read_text(encoding="utf-8", errors="replace")
-    builder_classes = set(re.findall(r"new\s+(\w+)", factory_text))
-    tracker.info(f"Builder classes: {len(builder_classes)} found")
-    tracker.logger.debug(f"Builder class list: {sorted(builder_classes)}")
-
-    # Copy relevant .cs files
-    files_to_copy = ["CardTextBuilderFactory.cs", "CardTextBuilder.cs"]
-    files_to_copy.extend(f"{name}.cs" for name in sorted(builder_classes))
-
-    CARDTEXT_CS.mkdir(parents=True, exist_ok=True)
-
-    # Clean working tree before copying new files
-    git_clean(tracker)
-
-    copied = []
-    for filename in files_to_copy:
-        src = full_cs / filename
-        if src.exists():
-            shutil.copy2(src, CARDTEXT_CS / filename)
-            copied.append(filename)
-        else:
-            tracker.info(f"  Not found in full_cs: {filename}")
-
-    tracker.info(f"Copied {len(copied)} .cs files to {CARDTEXT_CS}")
-
-    # Write version file
-    (CARDTEXT_CS / "version").write_text(
-        f"version_name: {version_name}\ncore_hash: {core_hash}\n",
-        encoding="utf-8",
-    )
-
-    # Git operations
-    return git_check(tracker, version_name)
-
 
 # ── Step 7: render ─────────────────────────────────────────────────────────────
 
@@ -311,34 +250,6 @@ def step_render(conn, version_id, tracker):
     """Render all cards and write to PG."""
     rows = _render_cards(conn, version_id, tracker)
     _write_rows(conn, version_id, rows, tracker)
-
-
-def _diff_results(rows_before, rows_after, tracker):
-    """Compare before/after render results.
-
-    Returns list of (dbf_id, locale, tb_type, raw_text, before_html, after_html)
-    for changed rows.
-    """
-    before_map = {}
-    for r in rows_before:
-        html_by_loc = r[7]  # {locale: html_text} dict
-        for loc, html_text in html_by_loc.items():
-            before_map[(r[1], loc)] = html_text
-
-    changed = []
-    for r in rows_after:
-        dbf_id, tb_type = r[1], r[2]
-        html_by_loc = r[7]
-        raw_by_loc = r[8]
-        for loc, html_text in html_by_loc.items():
-            before_text = before_map.get((dbf_id, loc), "")
-            if before_text != html_text:
-                changed.append((dbf_id, loc, tb_type, raw_by_loc.get(loc, ""),
-                                before_text, html_text))
-
-    n_cards = len({c[0] for c in changed})
-    tracker.info(f"Render diff: {len(changed)} changes across {n_cards} cards")
-    return changed
 
 
 def _render_one(dbf_id, version_id, card_data, rows, tracker):

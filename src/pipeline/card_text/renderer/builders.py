@@ -214,7 +214,12 @@ def build_score_value_count_down(card_data: dict, locale: str = "zhCN") -> str:
 
 
 def build_reference_sdn_card_race(card_data: dict, locale: str = "zhCN") -> str:
-    """ReferenceScriptDataNumCardRaceCardTextBuilder (type=31)。@ → QUEST_PROGRESS_TOTAL, {0}{1} → 随从类型。"""
+    """ReferenceScriptDataNumCardRaceCardTextBuilder (type=31)。
+
+    @ → QUEST_PROGRESS_TOTAL；{0}..{5} → 随从类型（TAG_SCRIPT_DATA_NUM_1..6，36.2.2 起 6 槽）。
+    C# 36.2.2 将 BuildFormatedText 从 2 槽泛化为 6 槽（数组循环，值为 0 的槽产出空串）。
+    本移植沿用既有约定：出现的 {N} 占位符替换为 locale 对应的随从类型说法。
+    """
     raw = card_data["CARD"]["m_textInHand"][locale]
     tags = card_data.get("tags", {})
 
@@ -222,10 +227,10 @@ def build_reference_sdn_card_race(card_data: dict, locale: str = "zhCN") -> str:
     text = raw.replace("@", str(count))
 
     ref = MINION_TYPE_REF.get(locale, MINION_TYPE_REF["enUS"])
-    if "{0}" in text:
-        text = text.replace("{0}", ref)
-    if "{1}" in text:
-        text = text.replace("{1}", ref)
+    for n in range(6):
+        placeholder = "{" + str(n) + "}"
+        if placeholder in text:
+            text = text.replace(placeholder, ref)
 
     return common_pipeline(text)
 
