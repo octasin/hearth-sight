@@ -1,0 +1,319 @@
+# PG 踩坑笔记
+
+2026-07-25 磁盘坏扇区后全量重建四张分区表（card_asset_data / card_tag / card_text / card_snapshot）的经历。记录踩过的坑和学到的教训，供后续 PG 操作参考。
+
+## 目录
+
+1. [分区表](#分区表)
+2. [composite type (locale_text)](#composite-type)
+3. [大量数据导入](#大量数据导入)
+4. [索引](#索引)
+5. [数据完整性审计](#数据完整性审计)
+6. [备份与恢复](#备份与恢复)
+
+---
+
+## 分区表
+
+### ALTER TABLE SET SCHEMA 只移动父表，子分区留在原地
+
+**场景**：想通过跨 schema swap 把重建好的分区表搬回 public：
+
+```sql
+BEGIN;
+DROP TABLE public.card_asset_data CASCADE;
+ALTER TABLE rebuild.card_asset_data SET SCHEMA public;
+COMMIT;
+DROP SCHEMA rebuild CASCADE;  -- 灾难：962 个分区全被删除
+```
+
+**现象**：父表（空壳）确实移到了 public，但 320 个子分区还在 rebuild schema。`DROP SCHEMA rebuild CASCADE` 把全部数据（962 个分区 + 索引 + 37M 行）一起删了。
+
+**根因**：`ALTER TABLE ... SET SCHEMA` 对分区表只移动父表。子分区各自独立，不跟随父表移动。
+
+**正确做法**：
+
+```sql
+-- 方案 A（推荐）：直接在 public schema 重建，不跨 schema
+DROP TABLE public.old_table CASCADE;
+CREATE TABLE public.new_table (...) PARTITION BY LIST (version_id);
+CREATE TABLE public.new_table_v1 PARTITION OF public.new_table FOR VALUES IN (1);
+-- ...
+
+-- 方案 B：逐分区移动
+ALTER TABLE rebuild.t_v1 SET SCHEMA public;  -- × 320 次
+```
+
+**原则**：永远不要在分区表上做跨 schema 操作。在同一 schema 内重建。
+
+### 父表 SELECT COUNT(*) 返回 0 bytes
+
+**现象**：`pg_relation_size('card_asset_data')` 返回 0，但表有 500 万行数据。
+
+**原因**：分区父表是空壳——数据在每个子分区中。`pg_relation_size` 只看父表自己的物理页（为空），子分区走 `pg_relation_size('card_asset_data_v320')`。`SELECT COUNT(*) FROM card_asset_data` 会路由到所有分区再汇总，所以 count 正常。
+
+### 分区命名规范
+
+统一用 `{table}_v{version_id}` 格式：
+
+```
+card_asset_data_v1   card_asset_data_v2   ...  card_asset_data_v320
+card_tag_v1          ...
+card_text_v1         ...
+card_snapshot_v1     ...
+```
+
+PK 索引 PG 自动命名 `{table}_v{version_id}_pkey`。
+
+### reltuples = -1
+
+`pg_class.reltuples` 对分区父表返回 -1，不代表空表。用 `SELECT count(*) FROM {table}` 或 `pg_stat_user_tables.n_live_tup` 取行数估计。
+
+### 分区裁剪的前提：必须带分区键过滤
+
+```sql
+-- 好：只扫一个分区
+SELECT * FROM card_asset_data WHERE version_id = 320;
+
+-- 坏：全扫 320 个分区
+SELECT * FROM card_asset_data WHERE m_id = 7;
+```
+
+`EXPLAIN` 看 Append 节点确认是否裁剪。跨版本 m_id 查询需要独立索引（见下文）。
+
+### 动态分区创建模板
+
+管线代码中，每次写入前确保分区存在：
+
+```python
+cur.execute(
+    f"CREATE TABLE IF NOT EXISTS {table}_v{version_id} "
+    f"PARTITION OF {table} FOR VALUES IN ({version_id})"
+)
+```
+
+`IF NOT EXISTS` 保证幂等。分区已存在 → 跳过，新版本 → 自动建。
+
+---
+
+## composite type (locale_text)
+
+### register_composite 不调用 → JSONB 存成字符串
+
+**场景**：从 card_asset_data 读数据构建 card_snapshot JSONB。代码用 `SELECT *` 读 locale_text 列。
+
+**不注册的行为**：
+
+```python
+# 忘记调用
+# psycopg2.extras.register_composite("locale_text", conn, globally=True)
+
+cur.execute("SELECT * FROM card_asset_data WHERE version_id = 1")
+row = cur.fetchone()
+# row[3] = "('Fireball','Feuerball',...,'火球术')"  ← 字符串，不是 namedtuple
+json.dumps(card_dict)  # → JSONB 中存成字符串 "('Fireball',...)"
+```
+
+**注册后的行为**：
+
+```python
+psycopg2.extras.register_composite("locale_text", conn, globally=True)
+
+cur.execute("SELECT * FROM card_asset_data WHERE version_id = 1")
+row = cur.fetchone()
+# row[3] = locale_text(enUS='Fireball', deDE='Feuerball', ..., zhCN='火球术')
+# hasattr(row[3], '_fields') == True
+dict(zip(LOCALES, row[3]))  # → {'enUS': 'Fireball', ..., 'zhCN': '火球术'}
+```
+
+**恢复时的连锁反应**：如果 JSONB 中 locale_text 存成了字符串，`recover.py` 恢复时做 `lc.get(loc, "")` 会炸——`'str' object has no attribute 'get'`。
+
+**规则**：任何从 PG 读 locale_text 列并用 `SELECT *` 的代码，必须在 connect 后立即 `register_composite`。也可以通过指定列名 + 显式展开来规避：
+
+```sql
+SELECT m_id, (m_name)."enUS", (m_name)."zhCN", ... FROM card_asset_data
+```
+
+### COPY FROM CSV 不支持 composite type
+
+**场景**：尝试用 `COPY ... TO CSV` dump + `COPY ... FROM CSV` restore card_asset_data 表。
+
+**现象**：PG crash（非报错，直接 crash）。`COPY FROM` 解析 locale_text 的 CSV 表示 `("Fireball","Feuerball",...)` 时崩溃。
+
+**教训**：含 composite type 的表不要走 CSV dump/restore。要么用 `pg_dump --format=custom`，要么从原始数据源重新导入。我们这个案例中从 XML/dbf 重导比从 CSV 恢复更快且更可靠。
+
+---
+
+## 大量数据导入
+
+### ON CONFLICT DO NOTHING 是续跑的生命线
+
+32M 行 card_tag 导入如果中途崩溃，没有 `ON CONFLICT DO NOTHING` → 需要手动排查哪些行已插入 → 要么全删重导，要么写复杂去重逻辑。
+
+有 `ON CONFLICT DO NOTHING` → 崩溃后直接重跑，已插入的行自动跳过。
+
+### TRUNCATE + INSERT vs INSERT ON CONFLICT
+
+| 表 | 模式 | 原因 |
+|----|------|------|
+| card_tag | INSERT (skip if exists) | 32M 行 × 320 版本，保留历史不覆盖 |
+| card_text | DELETE + INSERT | 每卡一行 × 320 版本，渲染逻辑可改进需覆盖 |
+| card_asset_data | INSERT (skip if exists) | 数据来源多样（XML/dbf），保留历史 |
+| card_snapshot | INSERT ON CONFLICT DO NOTHING | 从三表构建，幂等 |
+
+**选择依据**：需要覆盖重算的用 DELETE + INSERT；只需要追加的用 INSERT skip。
+
+### 不要用 execute_values 的 page_size 参数除非必要
+
+`execute_values` 默认一次性提交所有行。加了 `page_size=1000` 会把 32M 行拆成 32,000 次 round-trip——虽降低内存但大幅增加网络开销。除非确实 OOM，否则默认行为更快。
+
+### 导入后立即 COMMIT 而非依赖 autocommit
+
+```python
+try:
+    execute_values(cur, sql, rows)
+    conn.commit()          # ← 关键
+except Exception:
+    conn.rollback()        # ← 关键
+    raise
+```
+
+不显式 commit → 连接关闭时可能自动 rollback → 数据丢失。显式 commit + rollback 保证确定性。
+
+---
+
+## 索引
+
+### CREATE INDEX ON ONLY 不传播到已有分区
+
+```sql
+-- 错误（对已有分区的表无效）
+CREATE INDEX ON ONLY card_asset_data USING gin ((m_name)."zhCN" gin_trgm_ops);
+
+-- 正确：不加 ONLY，PG 自动在所有已有分区上建
+CREATE INDEX IF NOT EXISTS idx_name ON card_asset_data USING gin ((m_name)."zhCN" gin_trgm_ops);
+```
+
+`ON ONLY` 仅在父表建索引标记，不传播到各子分区。后续新增的分区会自动继承（通过父表索引定义），但已有分区需要手动 `CREATE INDEX ON card_asset_data_v{id}`。
+
+**验证**：`pg_indexes` 查各分区是否都有对应索引。
+
+### 数据导入完再建索引
+
+边插边建索引 → 每 INSERT 一行都维护 B-tree → 比导入后并发建慢很多。大数据量（30M+ 行）的正确顺序：
+
+1. 建表（含 PK）
+2. 导入全部数据
+3. 建二级索引（可多个并发 `CREATE INDEX CONCURRENTLY`）
+
+### GIN trigram 索引大小
+
+card_asset_data 上 zhCN + enUS 两个 GIN trigram 索引，对 5M 行约占 200-300MB 每个。建索引前确认磁盘空间。
+
+### 索引校验发现损坏的两种方法
+
+```sql
+-- 方法 1: amcheck（btree 专用）
+SELECT bt_index_check('card_asset_data_v320_pkey');
+
+-- 方法 2: seqscan count 对比（通用）
+SELECT count(*) FROM card_asset_data_v320;
+```
+
+`bt_index_check` 快但不覆盖 GIN。seqscan 慢但通用。`src/infra/pg.py` 的 `_verify_indexes` 两种都跑。
+
+---
+
+## 数据完整性审计
+
+### 不能用肉眼——系统性逐分区对比前后邻居
+
+**案例**：disk crash 后最初只发现 3 个明显坏分区（v130 空、v170 空、v179 截断）。系统性审计（每分区行数 + 大小 + 相邻对比）后发现至少 7 个更多受损分区。
+
+**审计 SQL 模板**：
+
+```sql
+SELECT
+    relname,
+    pg_relation_size(relname::regclass) AS size_bytes,
+    (SELECT count(*) FROM card_asset_data WHERE version_id =
+        regexp_replace(relname, '^card_asset_data_v', '')::int
+    ) AS row_count
+FROM pg_class
+WHERE relname ~ '^card_asset_data_v\d+$'
+ORDER BY relname;
+```
+
+**异常检测阈值**：
+- 行数 0 → 确定损坏（分区创建后从未成功写入）
+- 大小比前后邻居低 > 15% → 可疑（写入截断）
+- 行数比前后邻居变化方向不符合预期（card_asset_data 只增不减）→ 可疑
+
+### 元数据与数据的一致性
+
+`pg_class.reltuples` / `pg_stat_user_tables.n_live_tup` 是估算，不是精确值。审计时用 `SELECT count(*)` 确认实际行数。`ANALYZE` 可更新统计信息但不保证精确。
+
+---
+
+## 备份与恢复
+
+### card_snapshot 作为互为备份档案
+
+概念：`card_snapshot` 存 `{card, tags, text}` 完整快照，与三表互为备份。
+
+- 三表有数据 → 构建 snapshot
+- Snapshot 有 + 三表缺 → 从 snapshot 恢复
+- 双方都有但行数不一致 → 报 WARN，不自动覆盖
+
+`recover.py` 按版本逐行对比，自动修复缺失。不在管线中自动执行（用户明确反对——快照不应在 main.py 无感知地运行）。
+
+### 恢复脚本 vs 管线代码
+
+恢复脚本（`lab/sandbox/restore_*.py`）是一次性灾难恢复工具，不走管线框架。它们直连 PG、读原始数据源（XML/backup dbf）、不经过 ErrorTracker。
+
+管线代码是常规版本更新的增量路径——只处理最新版本，利用幂等检查跳过已有数据。
+
+### 不要混用恢复脚本和管线
+
+恢复脚本可能 TRUNCATE + INSERT 覆盖数据（如 card_text），而管线 INSERT skip 期望数据不存在。恢复完 → 管线检测到已有数据 → 跳过 → 版本不一致。
+
+**规则**：恢复脚本跑完后，下一次管线必须识别为"新版本"（新的 version_id / core_hash），否则不会触发写入。
+
+---
+
+## 其他陷阱
+
+### Windows 文件系统与 PG 数据目录
+
+`D:\app\postgresql\data\` 是 PG 数据目录。`chkdsk D: /r` 扫描坏扇区时 PG 必须停止——否则 shared buffer 中的脏页可能在扫描中被损坏。
+
+**操作顺序**：
+1. `pg_ctl stop`
+2. `chkdsk D: /r`
+3. `pg_ctl start`
+4. `check_pg.cmd` 验证所有表
+
+### JSONB key 名冗余
+
+`card_snapshot.data` 中 key 名如 `text_builder_type` / `raw_text` / `html_text` 等每行重复 → 磁盘开销。但 PG 的 TOAST 机制会自动 LZ4 压缩 JSONB > 2KB 的值，实际压缩比 ~2-3x。不需要自己引入 MessagePack + zstd（会牺牲纯 SQL 恢复能力）。
+
+### FK 不要盲目保留
+
+`card_asset_data` 原 DDL 有 `FOREIGN KEY (version_id, m_id) REFERENCES card_raw`。但 hsdata XML 导入的历史版本（v1-v318）不在 `card_raw` 中 → FK 会阻止 INSERT → 必须删除。
+
+**规则**：FK 只建在"数据一定存在"的表之间。异构数据源（部分版本走 A、部分版本走 B）不要建 FK。
+
+### _discover_user_tables 排除分区子表
+
+`pg_catalog.pg_tables` 列出所有表（含分区子表），导致 `check_pg.cmd` 对同一数据做 320 遍全表扫描。
+
+修复：改用 `pg_class` + `NOT c.relispartition` + `relkind IN ('r', 'p')`。
+
+```sql
+SELECT c.relname FROM pg_class c
+JOIN pg_namespace n ON c.relnamespace = n.oid
+WHERE n.nspname = 'public'
+  AND c.relkind IN ('r', 'p')
+  AND NOT c.relispartition
+ORDER BY c.relname;
+```
