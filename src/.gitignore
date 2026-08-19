@@ -7,7 +7,7 @@ __pycache__/
 .solomd/
 
 # Independent git repos
-pipeline/card_text/renderer/
+# pipeline/card_text/renderer/  # P2.6: renderer 并入根仓库跟踪（原独立快照仓库机制随 ccb 废弃）
 
 # macOS
 .DS_Store

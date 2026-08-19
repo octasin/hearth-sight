@@ -1,0 +1,52 @@
+# CardTextBuilderType → C# class mapping (auto-generated)
+
+type_id | C# enum_name | C# class
+-------|-------------|---------
+0 | DEFAULT | (unknown)
+1 | JADE_GOLEM | JadeGolemCardTextBuilder
+2 | JADE_GOLEM_TRIGGER | JadeGolemTriggerCardTextBuilder
+3 | MODULAR_ENTITY | ModularEntityCardTextBuilder
+4 | KAZAKUS_POTION_EFFECT | KazakusPotionEffectCardTextBuilder
+5 | PRIMORDIAL_WAND | PrimordialWandCardTextBuilder
+6 | ALTERNATE_CARD_TEXT | AlternateCardTextCardTextBuilder
+7 | SCRIPT_DATA_NUM_1 | ScriptDataNum1CardTextBuilder
+8 | GALAKROND_COUNTER | GalakrondCounterCardTextBuilder
+9 | DECORATE | DecorateCardTextBuilder
+10 | PLAYER_TAG_THRESHOLD | PlayerTagThresholdCardTextBuilder
+11 | ENTITY_TAG_THRESHOLD | EntityTagThresholdCardTextBuilder
+12 | MULTIPLE_ENTITY_NAMES | MultipleEntityNamesCardTextBuilder
+13 | GAMEPLAY_STRING | GameplayStringTextBuilder
+14 | ZOMBEAST | ZombeastCardTextBuilder
+15 | ZOMBEAST_ENCHANTMENT | ZombeastEnchantmentCardTextBuilder
+16 | HIDDEN_CHOICE | HiddenChoiceCardTextBuilder
+17 | INVESTIGATE | InvestigateCardTextBuilder
+18 | REFERENCE_CREATOR_ENTITY | ReferenceCreatorEntityCardTextBuilder
+19 | REFERENCE_SCRIPT_DATA_NUM_1_ENTITY | ReferenceScriptDataNum1EntityCardTextBuilder
+20 | REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY | ReferenceScriptDataNum1Num2EntityCardTextBuilder
+21 | UNDATAKAH_ENCHANT | UndatakahCardTextBuilder
+22 | SPELL_DAMAGE_ONLY | SpellDamageOnlyCardTextBuilder
+23 | DRUSTVAR_HORROR | DrustvarHorrorTargetingTextBuilder
+24 | HIDDEN_ENTITY | HiddenEntityCardTextBuilder
+25 | SCORE_VALUE_COUNT_DOWN | ScoreValueCountDownCardTextBuilder
+26 | SCRIPT_DATA_NUM_1_NUM_2 | ScriptDataNum1Num2CardTextBuilder
+27 | POWERED_UP | PoweredUpTargetingTextBuilder
+28 | MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS | MultiAltTextScriptDataNumsCardTextBuilder
+29 | REFERENCE_SCRIPT_DATA_NUM_1_ENTITY_POWER | ReferenceScriptDataNum1EntityPower
+30 | REFERENCE_SCRIPT_DATA_NUM_1_CARD_DBID | ReferenceScriptDataNum1CardDBIDCardTextBuilder
+31 | REFERENCE_SCRIPT_DATA_NUM_CARD_RACE | ReferenceScriptDataNumCardRaceCardTextBuilder
+32 | BG_QUEST | BGQuestCardTextBuilder
+33 | MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS_REF_SDN6_CARD_DBID | MultiAltTextScriptDataNumsCardTextBuilder
+34 | ZILLIAX_DELUXE_3000 | ZilliaxDeluxe3000CardTextBuilder
+35 | REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY_POWER | ReferenceScriptDataNum1Num2EntityPower
+36 | BATTLEGROUNDS_ZILLIAX | BattlegroundsZilliaxCardTextBuilder
+37 | SPELL_ABSORB | SpellAbsorbCardTextBuilder
+38 | ALT_TEXT_REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY_POWER | AltTextScriptDataNum1Num2EntityPowerCardTextBuilder
+39 | REWIND_MECHANIC_CARD_TEXT_BUILDER | RewindMechanicCardTextBuilder
+40 | BATTLEGROUNDS_TAVERN_SPELL | BattlegroundsTavernSpellCardTextBuilder
+41 | DYNAMIC_KEYWORD | DynamicKeywordCardTextBuilder
+42 | REFERENCE_SCRIPT_DATA_NUM_1_CLASS | ReferenceScriptDataNum1Class
+43 | HERALD | HeraldCardTextBuilder
+44 | ALTERNATE_CARD_TEXT_WITH_SCRIPT_DATA | AlternateCardTextWitheScriptDataCardTextBuilder
+45 | BATTLEGROUNDS_DEEP_BLUES_SPELL | BattlegroundsDeepBluesCardTextBuilder
+46 | SILVER_HAND_RECRUIT | SilverHandCardTextBuilder
+47 | UNIVERSAL | UniversalCardTextBuilder
