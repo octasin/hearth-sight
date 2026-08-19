@@ -1,0 +1,24 @@
+---
+type: task
+created: 2026-08-20
+---
+# W3 改造余项（36.2.2 已落项除外，逐项独立 decision）
+
+## 目标
+
+已落：管线去 ccb+门禁、日志三分、finalize 崩溃安全、bin 分目录、六槽移植。
+余项清单：①tools/src 扁平化 + injected→alphatool 归位 + build.py/MANIFEST；
+②registry 写入读回校验（人工字段保全断言）；③card_image 磁盘阈值按 dbf 数动态化；
+④全量导出陈旧已删卡清理；⑤render_blacklist 加 evidence 字段；⑥regen 产运行摘要；
+⑦测试 patch PLAYER_LOG（防取证目录污染）；⑧spec↔code 新鲜度报告（git 历史比较）；
+⑨sql/schema 镜像 DDL 从 specs md 提取 + 对账脚本；⑩sql/functions apply 脚本（dry-run）；
+⑪3 条 search hop 已知失败测试的修复或显式标记。
+
+## 判据
+
+每项一个提交配一条 decision（bug-fix/architecture/process 相应分类）；
+全量回归基线同步演进（当前 3 failed + 1203 passed）。
+
+## 关联
+
+docs/_import/migration-plan-v1.md W3（详细论证；P0-P3 已完成，2026-08-20）
