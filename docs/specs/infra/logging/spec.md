@@ -6,21 +6,17 @@
 
 ```
 logs/
-├── pipeline/                # 资产管道日志
-│   ├── version.log
-│   ├── card_raw.log
-│   ├── card_tag.log
-│   ├── card_text.log
-│   ├── card_counterpart.log
-│   ├── card_related.log
-│   ├── card_image.log
-│   ├── tag_registry.log
-│   ├── set_registry.log
-│   └── build.log
-└── web/                   # Web 服务日志（uvicorn 自行管理）
+├── pipeline/<YYYY-MM-DD_HH-MM>/   # 过程日志：每次管线运行一个目录，每 step 一个 .log
+│                                  #   （编排器 set_pipeline_run_dir 设定；轮转保留 5 个运行目录）
+├── card_image/v<version>/<run>/   # card_image 崩溃/缺失取证（Player.log 副本）——
+│                                  #   目录即地址，永不覆盖，不随过程日志轮转删除
+└── infra/pg.log                   # PG 生命周期日志
 ```
 
-每个管道写入 `logs/pipeline/<asset>.log`。Web 服务日志由 uvicorn 管理，不在此 spec 范围内。
+- 路径一律经 `paths.root()` 解析（不依赖 cwd）。
+- **过程日志轮转，证据不轮转**：`rotate_pipeline_logs(max_keep=5)` 只清 `logs/pipeline/`
+  下的旧运行目录；取证与运行摘要（`artifacts/card_images/runs/`）是持久证据，不参与轮转。
+- Web 服务日志由 uvicorn 自行管理，不在此 spec 范围内。
 
 ## 级别
 

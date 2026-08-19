@@ -109,7 +109,7 @@ discovered_at = "«ISO timestamp»"
 
 ## 日志
 
-写入 `logs/card_images.log`（与 Python 管道共用）。
+C# 侧无独立日志文件——渲染循环的输出由游戏 `Player.log` 承载，异常时由 Python 管道取证至 `logs/card_image/v<version_name>/<run_id>/`。
 
 ## 与其他资产的关系
 

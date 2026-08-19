@@ -194,7 +194,7 @@ unrendered = ["111459", "111460"]
    - 无残留但游戏 crash → 整批未收集 = `unrendered` → 写入 `crash_retry`
    - 无 crash → 未收集的 = 无资源 → 直接写入 `missing`
 7. **更新 checkpoint**：若 `collected > 0`，将本批次索引写入 `completed`，按上述分类写入 `missing` 或 `[[crash_retry]]`，原子写入 `checkpoint.toml`
-8. 缺失 WebP 或 crash 时，保存 `Player.log` 和 `Player-prev.log` 到 `logs/pipeline/player_batch_{N}_{tag}.log`（tag 为 `crash` 或 `missing{count}`）。两个文件均位于 `%USERPROFILE%/AppData/LocalLow/Blizzard Entertainment/Hearthstone/`——prev 保存的是上一次启动的日志，崩溃现场可能在 prev 中
+8. 缺失 WebP 或 crash 时，保存 `Player.log` 和 `Player-prev.log` 到 `logs/card_image/v<version_name>/<run_id>/batch_{N}_{tag}.log`（tag 为 `crash` 或 `missing{count}`）。两个文件均位于 `%USERPROFILE%/AppData/LocalLow/Blizzard Entertainment/Hearthstone/`——prev 保存的是上一次启动的日志，崩溃现场可能在 prev 中
 9. 清理 `change_card.json`
 10. 批次间等待 10s
 

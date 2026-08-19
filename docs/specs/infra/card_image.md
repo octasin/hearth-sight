@@ -168,7 +168,7 @@ HERO 不受 BG 规则影响——即使是 BG 英雄也走规则 1。
    - `mid_batch_crash`（checkpoints 目录有文件）→ 标记 rendering + unrendered
    - `pre_checkpoint_crash`（checkpoints 目录存在但为空）→ 标记 unrendered
 6. 清理 JSON + export 目录
-7. 保留 Player.log 副本到 `logs/card_image/`
+7. 保留 Player.log 副本到 `logs/card_image/v<version_name>/<run_id>/`（目录即地址，永不覆盖）
 
 ### checkpoint
 
