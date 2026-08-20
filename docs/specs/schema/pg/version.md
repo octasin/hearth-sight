@@ -1,5 +1,7 @@
 # version — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/version.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `version` 表存储每次管道运行时发现的游戏版本。由 `pipeline/version/` 写入，被所有下游表通过 FK 引用。
 
 ## DDL

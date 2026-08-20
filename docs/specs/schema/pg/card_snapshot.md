@@ -1,5 +1,7 @@
 # card_snapshot — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_snapshot.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_snapshot` 表存储每张卡牌在每个版本的完整快照——card_asset_data + card_set + card_tag + card_text 四表数据合入单行 JSONB。由 `pipeline/card_snapshot/` 写入，是这四个表的互为备份档案。
 除了通过card snapshot恢复前三个表以外，不应该访问这个表获取数据，以免读写中发生问题导致表发生损坏。
 ## DDL

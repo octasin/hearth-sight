@@ -1,5 +1,7 @@
 # card_tag — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_tag.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_tag` 表存储卡牌的 tag 键值对。由 `pipeline/card_tag/` 写入，是搜索筛选的主要数据源。
 
 ## DDL

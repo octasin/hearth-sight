@@ -1,5 +1,7 @@
 # locale_text — PG 复合类型
 
+> 精确 DDL 镜像：`sql/types/locale_text.sql`（复合类型唯一定义，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `locale_text` 是一个 PostgreSQL composite type，将 14 种语言的文本内联为单值。被 `card_raw` 和 `card_text` 两表共同引用，消除 locale 维度的行展开。
 
 ## DDL

@@ -1,5 +1,7 @@
 # card_text — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_text.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_text` 表存储卡牌文本的渲染结果。由 `pipeline/card_text/` 写入，每卡一行（所有 locale 内联为 `locale_text` 复合列）。
 
 ## DDL

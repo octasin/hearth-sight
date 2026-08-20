@@ -1,5 +1,7 @@
 # keyword_text — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/keyword_text.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `keyword_text` 表存储关键字定义（名称 + 规则描述 + 引用文本），与 `dbf.unity3d` 中 `KEYWORD_TEXT` asset 同名。全局唯一，不随版本变化——每次管道重跑时 TRUNCATE + 全量覆盖。由 `pipeline/keyword_text/` 写入。
 
 多语言文本使用 `locale_text` 复合类型内联存储，14 locale 全量保存。

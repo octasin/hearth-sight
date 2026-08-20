@@ -1,5 +1,7 @@
 # pipeline_meta — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/pipeline_meta.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `pipeline_meta` 表存储全量覆盖型 pipeline step 的版本元数据。与按版本分区（`version_id` 在 PK 中）的表不同，`card_race`、`keyword_text` 等表全量覆盖无版本列，通过此表记录"当前数据来自哪个版本"。
 
 ## DDL

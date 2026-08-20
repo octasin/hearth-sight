@@ -1,5 +1,7 @@
 # card_counterpart — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_counterpart.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_counterpart` 表存储牌库等效关系——多张卡是"同一张牌"的不同版本（如不同时期的树人），组牌时互相替代。仅绑定当前版本，每次管道重跑时 TRUNCATE + 全量覆盖。由 `pipeline/card_counterpart/` 写入。
 
 ## DDL

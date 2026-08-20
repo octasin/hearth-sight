@@ -1,5 +1,7 @@
 # set_registry — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/set_registry.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `set_registry` 存储系列元数据。由 `pipeline/set_registry/` 写入自动字段，编辑器管理 `is_wild` / `is_standard`。管线对已有 set 只 UPDATE 自动字段，不覆盖两个开关。
 
 `name` 不存此表——消费端从 `tag_enum` 的 `s_setNames` variant 查询。

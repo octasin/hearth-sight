@@ -1,5 +1,7 @@
 # card_set — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_set.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_set` 表存储每张卡牌在每个版本中的系列归属。从 `CARD_SET_TIMING` dbf asset 提取，与 `card_asset_data` 一一对应。由 `pipeline/card_asset_data/` 写入。
 
 ## DDL

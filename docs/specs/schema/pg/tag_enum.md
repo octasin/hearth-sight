@@ -1,5 +1,7 @@
 # tag_enum — tag 枚举值表
 
+> 精确 DDL 镜像：`sql/schema/tag_enum.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 存储 C# 枚举的 value → label 映射。管线从 `GameStrings.cs` 自动发现所有 `s_*Names` Map 变量，走 `enum_extractor` → `GLOBAL.txt` 翻译链填充。TRUNCATE + INSERT 全量覆盖。
 
 enum / bitfield 的翻译由消费端（搜索、详情面板）实时 JOIN 此表，不在 SQL 中 CASE 穷举。

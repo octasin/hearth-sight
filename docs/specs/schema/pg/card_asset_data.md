@@ -1,5 +1,7 @@
 # card_asset_data — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/card_asset_data.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `card_asset_data` 表将 CARD asset 的全部展示字段展开为列。由 `pipeline/card_asset_data/` 写入。系列归属已拆分到 `card_set` 表，JOIN 主键即可获取。
 
 DDL 由管线动态管理——字段随 CARD asset 版本变化自动新增列，不做删除和类型变更。

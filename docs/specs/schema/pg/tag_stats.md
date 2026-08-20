@@ -1,5 +1,7 @@
 # tag_stats — PG 表定义
 
+> 精确 DDL 镜像：`sql/schema/tag_stats.sql`（对账基准，勿执行）；本文管语义（为什么/读写方）。冲突时以镜像为准。
+
 `tag_stats` 存储每个 tag 在每个游戏版本的拥有卡牌数。预计算聚合表，由 `pipeline/tag_stats/` 写入，每次管道重跑时增量 INSERT 缺失版本。
 
 `tag_stats` 存储每个 tag 在每个游戏版本的拥有卡牌数。预计算聚合表，由 `pipeline/tag_stats/` 写入，每次管道重跑时 TRUNCATE + INSERT 全量覆盖。
