@@ -66,6 +66,21 @@ todo/ 工作卡：task 必有**判据**（可核验完成标准），question �
 
 ## 领域
 
+### dbf_id
+卡牌的整数身份：CARD.asset 的 `m_ID`、CARD_TAG/CARD_SET_TIMING 的 `m_cardId`；dbf.unity3d
+内部引用一律以它为索引。严谨名是 db_id，社区习惯已叫 dbf_id（从众）。PG 中的负数 =
+合库时给无 dbf_id 的卡分配的**稳定合成 id**（-1..-7，附魔/衍生/占位类如 CS2_103e、
+PlaceholderCard，同 guid 跨版本恒定）。易混：guid（字符串身份；裁决以 dbf_id 为准）。
+
+### guid
+卡牌的字符串身份（如 `HERO_01`），存 CARD.asset 的 `m_noteMiniGuid`；dll 与其他
+unity3d 文件以它引用卡牌。社区亦称 card_id。裁决规则：跨版本 dbf_id 与 guid 对不上时，
+视为 guid 变更、dbf_id 不变。易混：dbf_id。
+
+### Assembly-CSharp.dll
+游戏主逻辑程序集（口语"dll"即指它）。反编译全量快照 = `artifacts/full_cs/`（管线
+full_cs 产物），CardTextBuilder 子集基线 = `artifacts/card_text_cs/`。
+
 ### 版本（version_name + core_hash）
 游戏版本的唯一身份。**版本双轨**：部分模块取 PG 最新 version 行、部分从游戏文件现算
 （product.db + core_hash），两轨不一致时行为分叉——已知设计债（W3）。

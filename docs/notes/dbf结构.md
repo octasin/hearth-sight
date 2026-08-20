@@ -1,8 +1,17 @@
 # dbf 结构
 
-`dbf.unity3d` 是炉石的主要数据文件，基于 Unity AssetBundle 格式，使用 [UnityPy](https://github.com/K0lb3/UnityPy) 读取。
+`dbf.unity3d` 是炉石的主要数据文件（卡牌核心数据全部在此），基于 Unity AssetBundle 格式，使用 [UnityPy](https://github.com/K0lb3/UnityPy) 读取。
 
 > 以下 Python 代码仅为访问示意，非 parser 规范。
+
+## 文件名与历史
+
+- 名字大概是 **db_format** 的缩写（推测，无官方出处）。
+- 历史上曾按语言切分为多个文件（如 `dbf_zhcn.unity3d`），文件内多语言的组织形式与现在不同；
+  后来的版本合并为单一 `dbf.unity3d`（多语言内嵌为 14 locale 的 LocString）。
+- 曾为本仓前身编写过同时兼容两种格式的读取代码，因可维护性过差放弃——现行代码只针对单文件格式。
+  约束: "不兼容语言切分版"成立于"只处理当前游戏安装"这一前提；backups/ 各版本快照均为
+  单文件格式，若将来要读更早的历史存档，需重开此题。
 
 ## EventMap
 
@@ -274,6 +283,13 @@ TAG 系统较复杂，`m_tagValue` 的语义取决于对应的 `m_tagId`，目�
 - 多个 bool 型 tag 分别控制是否属于第二种族
 
 此外还有表达 `deckId`、`subsetId` 等用途的 tag。
+
+### 运行时语义：热修通道
+
+tag 值是服务端可下发的活数据，可不停机热修；写死在文本里的数值则改不动。官方的配合手法：
+文本模板用占位符（如"造成${0}点伤害"）+ 一个 tag 存该数值——渲染时 builder 从 tag 取数
+填占位，调数值只动 tag 不动文本（活库实例，36.x zhCN："造成${0}点伤害。你每恢复20点
+生命值，伤害+3"）。费用/攻击力/生命值等数值属性因此全部走 tag，CARD asset 字段里没有它们。
 
 ### 使用方式
 
