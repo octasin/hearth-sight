@@ -32,6 +32,8 @@
 
 - 非平凡变更（行为/契约/结构/流程）→ **同一提交**新增或更新一条 `docs/decisions/` 记录
 - agent 产物先进隔离区（`lab/`、`docs/_import/`），经显式决定提升，不直写生产区
+- 汇报只列**实际跑过的命令与结果**，不转述未亲验的基线/状态；引用历史结论须注明出处
+  （decision/commit）——dsh "report only commands run"
 - 提交前跑 `python scripts/verify_repo.py`
 
 ## 技术栈
