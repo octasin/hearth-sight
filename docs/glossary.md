@@ -69,6 +69,8 @@ todo/ 工作卡：task 必有**判据**（可核验完成标准），question �
 ### 版本（version_name + core_hash）
 游戏版本的唯一身份。**版本双轨**：部分模块取 PG 最新 version 行、部分从游戏文件现算
 （product.db + core_hash），两轨不一致时行为分叉——已知设计债（W3）。
+core_hash 存在的史实依据：历史上出现过**版本号完全相同（含 build 号）的热修补丁**——
+游戏版本更新后约一小时追加的进击补丁，version_name 无法区分，故以文件内容摘要为第二身份。
 
 ### 渲染覆盖（render override）
 change_card.json 的 cardText / tags / text_builder_type 三字段，注入游戏进程后渲染。
