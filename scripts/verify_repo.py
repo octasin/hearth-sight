@@ -206,7 +206,9 @@ def check_spec_freshness(root: Path) -> list[str]:
     def last_commit(*paths: Path) -> str:
         rel = [str(p.relative_to(root)) for p in paths]
         r = subprocess.run(
-            ["git", "log", "-1", "--format=%cI", "--", *rel],
+            # --no-merges：absorb 类合并提交不是语义变更——P2.2 比 specs 吸收晚 22 秒，
+            # 不排除则全部 step 永久误报（2026-08-20 首跑实测 17 条全为该伪信号）
+            ["git", "log", "-1", "--no-merges", "--format=%cI", "--", *rel],
             cwd=root, capture_output=True, text=True, encoding="utf-8",
         )
         return r.stdout.strip()

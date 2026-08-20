@@ -14,10 +14,13 @@ specs 覆盖率门禁只保证"每个管线 step 有 spec 文件"，不保证 sp
 `src/pipeline/<step>/` + 同名辅助包 `src/<step>/`，如 card_image 的 render.py/regen.py）
 与 **spec 侧最后提交**（`docs/specs/pipeline/<step>/` 整目录）的 committer 时间戳，
 代码晚于 spec 即列入报告。**报告非门禁**（stale 不算违规）——新鲜度是提示不是错误，
-强制会造成无意义的 touch-spec 噪音提交。首跑即列出 17 个迁移日时间戳偏斜的 step
-（机械搬运居多），而当日改代码且同提交改 spec 的 card_image/card_text 全部显示同步
-——报告反向验证了同提交纪律。已知边界：未提交的工作区变更不在 git 历史里，
+强制会造成无意义的 touch-spec 噪音提交。已知边界：未提交的工作区变更不在 git 历史里，
 报告只看已提交部分。
+
+**修正（同日首跑后）**：git log 加 `--no-merges`——首跑列出的 17 条"落后"经审计全部是
+迁移时序伪信号（P2.2 absorb src 合并提交比 specs 吸收晚 22 秒，合并不是语义变更）；
+排除合并后全部 step 与代码同步，报告零真实欠账。当日改代码且同提交改 spec 的
+card_image/card_text 系列在修正前后均显示同步——同提交纪律被反向验证。
 
 ## Alternatives considered
 
