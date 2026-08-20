@@ -332,7 +332,6 @@ def _preserve_player_log(batch_index, issue_count, crashed, tracker,
     version_dir = f"v{version_name}" if version_name else "v_unknown"
     run_dir = run_id or datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_dir = paths.root() / "logs" / "card_image" / version_dir / run_dir
-    log_dir.mkdir(parents=True, exist_ok=True)
 
     tag = "crash" if crashed else f"missing{issue_count}"
     batch_label = f"batch_{batch_index + 1}" if batch_index >= 0 else "batch_retry"
@@ -341,6 +340,7 @@ def _preserve_player_log(batch_index, issue_count, crashed, tracker,
         dest = log_dir / f"{batch_label}_{tag}{src_label}.log"
         try:
             if src_log.exists():
+                log_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(str(src_log), str(dest))
                 tracker.info(f"Player{src_label}.log preserved → "
                              f"logs/card_image/{version_dir}/{run_dir}/{dest.name}")

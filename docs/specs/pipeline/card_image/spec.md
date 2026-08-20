@@ -38,7 +38,8 @@ artifacts/card_images/
 ```
 
 崩溃/缺失取证（Player.log 副本）写入 `logs/card_image/v<version_name>/<run_id>/`，
-目录即地址、永不覆盖、不随管线日志轮转删除；运行摘要的 `evidence_dir` 字段指向它。
+目录即地址、永不覆盖、不随管线日志轮转删除；目录仅在实际存入证据时创建（无源日志不落空目录）；
+运行摘要的 `evidence_dir` 字段指向它。
 
 `current/` 下每个卡图只产出 `.webp`（lossless WebP，由 C# 层 `libwebp` P/Invoke 编码），如 `1234.webp`。
 

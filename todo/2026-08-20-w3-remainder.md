@@ -10,7 +10,7 @@ created: 2026-08-20
 余项清单：①tools/src 扁平化 + injected→alphatool 归位 + build.py/MANIFEST；
 ②registry 写入读回校验（人工字段保全断言）；③card_image 磁盘阈值按 dbf 数动态化；
 ④全量导出陈旧已删卡清理；⑤render_blacklist 加 evidence 字段；⑥regen 产运行摘要；
-⑦测试 patch PLAYER_LOG（防取证目录污染）；⑧spec↔code 新鲜度报告（git 历史比较）；
+⑦已落 2026-08-20（PLAYER_LOG 全局测试隔离 + 取证目录惰性创建，decision: 2026-08-20-player-log-test-isolation）；⑧spec↔code 新鲜度报告（git 历史比较）；
 ⑨sql/schema 镜像 DDL 从 specs md 提取 + 对账脚本；⑩sql/functions apply 脚本（dry-run）；
 ⑪已落 2026-08-20（hop 钉名 fixture，decision: 2026-08-20-search-hop-tests-hermetic）；
 ⑫AGENTS.md 增补汇报透明规范
