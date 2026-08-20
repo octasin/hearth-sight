@@ -12,7 +12,9 @@ created: 2026-08-20
 ④全量导出陈旧已删卡清理；⑤render_blacklist 加 evidence 字段；⑥regen 产运行摘要；
 ⑦测试 patch PLAYER_LOG（防取证目录污染）；⑧spec↔code 新鲜度报告（git 历史比较）；
 ⑨sql/schema 镜像 DDL 从 specs md 提取 + 对账脚本；⑩sql/functions apply 脚本（dry-run）；
-⑪3 条 search hop 已知失败测试的修复或显式标记。
+⑪3 条 search hop 已知失败测试的修复或显式标记；⑫AGENTS.md 增补汇报透明规范
+（agent 汇报只列实际跑过的命令与结果，不转述未亲验的基线/状态——吸收 dsh
+"report only commands run"）。
 
 ## 判据
 
