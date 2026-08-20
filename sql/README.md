@@ -21,4 +21,11 @@
 `CREATE OR REPLACE FUNCTION card_view_*.sql` 等：运行形态活在 PG 里，这里是维护源。
 修改后通过 apply 脚本显式部署（先 dry-run diff 后 apply），**不被管线运行时隐式触发**。
 
-（P2：config/pg_views/ 18 个 SQL 迁入此处；P4：从 specs md 提取表 DDL 成镜像文件。）
+（历史：config/pg_views/ 18 个 SQL 于 P2 迁入此处；表 DDL 镜像提取属 W3 ⑨。）
+
+用法：
+
+```bash
+uv run python scripts/apply_sql_functions.py          # dry-run：事务内试执行+回滚，按规范形分类
+uv run python scripts/apply_sql_functions.py --apply  # 部署非 current 的文件
+```
