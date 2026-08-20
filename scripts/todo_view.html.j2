@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>hearth-sight 工作面板</title>
+<style>
+  :root { --line: #dcdcd6; --fg: #24242a; --muted: #8a8a83; --accent: #0a58ca; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--fg);
+         margin: 0; background: #f4f4f0; }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 28px 0 4px; }
+  .meta { color: var(--muted); font-size: 13px; margin: 6px 0 0; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px;
+          padding: 14px 18px 12px; margin: 12px 0; }
+  .card.warn { border-color: #d9a441; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.45; }
+  .badge { font-size: 12px; color: var(--muted); font-weight: normal; margin-left: 10px; white-space: nowrap; }
+  .sec h4 { margin: 10px 0 2px; font-size: 12px; color: var(--muted);
+            text-transform: none; letter-spacing: .04em; }
+  .sec p { margin: 2px 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .src { margin-top: 10px; font-size: 12px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>hearth-sight 工作面板</h1>
+  <p class="meta">
+    任务 {{ tasks|length }} · 开放问题 {{ questions|length }} · 渲染于 {{ generated_at }}<br>
+    生成视图，权威在 todo/ 卡片——改卡后重跑 run/todo.cmd 刷新本页
+  </p>
+
+  {% for label, group in [("任务", tasks), ("开放问题", questions)] %}
+    {% if group %}
+      <h2>{{ label }}</h2>
+      {% for c in group %}
+        <div class="card{{ ' warn' if c.stale }}">
+          <h3>{{ c.title }}<span class="badge">{{ c.date }} · {{ c.type }}{{ " · 超 6 周未关闭" if c.stale }}</span></h3>
+          {% for s in c.sections %}
+            <div class="sec">
+              <h4>{{ s.name }}</h4>
+              <p>{{ s.body|repo_links }}</p>
+            </div>
+          {% endfor %}
+          <div class="src">卡片：<a href="{{ c.uri }}">todo/{{ c.slug }}.md</a></div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  {% endfor %}
+</main>
+</body>
+</html>

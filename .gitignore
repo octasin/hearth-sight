@@ -24,6 +24,7 @@ lab/*
 # 运行时中间态
 *.old.toml
 *.tmp
+tmp_output/
 desktop.ini
 Thumbs.db
 
