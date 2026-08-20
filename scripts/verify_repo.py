@@ -37,11 +37,17 @@ def check_context_budgets(root: Path) -> list[str]:
     return errors
 
 
-# todo/ 卡片工作区机制：一卡一文件、骨架、6 周保鲜、数量预算、生成视图一致
+# todo/ 卡片工作区机制：一卡一文件、骨架、6 周保鲜、数量预算、生成视图一致、活卡引用可解析
 TODO_MAX_AGE_DAYS = 42
 TODO_MAX_CARDS = 15
 TODO_FILE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-[a-z0-9-]+\.md$")
 TODO_TYPE_RE = re.compile(r"^type:\s*(task|question)\s*$", re.MULTILINE)
+# 活卡引用可解析：正文点名的仓内路径必须存在。锚定已知根目录防散文误报；
+# 前瞻排除紧随路径字符的匹配，防 hearth-sight/src/ 这类长路径的子串误报。
+# 档案区（artifacts/backups）不锚定——历史证据引用允许死；URL 不在仓内不查。
+TODO_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_./\\-])((?:todo|docs|sql|scripts|src|tests|tools|config|run|lab)/[A-Za-z0-9_./~-]+)"
+)
 
 
 def check_todo_cards(root: Path) -> list[str]:
@@ -82,6 +88,32 @@ def check_todo_cards(root: Path) -> list[str]:
             errors.append(f"{rel}: 卡片已 {age} 天（上限 {TODO_MAX_AGE_DAYS}）——删除 / 续命 / 转 lab 实验")
     if len(cards) > TODO_MAX_CARDS:
         errors.append(f"todo/: 活跃卡片 {len(cards)} 张超出预算 {TODO_MAX_CARDS}——裁决优先级")
+    return errors
+
+
+def check_todo_card_refs(root: Path) -> list[str]:
+    """活卡引用可解析：卡片正文点名的仓内路径必须存在。
+
+    断链病灶族（2026-08-20 三起成模式）：创建即断链 ×2 + 完成即删断链 ×1——
+    卡片生命周期动作（建/删）从不连带引用方。本检查把"删卡+清理引用方"压进
+    同一提交：删被引用卡的提交会因引用卡死链当场失败。只查 todo 活卡——
+    decisions/notes 引用已删卡片是合法历史陈述（活文档链接必须活，档案允许死）。
+    """
+    errors: list[str] = []
+    todo_dir = root / "todo"
+    if not todo_dir.is_dir():
+        return errors
+    for path in sorted(todo_dir.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        text = path.read_text(encoding="utf-8")
+        for ref in sorted({m.group(1) for m in TODO_REF_RE.finditer(text)}):
+            ref = ref.rstrip(".,")
+            if ref and not (root / ref).exists():
+                errors.append(
+                    f"todo/{path.name}: 死链 {ref}——活卡引用必须可解析"
+                    f"（删卡须同一提交清理引用方；历史引用写提交号，不写已删路径）"
+                )
     return errors
 
 
@@ -260,6 +292,8 @@ def main() -> int:
     for e in check_context_budgets(root):
         errors.append(f"FAIL {e}")
     for e in check_todo_cards(root):
+        errors.append(f"FAIL {e}")
+    for e in check_todo_card_refs(root):
         errors.append(f"FAIL {e}")
     for e in check_todo_index(root):
         errors.append(f"FAIL {e}")

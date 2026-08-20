@@ -12,4 +12,4 @@
 ## 开放问题
 
 - [2026-08-20] tests 重构路径：隔离区整体重写 vs 审计驱动渐进 → todo/2026-08-20-tests-rework.md
-- [2026-08-20] W3 卡治理落地包（索引卡/JIT 拆卡 + 接线清单等九项）待拍板 → todo/2026-08-20-w3-governance-package.md
+- [2026-08-20] W3 卡治理落地包（②-⑨ 共八项）待拍板 → todo/2026-08-20-w3-governance-package.md

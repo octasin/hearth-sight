@@ -27,5 +27,6 @@ autouse / monkeypatch 新代码不用——pytest 9 已删 .dict，dsh 判例背
 
 ## 关联
 
-docs/specs/（重写意图源）；todo/2026-08-20-w3-remainder.md ⑧；
+docs/specs/（重写意图源）；docs/decisions/implemented/process/2026-08-20-spec-code-freshness-report.md
+（原余项 ⑧，余项卡已完成即删——46570b9）；
 docs/decisions/implemented/process/2026-08-20-search-hop-tests-hermetic.md（hop 型现场）
