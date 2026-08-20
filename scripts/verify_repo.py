@@ -191,6 +191,46 @@ def check_specs_coverage(root: Path) -> tuple[list[str], int]:
     return errors, checked
 
 
+def check_spec_freshness(root: Path) -> list[str]:
+    """spec↔code 新鲜度**报告**（非门禁，W3 ⑧）：代码侧最后提交晚于 spec 侧即列出。
+
+    代码侧 = src/pipeline/<step>/ + 同名辅助包 src/<step>/（如 card_image 的
+    render.py/regen.py）；spec 侧 = docs/specs/pipeline/<step>/ 整目录。
+    按最后提交时间比较——pika 承诺哈希思想的 git 落地，与覆盖率检查互补。
+    未提交的工作区变更不在 git 历史里，本报告只看已提交部分。
+    """
+    steps_dir = root / "src" / "pipeline"
+    if not steps_dir.is_dir():
+        return []
+
+    def last_commit(*paths: Path) -> str:
+        rel = [str(p.relative_to(root)) for p in paths]
+        r = subprocess.run(
+            ["git", "log", "-1", "--format=%cI", "--", *rel],
+            cwd=root, capture_output=True, text=True, encoding="utf-8",
+        )
+        return r.stdout.strip()
+
+    stale = []
+    for entry in sorted(steps_dir.iterdir()):
+        if not entry.is_dir() or entry.name.startswith("__"):
+            continue
+        spec_dir = root / "docs" / "specs" / "pipeline" / entry.name
+        if not (spec_dir / "spec.md").is_file():
+            continue  # 无 spec 的缺口由覆盖率门禁管
+        code_paths = [entry]
+        sibling = root / "src" / entry.name
+        if sibling.is_dir():
+            code_paths.append(sibling)
+        code_ts = last_commit(*code_paths)
+        spec_ts = last_commit(spec_dir)
+        if not code_ts or not spec_ts:
+            continue  # 一侧尚无提交历史（新迁入），不作判断
+        if code_ts > spec_ts:
+            stale.append(f"{entry.name}: code {code_ts[:10]} > spec {spec_ts[:10]}")
+    return stale
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -224,11 +264,18 @@ def main() -> int:
     for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
 
-    # 3. specs 覆盖率
+    # 3. specs 覆盖率 + 新鲜度报告
     spec_errors, checked = check_specs_coverage(root)
     errors.extend(f"FAIL {e}" for e in spec_errors)
     if checked:
         print(f"specs 覆盖率: 检查了 {checked} 个管线 step")
+    stale = check_spec_freshness(root)
+    if stale:
+        print(f"specs 新鲜度: {len(stale)} 个 step 的 spec 落后于代码（报告，非门禁）:")
+        for s in stale:
+            print(f"    {s}")
+    elif checked:
+        print("specs 新鲜度: 全部与代码同步（按最后提交比较）")
 
     for e in errors:
         print(e)

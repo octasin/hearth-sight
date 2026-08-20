@@ -14,7 +14,7 @@ created: 2026-08-20
 decision: 2026-08-20-card-image-full-export-stale-cleanup）；⑤已落 2026-08-20（evidence 可选字段 + 定性/取证树契约成文 + 死代码 save_blacklist 删除，
 decision: 2026-08-20-render-blacklist-evidence-field）；⑥已落 2026-08-20（regen 摘要入
 runs/ 同档案 + 核心一致性守卫 + NameError 修复，decision: 2026-08-20-regen-run-summary）；
-⑦已落 2026-08-20（PLAYER_LOG 全局测试隔离 + 取证目录惰性创建，decision: 2026-08-20-player-log-test-isolation）；⑧spec↔code 新鲜度报告（git 历史比较）；
+⑦已落 2026-08-20（PLAYER_LOG 全局测试隔离 + 取证目录惰性创建，decision: 2026-08-20-player-log-test-isolation）；⑧已落 2026-08-20（verify_repo 新鲜度报告非门禁，首跑列 17 个迁移日偏斜 step，decision: 2026-08-20-spec-code-freshness-report）；
 ⑨sql/schema 镜像 DDL 从 specs md 提取 + 对账脚本；⑩已落 2026-08-20（事务回滚式 dry-run + --apply，decision: 2026-08-20-sql-functions-apply-script）；
 ⑪已落 2026-08-20（hop 钉名 fixture，decision: 2026-08-20-search-hop-tests-hermetic）；
 ⑫已落 2026-08-20（report-only-commands-run 入 AGENTS.md，decision: 2026-08-20-report-only-commands-run）
