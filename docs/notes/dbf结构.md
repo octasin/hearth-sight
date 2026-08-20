@@ -284,6 +284,14 @@ TAG 系统较复杂，`m_tagValue` 的语义取决于对应的 `m_tagId`，目�
 
 此外还有表达 `deckId`、`subsetId` 等用途的 tag。
 
+### dll 读取语义（GetTag / HasTag）
+
+dll 侧两个通道（tag / ref_tag）读取语义完全同构，均经 `TagMap.GetTag`（`TryGetValue`
+缺省 0）返回 int——**"未设置"与"设为 0"不可区分**；`HasTag` / `HasReferencedTag` =
+`Get > 0`，值 ≤ 0 一律视同无此 tag。因此加载逻辑 `EntityDef.LoadTagFromDBF_SetTags`
+在纯引用情形（r=1 且 pk=0）不调用 SetTag，与伪代码"set_tag(0)"写法经 GetTag 读出
+**等价**——两者无语义差异，区别只在内部字典是否有该键，任何读取方都观察不到。
+
 ### 运行时语义：热修通道
 
 tag 值是服务端可下发的活数据，可不停机热修；写死在文本里的数值则改不动。官方的配合手法：
