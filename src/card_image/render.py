@@ -549,13 +549,3 @@ def load_blacklist(path):
         if "dbf_id" in e:
             dbf_ids.add(e["dbf_id"])
     return dbf_ids
-
-
-def save_blacklist(path, dbf_ids):
-    """Save dbf_ids to render_blacklist.toml."""
-    import tomli_w
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"entries": [{"dbf_id": d} for d in sorted(dbf_ids)]}
-    with open(path, "wb") as f:
-        tomli_w.dump(data, f)
