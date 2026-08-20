@@ -9,7 +9,15 @@
   docs/architecture.md；docs/AGENTS.md 是文档分层标准；`.agents/notes/` 为决策记录，
   lifecycle/class 编码在路径（proposed/ implemented/ rejected/ archived/ × class 子目录）。
 - 已吸收判例：**生成索引被删除**（2026-07-19 note——merge 热点、重复事实、维护负担）；
-  "report only commands run" 透明规范（→ todo W3 卡 ⑫）。
+  "report only commands run" 透明规范（→ AGENTS.md 写入纪律）。
+- **测试文化判例**（2026-08-20 考察，697 个 spec）：`vi.mock`（整模块替换）仅 4%、
+  `vi.spyOn`（定点打桩）17%——八成测试跑真实现，靠 capability seams 注入而非 mock；
+  造假货时在缝后面放**真的可编程故障服务器**（scriptable-llm-wire-fault-server）而非
+  mock 调用点。环境隔离判例（webstorage-ownership note）：环境策略集中在**运行器配置**
+  一处，显式拒绝"每测试自 guard"与"setup 里 patch"——per-test 守卫掩盖环境损坏且策略
+  重复。"keep tests semantic"（cross-platform note）：在缝上注入，不伸手进内部机制——
+  "那是在测 fixture 机器而不是产品契约"；排除最小化，不整文件跳过。hearth-sight 的
+  mock 三场景约定（tests-rework 卡前置项）以此为背书。
 - 结构对照判例（2026-08-20 记忆退役讨论核实）：dsh 的 implemented notes ≙ 本仓
   `docs/decisions/implemented/`（完成态存档，"卡片死、decision 生"同构）；dsh 的
   `packages/todo` 是**会话级** todo 工具（一个 agent 会话一个列表），并无持久 backlog

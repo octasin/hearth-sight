@@ -317,3 +317,11 @@ WHERE n.nspname = 'public'
   AND NOT c.relispartition
 ORDER BY c.relname;
 ```
+
+### pg_get_functiondef 返回规范形，不能与源文件做文本 diff
+
+（2026-08-20，⑩ apply 脚本实测）`pg_get_functiondef()` 输出与 CREATE 语句原文**必然
+字节不同**：补 schema 限定（`public.`）、类型改规范名（`INT`→`integer`）、`$$` 分隔符
+改 `$function$`、子句重排（`RETURNS/AS/LANGUAGE` 顺序）。语义相同的函数定义，源文件
+与库内取出值 diff 恒报差异——比较定义一致性必须在库内做（如事务内试执行后取规范形
+前后比对再回滚，见 `scripts/apply_sql_functions.py`）。
