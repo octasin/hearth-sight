@@ -36,8 +36,11 @@ BLACKLIST_PATH = CARD_IMAGES_DIR / "render_blacklist.toml"
 CHECKPOINT_PATH = CARD_IMAGES_DIR / "checkpoint.toml"
 REGEN_QUEUE_PATH = CARD_IMAGES_DIR / "regeneration_queue.toml"
 
-# 渲染所需 artifacts/ 所在盘最小可用空间 (GB)。覆盖: CARD_IMAGE_MIN_FREE_GB 环境变量。
+# 磁盘阈值下限 (GB)：兜底 card_image 之外的一般 artifacts 写入。动态阈值见 _check_disk_space。
+# 覆盖: CARD_IMAGE_MIN_FREE_GB 环境变量（绝对覆盖，优先于计算）。
 MIN_FREE_DISK_GB = 10
+_FALLBACK_AVG_WEBP = 256 * 1024  # current/ 为空时的均值估计（实测 ~210 KiB/文件，上浮取整）
+_DISK_SAFETY = 1.1  # 文件系统开销与并发杂项余量
 
 
 CARD_IMAGE_LOG_DIR = PROJECT_ROOT / "logs" / "card_image"
@@ -81,7 +84,7 @@ def run():
             f"(type_blacklisted: {filtered_type}, blist_blacklisted: {filtered_blist})"
         )
 
-        _check_disk_space(tracker)
+        _check_disk_space(tracker, len(entries))
 
         step_prepare_staging(version_name, core_hash, scope, tracker)
 
@@ -514,17 +517,41 @@ def step_process_regeneration_queue(scope, dbf_ids, tracker):
 
 
 
-def _check_disk_space(tracker):
-    """Fatal if artifacts/ disk has less than MIN_FREE_DISK_GB available."""
-    usage = shutil.disk_usage(ARTIFACTS)
-    free_gb = usage.free / (1024 ** 3)
-    threshold = float(os.environ.get("CARD_IMAGE_MIN_FREE_GB", MIN_FREE_DISK_GB))
+def _check_disk_space(tracker, n_entries):
+    """Fatal if free space can't cover this run's transient peak.
 
-    if free_gb < threshold:
+    Peak free-space demand = staging(本批 entries) + previous 变更集副本(同量) +
+    v<version> 归档(全套)——旧 current 在 finalize 期间全程在场但不新增占用。
+    全套字节数实测自 current/（全套镜像）；为空时以 entries × 兜底均值估计
+    （首次全量导出：entries 即全套）。
+    """
+    usage = shutil.disk_usage(ARTIFACTS)
+
+    full_bytes = n_files = 0
+    for f in CURRENT_DIR.glob("*.webp"):
+        try:
+            full_bytes += f.stat().st_size
+            n_files += 1
+        except OSError:
+            pass
+    avg = full_bytes // n_files if n_files else _FALLBACK_AVG_WEBP
+    if not n_files:
+        full_bytes = n_entries * avg
+
+    need_gb = _DISK_SAFETY * (2 * n_entries * avg + full_bytes) / (1024 ** 3)
+    env = os.environ.get("CARD_IMAGE_MIN_FREE_GB")
+    threshold_gb = float(env) if env else max(MIN_FREE_DISK_GB, need_gb)
+
+    free_gb = usage.free / (1024 ** 3)
+    if free_gb < threshold_gb:
         tracker.fatal(
             f"Disk space insufficient: {free_gb:.1f} GB free on {ARTIFACTS.drive}, "
-            f"need at least {threshold:.0f} GB",
+            f"need at least {threshold_gb:.1f} GB",
             "card_image 失败",
-            f"磁盘空间不足：{ARTIFACTS.drive} 剩余 {free_gb:.1f} GB，需要至少 {threshold:.0f} GB",
+            f"磁盘空间不足：{ARTIFACTS.drive} 剩余 {free_gb:.1f} GB，需要至少 {threshold_gb:.1f} GB",
         )
-    tracker.info(f"Disk check OK — {free_gb:.1f} GB free on {ARTIFACTS.drive}")
+    tracker.info(
+        f"Disk check OK — {free_gb:.1f} GB free on {ARTIFACTS.drive}, "
+        f"threshold {threshold_gb:.1f} GB "
+        f"(entries={n_entries}, full-set {full_bytes / (1024 ** 3):.1f} GB)"
+    )

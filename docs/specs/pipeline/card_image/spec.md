@@ -92,9 +92,13 @@ finalize 采用崩溃安全顺序（旧版卡图在游戏更新后不可重渲�
 
 ### 2a. 磁盘空间检查
 
-渲染开始前检查 `artifacts/` 所在盘剩余空间。阈值：10 GB（可通过 `CARD_IMAGE_MIN_FREE_GB` 环境变量覆盖）。
+渲染开始前检查 `artifacts/` 所在盘剩余空间。阈值动态计算：峰值新增占用 = staging（本批
+entries）+ previous 变更集副本（同量）+ v<version> 归档（全套）——旧 current 在 finalize
+期间全程在场但不新增占用；全套字节数实测自 `current/`（为空时按 entries × 兜底均值
+256 KiB 估计，即首次全量场景），乘 1.1 余量；另设 10 GB 下限兜底一般 artifacts 写入。
+`CARD_IMAGE_MIN_FREE_GB` 环境变量为绝对覆盖（空值视同未设）。
 
-低于阈值 → fatal。设计理由：全量导出 + staging/current/previous 三份副本约需 12GB，10GB 是安全底限。不检查其他盘（pagefile / 游戏临时文件可能在其他盘，我们只管产出能不能放下）。
+低于阈值 → fatal。不检查其他盘（pagefile / 游戏临时文件可能在其他盘，我们只管产出能不能放下）。
 
 ### 3. 生成渲染任务
 

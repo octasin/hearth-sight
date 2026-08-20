@@ -780,16 +780,44 @@ class TestCheckDiskSpace:
             t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
         return t
 
+    def _run(self, tmp_path, free_gb, n_entries, current_files=(), env="", fatal_raises=False):
+        """隔离 ARTIFACTS/CURRENT_DIR/disk_usage 后调 _check_disk_space。
+
+        env="" 模拟未设置（空值视同未设）；current_files=[(name, size_bytes)]。
+        """
+        from contextlib import ExitStack
+        current = tmp_path / "current"
+        current.mkdir(exist_ok=True)
+        for name, size in current_files:
+            (current / name).write_bytes(b"x" * size)
+        with ExitStack() as st:
+            st.enter_context(patch.object(_card_image_mod, "ARTIFACTS", tmp_path))
+            st.enter_context(patch.object(_card_image_mod, "CURRENT_DIR", current))
+            st.enter_context(patch("shutil.disk_usage", return_value=self._mock_usage(free_gb)))
+            st.enter_context(patch.dict("os.environ", {"CARD_IMAGE_MIN_FREE_GB": env}))
+            _card_image_mod._check_disk_space(self._tracker(fatal_raises), n_entries)
+
     def test_passes_when_enough_space(self, tmp_path):
-        with patch.object(_card_image_mod, "ARTIFACTS", tmp_path):
-            with patch("shutil.disk_usage", return_value=self._mock_usage(50)):
-                _card_image_mod._check_disk_space(self._tracker())
+        # 空 current/（fallback 均值）+ 小批量 → 阈值落回下限 10 GB
+        self._run(tmp_path, free_gb=50, n_entries=10)
 
     def test_fatal_when_insufficient_space(self, tmp_path):
-        with patch.object(_card_image_mod, "ARTIFACTS", tmp_path):
-            with patch("shutil.disk_usage", return_value=self._mock_usage(2)):
-                with pytest.raises(_Fatal):
-                    _card_image_mod._check_disk_space(self._tracker(fatal_raises=True))
+        with pytest.raises(_Fatal):
+            self._run(tmp_path, free_gb=2, n_entries=10, fatal_raises=True)
+
+    def test_dynamic_threshold_measured_from_current(self, tmp_path):
+        # current/ 2 文件 × 1 MiB → avg 1 MiB；entries=20000 →
+        # need = 1.1 × (2×20000 + 2) MiB ≈ 42.9 GB > 下限 10 → 阈值即动态值
+        files = [("a.webp", 1024 ** 2), ("b.webp", 1024 ** 2)]
+        with pytest.raises(_Fatal):
+            self._run(tmp_path, free_gb=20, n_entries=20000,
+                      current_files=files, fatal_raises=True)
+        self._run(tmp_path, free_gb=50, n_entries=20000, current_files=files)
+
+    def test_env_override_beats_computed(self, tmp_path):
+        # 同上配置计算值 ≈ 42.9 GB，但 env=5 绝对覆盖 → 6 GB 也过
+        files = [("a.webp", 1024 ** 2), ("b.webp", 1024 ** 2)]
+        self._run(tmp_path, free_gb=6, n_entries=20000, current_files=files, env="5")
 
 
 # ── _check_required_columns ─────────────────────────────────────────────
