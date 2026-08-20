@@ -24,11 +24,22 @@ bin/
 ```
 
 一应用一目录、依赖随行，不拍平混放。消费方路径（src/infra/enum_extractor.py、
-src/card_image/render.py）已指向本布局。统一构建 + 拷贝 + MANIFEST 出处见 W3 工具链
-正式化剩余项（tools/src 扁平化、injected→alphatool 归位、build.py）。
+src/card_image/render.py）已指向本布局。统一构建 + 拷贝 + MANIFEST 出处见 `tools/build.py`
+（W3 ①）。
 
-## src/ — 工具源码
+## 源码布局（扁平，无 src/ 中间层）
 
-每个工具一个子目录，包含源码和项目文件。
+```
+tools/
+├── enum_extractor/     # 独立工具：GAME_TAG 等枚举提取
+├── injector/           # 注入子系统（三件套之一）：IL 注入器 + BootstrapStub
+├── AlphaToolRuntime/   # 注入子系统（三件套之二）：宿主编译单元，产 AlphaToolRuntime.dll
+├── alphatool/          # 注入子系统（三件套之三）：注入体源码，Compile 链接进上者
+└── build.py            # 统一构建 + 拷贝 + bin/MANIFEST.toml 出处戳
+```
 
-> **注意**：`tools/src/` 有独立的 git 仓库（`tools/src/.git`），与项目根目录（无 git）隔离。提交时需 `cd tools/src && git commit`。
+> 定性：injector + AlphaToolRuntime + alphatool 合起来才是**一个工具**（注入子系统）——
+> alphatool 源码编译进 AlphaToolRuntime.dll（对着游戏 BCL），injector 把该 DLL 的入口
+> 注入 Assembly-CSharp.dll；三件缺一不可，目录平级仅为布局，非工具边界。
+> bin/ 的 alphatool/injector 两目录是**部署功能性拆分**（DLL 拷去游戏根、exe 留盘），
+> 亦非工具身份。

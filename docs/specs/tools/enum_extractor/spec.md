@@ -55,7 +55,7 @@ C# 控制台程序，`Mono.Cecil` 读 DLL 元数据：
 ```
 specs/tools/enum_extractor/
 └── spec.md
-tools/src/enum_extractor/
+tools/enum_extractor/
 ├── enum_extractor.csproj
 ├── Program.cs
 └── CLAUDE.md
@@ -66,13 +66,13 @@ tools/bin/
 ## 构建
 
 ```bash
-cd tools/src/enum_extractor
+cd tools/enum_extractor
 rm -rf bin obj
 dotnet build -c Release -r win-x64
 cp bin/Release/net10.0/win-x64/enum_extractor.exe ../../bin/enum_extractor.exe
 ```
 
-项目文件参照 `tools/src/injector/injector.csproj`：`net10.0` + `Mono.Cecil 0.11.6`。
+项目文件参照 `tools/injector/injector.csproj`：`net10.0` + `Mono.Cecil 0.11.6`。
 
 ## 不做的
 

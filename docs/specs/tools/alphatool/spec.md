@@ -2,7 +2,7 @@
 
 人手编写的 C# 源码，编译为 `AlphaToolRuntime.dll`，由 Bootstrap（injector 注入到游戏 DLL 的 AlphaToolLoader）在运行时通过 `Assembly.Load` 加载。
 
-源码位置：`tools/src/injected/`。编译入口：`tools/src/AlphaToolRuntime/AlphaToolRuntime.csproj`（编译目标为游戏 mscorlib）。
+源码位置：`tools/alphatool/`。编译入口：`tools/AlphaToolRuntime/AlphaToolRuntime.csproj`（编译目标为游戏 mscorlib）。
 
 ## 注入内容总览
 

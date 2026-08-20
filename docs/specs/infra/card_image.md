@@ -30,7 +30,7 @@ card_asset_data (PG) + card_tag (PG)
 ```
 
 渲染过程依赖：
-- `tools/bin/injector.exe` + `tools/src/AlphaToolRuntime`（DLL 注入）
+- `tools/bin/injector.exe` + `tools/AlphaToolRuntime`（DLL 注入）
 - 游戏安装目录下的 Hearthstone.exe（-offline -launch -autoexport）
 
 ## 数据类型

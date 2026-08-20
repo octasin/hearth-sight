@@ -1,13 +1,13 @@
-# tools/src/injected/ — DLL 注入载荷源码
+# tools/alphatool/ — DLL 注入载荷源码
 
-人手编写的 C# 代码，**编译为 `AlphaToolRuntime.dll`**（`tools/src/AlphaToolRuntime/AlphaToolRuntime.csproj`），由 Bootstrap（injector 注入到游戏 DLL 的 AlphaToolLoader）在运行时 `Assembly.Load` 加载。
+人手编写的 C# 代码，**编译为 `AlphaToolRuntime.dll`**（`tools/AlphaToolRuntime/AlphaToolRuntime.csproj`），由 Bootstrap（injector 注入到游戏 DLL 的 AlphaToolLoader）在运行时 `Assembly.Load` 加载。
 
 ## 当前状态
 
 **这些 .cs 文件即编译入口。** 2026-07-07 重构后，注入架构从 IL 克隆切换到 Bootstrap + Plugin：
 
 ```
-tools/src/injected/*.cs          — 人手维护的源码（本目录）
+tools/alphatool/*.cs          — 人手维护的源码（本目录）
         │
         ▼ dotnet build（编译目标：游戏 mscorlib）
 AlphaToolRuntime.dll             — 独立 DLL，部署到游戏根目录
@@ -41,7 +41,7 @@ AlphaToolRuntime.dll             — 独立 DLL，部署到游戏根目录
 编译目标为游戏 Mono 的 mscorlib（非 netstandard reference assemblies），确保运行时零 netstandard 引用：
 
 ```bash
-cd tools/src/AlphaToolRuntime
+cd tools/AlphaToolRuntime
 rm -rf bin obj
 dotnet build -c Release
 cp bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
@@ -54,7 +54,7 @@ csproj 关键配置：
 
 ## 与 Bootstrap 的关系
 
-`tools/src/injector/BootstrapStub/AlphaToolLoader.cs` — AlphaToolLoader 的 C# 参考存根（注入器用直接 IL 生成等价代码，不编译此文件）。实际 IL 生成逻辑在 `tools/src/injector/Bootstrap.cs`。
+`tools/injector/BootstrapStub/AlphaToolLoader.cs` — AlphaToolLoader 的 C# 参考存根（注入器用直接 IL 生成等价代码，不编译此文件）。实际 IL 生成逻辑在 `tools/injector/Bootstrap.cs`。
 
 运行时链路：
 ```

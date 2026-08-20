@@ -27,7 +27,7 @@ AlphaToolRuntime.dll（dotnet build，编译目标为游戏 mscorlib）
 
 Bootstrap CLI 参数：`--dry-run`（校验不写入）、`--verify`（检查已注入 DLL）、`--dump-refs`（诊断 netstandard 引用）。
 
-AlphaToolLoader 的 IL 有对应的 C# 参考存根：`tools/src/injector/BootstrapStub/AlphaToolLoader.cs`（不编译，仅供阅读理解注入结构；修改 Bootstrap.cs 需同步更新）。
+AlphaToolLoader 的 IL 有对应的 C# 参考存根：`tools/injector/BootstrapStub/AlphaToolLoader.cs`（不编译，仅供阅读理解注入结构；修改 Bootstrap.cs 需同步更新）。
 
 ## 输入输出
 
@@ -95,19 +95,19 @@ AlphaToolRuntime.dll 编译目标为游戏 mscorlib（`<NoStdLib>true</NoStdLib>
 
 ```bash
 # 1. 编译 AlphaToolRuntime.dll（编译目标：游戏 mscorlib）
-cd tools/src/AlphaToolRuntime
+cd tools/AlphaToolRuntime
 rm -rf bin obj
 dotnet build -c Release
 
 # 2. 编译注入器
-cd tools/src/injector
+cd tools/injector
 rm -rf bin obj
 dotnet build -c Release -r win-x64
 cp bin/Release/net10.0/win-x64/injector.exe ../../bin/injector.exe
 cp bin/Release/net10.0/win-x64/injector.dll ../../bin/injector.dll
 
 # 3. 部署 + 注入
-cp tools/src/AlphaToolRuntime/bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
+cp tools/AlphaToolRuntime/bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
 tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembly-CSharp.dll
 ```
 

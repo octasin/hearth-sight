@@ -7,7 +7,7 @@
 | 输入项 | 来源 | 说明 |
 |--------|------|------|
 | `Assembly-CSharp.dll` | `<install_path>/Hearthstone_Data/Managed/` | 游戏原生 DLL |
-| `AlphaToolRuntime.dll` | `tools/src/AlphaToolRuntime/` 编译产出 | Bootstrap 运行时加载 |
+| `AlphaToolRuntime.dll` | `tools/AlphaToolRuntime/` 编译产出 | Bootstrap 运行时加载 |
 | `injector.exe` | `tools/bin/injector.exe` | DLL 注入工具 |
 | `change_card.json` | Python 管道产出 → 游戏根目录 | 待导出卡牌列表 |
 | product.db | `infra/product_db/` | 游戏 exe 路径 |

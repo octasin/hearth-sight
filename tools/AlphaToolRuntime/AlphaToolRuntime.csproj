@@ -175,17 +175,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\injected\AlphaTool.cs" Link="AlphaTool.cs" />
-    <Compile Include="..\injected\AlphaTool.Logger.cs" Link="AlphaTool.Logger.cs" />
-    <Compile Include="..\injected\AlphaTool.Renderer.cs" Link="AlphaTool.Renderer.cs" />
-    <Compile Include="..\injected\AlphaTool.Pipeline.cs" Link="AlphaTool.Pipeline.cs" />
-    <Compile Include="..\injected\AlphaTool.Browser.cs" Link="AlphaTool.Browser.cs" />
-    <Compile Include="..\injected\AlphaTool.Batch.cs" Link="AlphaTool.Batch.cs" />
-    <Compile Include="..\injected\AlphaTool.Toolbar.cs" Link="AlphaTool.Toolbar.cs" />
-    <Compile Include="..\injected\AlphaTool.Frames.cs" Link="AlphaTool.Frames.cs" />
-    <Compile Include="..\injected\AlphaTool.Dialog.cs" Link="AlphaTool.Dialog.cs" />
-    <Compile Include="..\injected\AlphaTool.Types.cs" Link="AlphaTool.Types.cs" />
-    <Compile Include="..\injected\SnapshotCamera.cs" Link="SnapshotCamera.cs" />
+    <Compile Include="..\alphatool\AlphaTool.cs" Link="AlphaTool.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Logger.cs" Link="AlphaTool.Logger.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Renderer.cs" Link="AlphaTool.Renderer.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Pipeline.cs" Link="AlphaTool.Pipeline.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Browser.cs" Link="AlphaTool.Browser.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Batch.cs" Link="AlphaTool.Batch.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Toolbar.cs" Link="AlphaTool.Toolbar.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Frames.cs" Link="AlphaTool.Frames.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Dialog.cs" Link="AlphaTool.Dialog.cs" />
+    <Compile Include="..\alphatool\AlphaTool.Types.cs" Link="AlphaTool.Types.cs" />
+    <Compile Include="..\alphatool\SnapshotCamera.cs" Link="SnapshotCamera.cs" />
   </ItemGroup>
 
 </Project>

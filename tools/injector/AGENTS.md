@@ -52,7 +52,7 @@ grep "\[inject\]" Player.log
 ## 目录结构
 
 ```
-tools/src/injector/
+tools/injector/
 ├── injector.csproj     # .NET 10.0, 依赖 Mono.Cecil 0.11.6
 ├── Program.cs          # 入口/编排/WriteOutput (~130行)
 ├── Bootstrap.cs        # AlphaToolLoader IL 直接生成
@@ -70,32 +70,32 @@ tools/src/injector/
 
 ```bash
 # 默认：读取 .last_backup.toml 还原最新备份 → 构建 → 部署 → 注入
-uv run python tools/src/injector/test.py
+uv run python tools/injector/test.py
 
 # 跳过还原（对当前游戏 DLL 直接注入）
-uv run python tools/src/injector/test.py --no-restore
+uv run python tools/injector/test.py --no-restore
 
 # 指定备份目录
-uv run python tools/src/injector/test.py --restore store/backups/36.0.3.49395_2026-07-07
+uv run python tools/injector/test.py --restore store/backups/36.0.3.49395_2026-07-07
 ```
 
 注入完成后跑冒烟测试：
 
 ```bash
-uv run python tools/src/injected/smoke_test.py
+uv run python tools/alphatool/smoke_test.py
 ```
 
 ### 手动步骤
 
 ```bash
 # 1. 编译 AlphaToolRuntime.dll
-cd tools/src/AlphaToolRuntime
+cd tools/AlphaToolRuntime
 rm -rf bin obj
 dotnet build -c Release
 cp bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
 
 # 2. 编译注入器
-cd tools/src/injector
+cd tools/injector
 rm -rf bin obj
 dotnet build -c Release -r win-x64
 cp bin/Release/net10.0/win-x64/injector.exe ../../bin/injector.exe
@@ -114,10 +114,10 @@ tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembl
 
 ```bash
 # 1. 注入测试（还原 → 构建 → 部署 → 注入）
-uv run python tools/src/injector/test.py
+uv run python tools/injector/test.py
 
 # 2. 冒烟测试（启动游戏 → 截图 → 审查）
-uv run python tools/src/injected/smoke_test.py
+uv run python tools/alphatool/smoke_test.py
 ```
 
-详细测试卡牌列表和判定标准见 `tools/src/injected/CLAUDE.md`。
+详细测试卡牌列表和判定标准见 `tools/alphatool/CLAUDE.md`。

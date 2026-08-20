@@ -16,7 +16,7 @@ enum_extractor <dll_path> <enum_type_name>
 ## 构建
 
 ```bash
-cd tools/src/enum_extractor
+cd tools/enum_extractor
 rm -rf bin obj
 dotnet build -c Release -r win-x64
 cp bin/Release/net10.0/win-x64/enum_extractor.exe ../../bin/enum_extractor.exe

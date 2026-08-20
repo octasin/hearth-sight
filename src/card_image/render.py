@@ -70,7 +70,7 @@ def run_injection(game_root, tracker):
         tracker.fatal(
             f"AlphaToolRuntime.dll not found: {runtime_dll}",
             "card_image 失败",
-            "AlphaToolRuntime.dll 不存在，请先编译 tools/src/AlphaToolRuntime",
+            "AlphaToolRuntime.dll 不存在，请先编译 tools/AlphaToolRuntime（tools/build.py）",
         )
 
     game_dll = _get_dll_path(game_root)

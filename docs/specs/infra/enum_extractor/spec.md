@@ -5,7 +5,7 @@
 ## 前置依赖
 
 - `infra/paths/` — 定位 `Assembly-CSharp.dll`
-- `tools/bin/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/src/enum_extractor/CLAUDE.md`
+- `tools/bin/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/enum_extractor/AGENTS.md`
 
 ## API
 

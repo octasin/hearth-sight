@@ -19,11 +19,10 @@ except ImportError:
 
 # ── Path resolution ──────────────────────────────────────────────────────────
 
-SCRIPT_DIR = Path(__file__).resolve().parent           # tools/src/injector/
-TOOLS_SRC_DIR = SCRIPT_DIR.parent                      # tools/src/
-TOOLS_DIR = TOOLS_SRC_DIR.parent                       # tools/
-PROJECT_ROOT = TOOLS_DIR.parent                        # hearthstone/
-RUNTIME_DIR = TOOLS_SRC_DIR / "AlphaToolRuntime"
+SCRIPT_DIR = Path(__file__).resolve().parent           # tools/injector/
+TOOLS_DIR = SCRIPT_DIR.parent                          # tools/
+PROJECT_ROOT = TOOLS_DIR.parent                        # hearth-sight/
+RUNTIME_DIR = TOOLS_DIR / "AlphaToolRuntime"
 BIN_DIR = TOOLS_DIR / "bin"
 LAST_BACKUP_TOML = PROJECT_ROOT / "store" / "backups" / ".last_backup.toml"
 
