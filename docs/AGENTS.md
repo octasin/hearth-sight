@@ -24,6 +24,8 @@
 - `specs/` = 我们系统的现状；`notes/` = 外部世界的结论；`decisions/` = 取舍与理由。
   三者回答的问题不同，不许互相收留对方的条目。
 - 计划/提案不进 docs：未实施的写 `TODO.md` 或 lab 实验的 NOTES.md，spec 一律现在时。
+- notes/ 的机制推断类结论（反编译/逆向/行为解释）按证据分级入账：L3 叙事未过反例检验
+  不得进结论区（decisions/implemented/process/2026-08-21-evidence-grading-discipline.md）。
 - 负面经验（"X 不行"）一律标注适用范围，落在 decisions 的 Consequences 末尾：
   `不适用范围: <有证据的条件>` 或 `约束: <仅在何种前提下成立>`——防止"上次没成功"被泛化成"永远不行"。
 - 过时条目不改写成反面：新开一条并交叉引用（相对 markdown 链接）。

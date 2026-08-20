@@ -31,4 +31,8 @@
   CAS head，研究地图内容承载由 publication harness 校验 hash 新鲜度。
 - 已吸收判例：terminology 精义（→ glossary：定义先行/禁别名/改义版本化）、gate 与
   release condition（→ question 卡的卡点/解锁条件）、readback（→ 删卡提交须带判据证据）、
-  window 串行化（→ 并行 task 卡 ≤3）。
+  window 串行化（→ 并行 task 卡 ≤3）、**对抗审查**（2026-08-21 考察 math-research-solve
+  cycle-audit-protocol：一次 attempt 只回答一个可证伪问题 + solver/verifier 强制分离
+  （不同 hash）+ 三 skeptic 角色含专职反例猎手 → 证据分级纪律 L3 反例检验的背书；
+  "未经对抗审查"标注 = 分离的单会话诚实降级。dsh 无同类——其判例集中在测试/文档策略，
+  不涉主张认识论）。

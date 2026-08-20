@@ -375,3 +375,25 @@ ORDER BY c.relname;
 改 `$function$`、子句重排（`RETURNS/AS/LANGUAGE` 顺序）。语义相同的函数定义，源文件
 与库内取出值 diff 恒报差异——比较定义一致性必须在库内做（如事务内试执行后取规范形
 前后比对再回滚，见 `scripts/apply_sql_functions.py`）。
+
+## 内存损坏机器的 invalid page 事件协议
+
+**背景（2026-08-21，一天四起）**：本机（用户口述：memtest86 普通测试过、压力测试出错，
+蓝屏频发，暂不换机）在 shared_buffers/RAM 层产生活跃损坏。证据链：同日四起
+`DataCorrupted: invalid page`，其中三起重启即愈（内存态），第四起出现在**刚写入的新堆页**
+（card_text_v322，DELETE+INSERT 后几分钟）——`data_checksums=on` 只防存储层损坏，防不了
+RAM 在写盘前把数据搞坏（坏数据带着合法 checksum 落盘，页头坏才报 invalid page）。
+
+**协议（用户裁决 2026-08-21）**：
+
+1. 遇 `DataCorrupted`/`invalid page` → **停 PG 写入操作**，通知用户重启
+2. 重启后复验：坏关系 detoast 探针 + 行数对账；受污染的可再生数据（card_text 等）重跑管线即愈
+3. 判别试验：重启后仍复现 = 真盘损（另一条路）；重启即愈 = 内存态（本机常态）
+
+**方法论**（本次四起事件的取证工具箱）：
+
+- 定位关系：`pg_class` 按 oid 查（错误信息给 `base/16385/<oid>`）
+- 复现探针：对坏关系做强制 detoast（`SELECT count(*) FROM (SELECT textsend(col::text) ...) s`）
+- 全库扫描：`count(*)` 不读 TOAST、amcheck 不覆盖 TOAST、`convert_to(x,'UTF8')` 同编码
+  为 memcpy 不校验——有效形态是 `textsend()` bytea 通道 + 客户端逐行 decode
+  （判例脚本：lab 时代 scan_encoding_full.py，143s 全库 14GB）

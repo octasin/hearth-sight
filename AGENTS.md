@@ -36,6 +36,10 @@
 - agent 产物先进隔离区（`lab/`、`docs/_import/`），经显式决定提升，不直写生产区
 - 汇报只列**实际跑过的命令与结果**，不转述未亲验的基线/状态；引用历史结论须注明出处
   （decision/commit）——dsh "report only commands run"
+- 调查/考古类结论（反编译/逆向/行为推断）按**证据分级**入账：L1 代码实证（文件:行）、
+  L2 数据实证（查询与数字）、L3 叙事/推断——L3 未过反例检验不得进结论区，提不出反例
+  标"未经对抗审查"（pika solver/verifier 分离背书，判例 2026-08-21 标记语义考古，
+  decisions/implemented/process/2026-08-21-evidence-grading-discipline.md）
 - 提交前跑 `python scripts/verify_repo.py`
 
 ## 技术栈

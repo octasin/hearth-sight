@@ -16,7 +16,9 @@ def strip_bonus_markers(text: str) -> str:
     """
     if not text:
         return ""
-    return re.sub(r'[$#](?:[ad])?(\d+)', r'\1', text)
+    # [$#]+：连续标记吞噬——C# TransformCardTextImpl 逐字符消费，$$15 整对吃掉输出 15
+    # （判例 dbf 71274 zhCN raw $$15）；${0}/$@/#{N} 等标记+花括线/@ 形态不在此列（审计清单）
+    return re.sub(r'[$#]+(?:[ad])?(\d+)', r'\1', text)
 
 
 def _parse_rule1(text: str) -> str:
@@ -45,8 +47,20 @@ def _normalize_newlines(text: str, replacement: str = " ") -> str:
 
 
 def common_pipeline(text: str) -> str:
-    """所有 builder 最终都走这条公共管道。"""
-    text = text.replace("[x]", "")
+    """所有 builder 最终都走这条公共管道（builder 层镜像 C# TransformCardText：
+    剥 $/# 标记 + 语言规则；[x][b][d]/_ 为 UberText 排版标记，C# builder 路径
+    不消费——由管线输出分叉处理，见 main._strip_layout_markers）"""
     text = strip_bonus_markers(text)
     text = parse_language_rules(text)
     return text
+
+
+def strip_layout_markers(text: str) -> str:
+    """html/plain 显示层清理：剥 [x][b][d] 换行控制标记、_ 硬空格转空格。
+
+    语义（UberText 引擎实证，2026-08-21）：[x]=手动排版声明（98.3% 在位置 0）、
+    [b]=无空格文字词界、[d]=德语复合词内断点、_=不可断空格。export_text 不做本清理
+    （注入引擎后被正常消费）。"""
+    for tag in ("[x]", "[b]", "[d]"):
+        text = text.replace(tag, "")
+    return text.replace("_", " ")

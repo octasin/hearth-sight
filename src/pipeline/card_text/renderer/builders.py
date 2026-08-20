@@ -421,7 +421,9 @@ def build_gameplay_string(card_data: dict, locale: str = "zhCN") -> str:
                 key = prefix
                 break
         value = get_gs(locale, key, key)
-        text = text.replace("@", value, 1)
+        # C# 语义：截断 @ 之后的一切再替换（Substring(0, idx+1) + Replace）——
+        # raw 的 @ 后本就带条件文本，不截断会重复两遍（bug 判例：法术玉石全族，2026-08-21）
+        text = text[:idx] + value
 
     return common_pipeline(text)
 

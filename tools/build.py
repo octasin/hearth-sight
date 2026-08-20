@@ -27,6 +27,7 @@ PROJECTS = [
     ("enum_extractor", TOOLS_DIR / "enum_extractor" / "enum_extractor.csproj"),
     ("injector", TOOLS_DIR / "injector" / "injector.csproj"),
     ("AlphaToolRuntime", TOOLS_DIR / "AlphaToolRuntime" / "AlphaToolRuntime.csproj"),
+    ("card_text_oracle", TOOLS_DIR / "card_text_oracle" / "Oracle.csproj"),
 ]
 
 # 部署单元：目标目录 → (源工程输出, 拷贝内容)。alphatool 单元 = 注入体 DLL（拷去游戏根的那份）
@@ -42,6 +43,10 @@ DEPLOY_UNITS = {
     "alphatool": {
         "project": "AlphaToolRuntime",
         "pattern": ["AlphaToolRuntime.dll"],
+    },
+    "card_text_oracle": {
+        "project": "card_text_oracle",
+        "pattern": ["*.exe", "*.dll", "*.deps.json", "*.runtimeconfig.json"],
     },
 }
 

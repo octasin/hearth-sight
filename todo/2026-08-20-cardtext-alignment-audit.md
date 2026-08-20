@@ -17,5 +17,9 @@ mismatch 项要么修复（配渲染对照测试）要么降级并记录；产�
 
 ## 关联
 
-docs/decisions/implemented/architecture/2026-08-20-card-text-port-freshness-gate.md
-（registry 演进的自然下一步）；lab 归档 2026-08-20-cardtext-port-regression.zip（对比手法可复用）
+oracle 已升格（decisions/implemented/process/2026-08-21-card-text-oracle-promote.md）：
+审计方式 = `scripts/compare_oracle.py` 三分类 diff 报告（一致/已裁决注册表/待裁决），
+v322 全量待裁决仅 84 条（0.017%）——本卡剩余工作 = 84 条零散族逐族裁决（15/19/20/23/28/30
+各 ~13 条 + `${0}`/`$@`/`#{N}` 标记-花括线族 + deDE `|N` 规则）+ builder_coverage 逐条
+忠实度标注；大族裁决（31/9/18/24/32/36/41/43/13/47/占位符/语言规则）已完成入注册表
+（scripts/compare_oracle.py ADJUDICATED，2026-08-21 用户逐条拍板）

@@ -8,7 +8,7 @@ import psycopg2
 from psycopg2.extras import execute_values
 
 from src.pipeline.card_text.renderer import build_text
-from src.pipeline.card_text.renderer.common import _normalize_newlines
+from src.pipeline.card_text.renderer.common import _normalize_newlines, strip_layout_markers
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.paths import paths
@@ -292,9 +292,10 @@ def _render_one(dbf_id, version_id, card_data, rows, tracker):
             )
             html_text = raw_text
 
-        html_by_loc[loc] = _normalize_newlines(html_text)
-        plain_by_loc[loc] = _normalize_newlines(strip_html_tags(html_text), replacement="")
-        export_by_loc[loc] = brace_escape(html_text)
+        html_by_loc[loc] = _normalize_newlines(strip_layout_markers(html_text))
+        plain_by_loc[loc] = _normalize_newlines(
+            strip_html_tags(strip_layout_markers(html_text)), replacement="")
+        export_by_loc[loc] = brace_escape(html_text)  # 保留 [x][b][d]/_：注入引擎后正常消费
 
     raw_lt = _locale_text_expr(raw_by_loc)
     html_lt = _locale_text_expr(html_by_loc)
