@@ -74,6 +74,11 @@ Python 层产出：
 断点续传重启时 `staging/` + checkpoint 保证已完成批次不丢失；resume 不复制 current → staging
 （未变更卡的图留在 current 原地，finalize 不会动它们）。
 
+全量语境（state 丢失 / current 空 / PG 单版本）无可靠上一版本可比，deleted 集以 `current/`
+磁盘实况为基准：现存文件的 dbf 基集 − 新版 dbf 集 = 已删卡（变体名归并到基 dbf；无法解析
+为 dbf 的文件名保守不删），并入 deleted 走 finalize 既有清理链——全量重建后 current/ 恒等于
+新版卡集 ∪ 未重渲卡（黑名单/渲染失败）的最后好图。
+
 finalize 采用崩溃安全顺序（旧版卡图在游戏更新后不可重渲染，current/ 中途不得失守）：
 1. previous/ 按转移标记 `previous/_transition.toml` 重建——同转移重跑保留已拷贝的真旧图，
    新转移清空重拷；

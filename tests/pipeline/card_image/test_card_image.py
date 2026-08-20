@@ -820,6 +820,56 @@ class TestCheckDiskSpace:
         self._run(tmp_path, free_gb=6, n_entries=20000, current_files=files, env="5")
 
 
+# ── step_collect_dbf_ids（full 路径幽灵检测）─────────────────────────────
+
+
+class TestCollectDbfFullGhosts:
+    def _mock_conn(self, dbf_ids):
+        cur = MagicMock()
+        cur.fetchall.return_value = [(d,) for d in dbf_ids]
+        cur.__enter__.return_value = cur
+        conn = MagicMock()
+        conn.cursor.return_value = cur
+        return conn
+
+    def _tracker(self):
+        import logging
+        from src.infra.logging import ErrorTracker
+        return ErrorTracker(logging.getLogger("test"))
+
+    def _run(self, tmp_path, dbf_ids, current_files):
+        current = tmp_path / "current"
+        current.mkdir(exist_ok=True)
+        for name in current_files:
+            (current / name).write_bytes(b"x")
+        with patch.object(_card_image_mod, "CURRENT_DIR", current):
+            return _card_image_mod.step_collect_dbf_ids(
+                self._mock_conn(dbf_ids), 1, "full", None, self._tracker())
+
+    def test_ghosts_detected_from_disk(self, tmp_path):
+        # current 有 100(+bgs 变体)/101/102；新版卡集 100/101/102/104
+        # → 幽灵 = {103}；104 无文件不算任何东西；变体归并到同一 dbf
+        files = ["100.webp", "100_bgs.webp", "101.webp", "103.webp", "103_hero.webp"]
+        dbf_ids, deleted = self._run(tmp_path, [100, 101, 102, 104], files)
+        assert dbf_ids == [100, 101, 102, 104]
+        assert deleted == {103}
+
+    def test_empty_current_no_deleted(self, tmp_path):
+        dbf_ids, deleted = self._run(tmp_path, [100, 101], [])
+        assert dbf_ids == [100, 101]
+        assert deleted == set()
+
+    def test_non_numeric_names_not_ghosts(self, tmp_path):
+        # 无法解析为 dbf 的文件名不当作幽灵（保守：不删看不懂的东西）
+        dbf_ids, deleted = self._run(tmp_path, [100], ["100.webp", "thumb.webp"])
+        assert deleted == set()
+
+    def test_blacklisted_card_is_not_ghost(self, tmp_path):
+        # 黑名单卡在 dbf_ids（entries 稍后才过滤）→ 旧图保留，不是幽灵
+        dbf_ids, deleted = self._run(tmp_path, [100, 105], ["100.webp", "105.webp"])
+        assert deleted == set()
+
+
 # ── _check_required_columns ─────────────────────────────────────────────
 
 

@@ -234,8 +234,19 @@ def step_collect_dbf_ids(conn, version_id, scope, prev_version_id, tracker):
                 (version_id,),
             )
             dbf_ids = [row[0] for row in cur.fetchall()]
+        # 全量语境（state 丢失 / current 空 / PG 单版本）无可靠 prev_version 可比，
+        # 以 current/ 磁盘实况为基准：现存文件里不在新版卡集的 dbf 即游戏已删卡，
+        # 并入 deleted 走 finalize 既有链（previous/ 留档 + current/ 无条件移除）。
+        file_dbfs = set()
+        for p in CURRENT_DIR.glob("*.webp"):
+            base = p.name.split("_", 1)[0]
+            if base.isdigit():
+                file_dbfs.add(int(base))
+        deleted = file_dbfs - set(dbf_ids)
         tracker.info(f"Full export: {len(dbf_ids)} cards")
-        return dbf_ids, set()
+        if deleted:
+            tracker.info(f"  (including {len(deleted)} stale images of removed cards)")
+        return dbf_ids, deleted
 
     changed = detect_changes(conn, version_id, prev_version_id)
     sorted_ids = sorted(changed)
