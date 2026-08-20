@@ -288,7 +288,9 @@ TAG 系统较复杂，`m_tagValue` 的语义取决于对应的 `m_tagId`，目�
 
 dll 侧两个通道（tag / ref_tag）读取语义完全同构，均经 `TagMap.GetTag`（`TryGetValue`
 缺省 0）返回 int——**"未设置"与"设为 0"不可区分**；`HasTag` / `HasReferencedTag` =
-`Get > 0`，值 ≤ 0 一律视同无此 tag。因此加载逻辑 `EntityDef.LoadTagFromDBF_SetTags`
+`Get > 0`，形式上值 ≤ 0 视同无此 tag——但实际与 `!= 0` 无差别：tag 值从未为负
+（dll 侧 `TagValue` 类型为 int，负值可表达；活库 card_tag 全版本 3200 万行，
+origin_value/value/ref_value 三列负值均为 0 行）。因此加载逻辑 `EntityDef.LoadTagFromDBF_SetTags`
 在纯引用情形（r=1 且 pk=0）不调用 SetTag，与伪代码"set_tag(0)"写法经 GetTag 读出
 **等价**——两者无语义差异，区别只在内部字典是否有该键，任何读取方都观察不到。
 
