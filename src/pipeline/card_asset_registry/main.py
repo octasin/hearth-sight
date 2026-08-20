@@ -11,6 +11,7 @@ import tomllib
 
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
+from src.infra.registry_guard import HumanFieldLoss, assert_human_fields_preserved
 from src.infra.version_check import get_current_version, toml_is_fresh
 
 OUTPUT_PATH = "config/card_asset_registry.toml"
@@ -225,16 +226,38 @@ def step6_write(tracker, fields, version_name, core_hash_value):
 
     store = Path(OUTPUT_PATH)
     old_path = store.with_suffix(".old.toml")
+    tmp_path = store.with_suffix(".tmp")
+    store.parent.mkdir(parents=True, exist_ok=True)
+
+    # W3 ② 写入读回校验：活文件基线 → 写 tmp → 解析回读 → 人工字段保全过了才动活文件
+    baseline: dict = {}
+    if store.exists():
+        try:
+            with open(store, "rb") as f:
+                baseline = tomllib.load(f).get("fields", {})
+        except (OSError, tomllib.TOMLDecodeError):
+            baseline = {}
+    with open(tmp_path, "wb") as f:
+        tomli_w.dump(data, f)
+    with open(tmp_path, "rb") as f:
+        parsed = tomllib.load(f)
+    try:
+        assert_human_fields_preserved(
+            baseline, parsed.get("fields", {}),
+            ["name", "aliases", "description"], "card_asset_registry")
+    except HumanFieldLoss as e:
+        tmp_path.unlink(missing_ok=True)
+        tracker.fatal(
+            f"写入读回校验失败，放弃写入（活文件未动）: {e}",
+            "card_asset_registry 失败",
+            f"人工字段保全断言失败，本次不写入: {e}",
+        )
+
     if store.exists():
         try:
             store.replace(old_path)
         except OSError as e:
             tracker.warn(f"Failed to backup old card_asset_registry.toml: {e}")
-
-    tmp_path = store.with_suffix(".tmp")
-    store.parent.mkdir(parents=True, exist_ok=True)
-    with open(tmp_path, "wb") as f:
-        tomli_w.dump(data, f)
     tmp_path.replace(store)
 
     tracker.info(f"Written {len(fields)} fields to {OUTPUT_PATH}")

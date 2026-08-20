@@ -12,6 +12,7 @@ import psycopg2
 from src.infra.game_strings import game_strings
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
+from src.infra.registry_guard import HumanFieldLoss, assert_human_fields_preserved
 from src.infra.version_check import get_current_version, toml_is_fresh
 
 STORE_PATH = "config/tag_registry.toml"
@@ -537,16 +538,40 @@ def step7_write(tracker, tags, metadata, version_name, core_hash_value):
 
     store = Path(STORE_PATH)
     old_path = store.with_suffix(".old.toml")
+    tmp_path = store.with_suffix(".tmp")
+    store.parent.mkdir(parents=True, exist_ok=True)
+
+    # W3 ② 写入读回校验：活文件基线 → 写 tmp → 解析回读 → 人工字段保全过了才动活文件。
+    # review_reason 不入守卫：管线有合法转移（退役 tag 复现时写/状态回落时清）。
+    baseline: dict = {}
+    if store.exists():
+        try:
+            with open(store, "rb") as f:
+                baseline = tomllib.load(f).get("tags", {})
+        except (OSError, tomllib.TOMLDecodeError):
+            baseline = {}
+    with open(tmp_path, "wb") as f:
+        tomli_w.dump(data, f)
+    with open(tmp_path, "rb") as f:
+        parsed = tomllib.load(f)
+    try:
+        assert_human_fields_preserved(
+            baseline, parsed.get("tags", {}),
+            ["name", "aliases", "description", "enum_ref", "bit_enum",
+             "bool_kind", "acknowledged"], "tag_registry")
+    except HumanFieldLoss as e:
+        tmp_path.unlink(missing_ok=True)
+        tracker.fatal(
+            f"写入读回校验失败，放弃写入（活文件未动）: {e}",
+            "tag_registry 失败",
+            f"人工字段保全断言失败，本次不写入: {e}",
+        )
+
     if store.exists():
         try:
             store.replace(old_path)
         except OSError as e:
             tracker.warn(f"Failed to backup old tag_registry.toml: {e}")
-
-    tmp_path = store.with_suffix(".tmp")
-    store.parent.mkdir(parents=True, exist_ok=True)
-    with open(tmp_path, "wb") as f:
-        tomli_w.dump(data, f)
     tmp_path.replace(store)
 
     tracker.info(f"Written {len(tags)} tags to {STORE_PATH}")

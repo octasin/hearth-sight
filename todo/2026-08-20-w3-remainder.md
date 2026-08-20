@@ -8,7 +8,7 @@ created: 2026-08-20
 
 已落：管线去 ccb+门禁、日志三分、finalize 崩溃安全、bin 分目录、六槽移植。
 余项清单：①tools/src 扁平化 + injected→alphatool 归位 + build.py/MANIFEST；
-②registry 写入读回校验（人工字段保全断言）；③已落 2026-08-20（阈值按 entries+全套实测
+②已落 2026-08-20（读回守卫逐键+总数，范围实为 2 个 registry——builder_coverage 人工维护管线只读，decision: 2026-08-20-registry-write-readback-guard）；③已落 2026-08-20（阈值按 entries+全套实测
 动态计算，decision: 2026-08-20-card-image-disk-threshold-dynamic）；
 ④已落 2026-08-20（全量路径幽灵检测：current 磁盘基集−新版卡集并入 deleted，
 decision: 2026-08-20-card-image-full-export-stale-cleanup）；⑤已落 2026-08-20（evidence 可选字段 + 定性/取证树契约成文 + 死代码 save_blacklist 删除，

@@ -168,7 +168,12 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 
 ### 9. 合并写入
 
-原子写入 `config/tag_registry.toml`：先写 `.tmp`，`os.replace()`。
+原子写入 `config/tag_registry.toml` + **读回守卫**（W3 ②）：写 `.tmp` → `tomllib` 解析
+回来 → 断言活文件基线中每个非空人工字段（`name`/`aliases`/`description`/`enum_ref`/
+`bit_enum`/`bool_kind`/`acknowledged`）在解析结果里逐键值不变、非空总数不降
+（`infra/registry_guard`）→ 过了才把活文件挪 `.old.toml`、tmp 上位；断言失败 fatal、
+活文件原地未动。`review_reason` 不入守卫——管线有合法转移（退役 tag 复现时写、状态
+回落时清）。
 
 ## 状态机
 

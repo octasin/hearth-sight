@@ -55,7 +55,10 @@ CARD asset 中已消失但旧 TOML 中存在的字段 → 保留不动（不删�
 
 ### 6. 写入
 
-原子写入：先写 `config/card_asset_registry.toml.tmp`，再 `os.replace()` 到正式路径。用 `tomli_w.dump` 标准库序列化 TOML。
+原子写入 + **读回守卫**（W3 ②）：写 `.tmp` → `tomllib` 解析回来 → 断言活文件基线中每个
+非空人工字段（`name`/`aliases`/`description`）在解析结果里逐键值不变、非空总数不降
+（`infra/registry_guard`）→ 过了才把活文件挪 `.old.toml`、tmp 上位；断言失败 fatal、
+活文件原地未动。人工字段保全由此从合并代码的期望升级为机械保证。
 
 ---
 
