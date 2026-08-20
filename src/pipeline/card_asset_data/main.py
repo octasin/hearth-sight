@@ -12,6 +12,7 @@ from src.infra.dbf import dbf
 from src.infra.locale_text import LOCALES
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry, register_types
+from src.infra import schema_mirror
 
 
 def run():
@@ -19,6 +20,9 @@ def run():
     tracker = ErrorTracker(logger)
 
     conn = step_connect(tracker)
+    # 镜像漂移 tripwire（W3 ⑨ 信任模型：变更者负责维持——本 step 是管线里唯一
+    # 改列结构的写者，故前置对账在此把关全库漂移；详见 sql/README 与 decision）
+    schema_mirror.precheck(conn, tracker)
     version_id = step_get_version(conn, tracker)
     step_check_complete(conn, version_id, tracker)
 
@@ -26,6 +30,8 @@ def run():
     cards = step_load_cards(event_map, tracker)
 
     LocaleText = step_ensure_ddl(conn, cards, tracker)
+    # DDL 落定后刷新 sql/schema 镜像——diff 即本次运行动态加列的审计日志
+    schema_mirror.sync_after_ddl(conn, tracker)
 
     set_map = step_parse_set_timing(event_map, tracker)
     step_write(conn, version_id, cards, set_map, LocaleText, tracker)

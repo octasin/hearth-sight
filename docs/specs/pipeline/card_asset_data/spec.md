@@ -21,6 +21,12 @@
 
 表结构见 `specs/schema/pg/card_asset_data.md`。DDL 由本管线动态管理。
 
+**schema 镜像挂钩（W3 ⑨ 信任模型：变更者负责维持）**：本 step 是管线中唯一改列结构的
+写者，故——运行**前置** `schema_mirror.precheck`（全库镜像对账，漂移即 fatal；
+"活库中不存在该表"豁免以兼容全新库 bootstrap 与 step 顺序）；DDL 落定**后**
+`schema_mirror.sync_after_ddl` 刷新 `sql/schema/` 镜像，随本 step 的提交入库，
+git diff 即该次运行动态加列的审计日志。
+
 ---
 
 ## 处理流程

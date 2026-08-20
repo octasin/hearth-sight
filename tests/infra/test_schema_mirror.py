@@ -1,11 +1,6 @@
-"""verify_schema 纯函数单测（渲染↔解析往返 + 对账逻辑；PG 交互靠活库对账验证）。"""
+"""schema_mirror 纯函数单测（渲染↔解析往返 + 对账逻辑；PG 交互靠活库对账验证）。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from scripts.verify_schema import (
+from src.infra.schema_mirror import (
     parse_table_mirror,
     parse_type_mirror,
     render_table_mirror,
@@ -54,7 +49,7 @@ def test_verify_extra_column_needs_dynamic():
     problems = verify_mirrors({"t": ["id", "label"]}, {}, live, {})
     assert any("未声明 dynamic-columns" in p for p in problems)
     # card_asset_data 在 DYNAMIC 集合内则豁免——通过名字集合验证逻辑分支
-    from scripts import verify_schema as vs
+    from src.infra import schema_mirror as vs
     live_dyn = {"card_asset_data": {"columns": [{"name": "version_id"}, {"name": "m_extra"}],
                                     "partitioned": True}}
     assert verify_mirrors({"card_asset_data": ["version_id"]}, {}, live_dyn, {}) == []
@@ -69,3 +64,41 @@ def test_verify_type_mismatch():
     problems = verify_mirrors({}, {"locale_text": [("enUS", "text")]}, _live(),
                               {"locale_text": [("enUS", "text"), ("zhCN", "text")]})
     assert any("复合类型属性集" in p for p in problems)
+
+
+# ── 管线挂钩 ────────────────────────────────────────────────────────────────
+
+def _tracker(fatal_raises=False):
+    import logging as _logging
+    from unittest.mock import MagicMock
+    from src.infra.logging import ErrorTracker
+    t = ErrorTracker(_logging.getLogger("test"))
+    if fatal_raises:
+        t.fatal = lambda *a, **kw: (_ for _ in ()).throw(SystemExit(9))
+    return t
+
+
+def test_precheck_fatal_on_real_drift():
+    from unittest.mock import patch
+    from src.infra.schema_mirror import precheck
+    drift = ["t1: 活库中不存在该表", "x.y: 镜像列不在活库（文件 ⊄ 库）"]
+    with patch("src.infra.schema_mirror.run", return_value=drift):
+        import pytest as _pytest
+        with _pytest.raises(SystemExit):
+            precheck(conn=None, tracker=_tracker(fatal_raises=True))
+
+
+def test_precheck_exempts_missing_table():
+    from unittest.mock import patch
+    from src.infra.schema_mirror import precheck
+    with patch("src.infra.schema_mirror.run",
+               return_value=["later_step_table: 活库中不存在该表"]):
+        precheck(conn=None, tracker=_tracker())  # bootstrap/step 顺序缺席不 fatal
+
+
+def test_sync_after_ddl_calls_sync():
+    from unittest.mock import patch
+    from src.infra.schema_mirror import sync_after_ddl
+    with patch("src.infra.schema_mirror.sync", return_value=["a.sql"]) as m:
+        sync_after_ddl(conn=None, tracker=_tracker())
+        m.assert_called_once()
