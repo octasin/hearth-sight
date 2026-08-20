@@ -260,6 +260,14 @@ unrendered = ["111459", "111460"]
 
 `regenerate()` 不经过 `step_finalize_dirs`——直接将渲染产出从 staging/ 搬到 current/，不碰 previous/。坏图被覆盖不进入 diff 视图。
 
+`regenerate()` 产运行摘要：与管线摘要同一档案 `runs/<version>_<run>.toml`（`scope = "regen"`
+区分），含 core_hash / requested / skipped（PG 未找到）/ entries / collected / missing /
+crash_rendering / moved / webp_count / evidence_dir——取证目录与摘要共用同一 run_id。
+
+regen 入口有**核心一致性守卫**：计算本机游戏的活体 core_hash 与 PG 最新版本行比对，
+不一致即 fatal（version 表唯一键 = version_name + core_hash，语义即防"版本号一致但核心
+不同"——游戏静默更新而 version 管线未跑时，regen 不得把新核心的图烙进旧版本名下）。
+
 队列中的卡如果在当前版本已删除（PG 中无对应 dbf_id），`load_cards()` 自然跳过——不在队列中去重。
 
 队列文件不存在或 ids 为空 → 跳过此步骤。

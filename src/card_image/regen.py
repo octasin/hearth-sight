@@ -1,7 +1,10 @@
 """Card image regeneration — render specific cards directly to current/."""
 
 import logging
+import os
 import shutil
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from src.infra.logging import setup_logger, ErrorTracker
@@ -38,13 +41,36 @@ def regenerate(dbf_ids, *, tracker=None):
         logger = setup_logger("card_image_regen")
         tracker = ErrorTracker(logger)
 
+    started = time.time()
+    run_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+
     tracker.info(f"Regenerating {len(dbf_ids)} cards: {sorted(dbf_ids)[:20]}{'...' if len(dbf_ids) > 20 else ''}")
 
     game_root = _get_game_root(tracker)
     conn = _get_pg_connection(tracker)
 
     try:
-        version_id, version_name = _get_current_version(conn, tracker)
+        version_id, version_name, core_hash_value = _get_current_version(conn, tracker)
+
+        # 核心一致性：regen 烙的图必须来自与 PG 版本行相同的核心。core_hash 的语义
+        # 就是防"版本号一致但核心不同"（version 表唯一键 = version_name + core_hash）——
+        # 游戏静默更新而 version 管线未跑时，regen 会把新核心的图烙进旧版本名下。
+        from src.infra.core_hash import core_hash as _core_hash_mod
+        live_hash = _core_hash_mod.compute()
+        if _core_hash_mod.is_error(live_hash):
+            tracker.fatal(
+                f"Failed to compute core_hash: {_core_hash_mod.error_message(live_hash)}",
+                "regen 失败",
+                f"无法计算 core_hash: {_core_hash_mod.error_message(live_hash)}",
+            )
+        if live_hash != core_hash_value:
+            tracker.fatal(
+                f"Game core_hash {live_hash} != PG version row {core_hash_value} "
+                f"— game updated since version pipeline ran?",
+                "regen 失败",
+                f"游戏核心与 PG 版本行不一致（{live_hash} ≠ {core_hash_value}）"
+                "——先运行 version 管线",
+            )
 
         # Port freshness（与管线步同一不变量：regen 烙的文本必须是已确认端口的输出）
         from src.pipeline.card_text.freshness import (
@@ -100,10 +126,11 @@ def regenerate(dbf_ids, *, tracker=None):
         tracker.info(f"Split into {len(batches)} batch(es): "
                      + ", ".join(f"batch_{i + 1}={len(b)}" for i, b in enumerate(batches)))
 
-        total = run_render_loop(
+        result = run_render_loop(
             batches, game_root, STAGING_DIR, tracker,
             checkpoint_path=None,  # no checkpoint for manual regen
-            version_name=version_name, core_hash=None, scope=None,
+            version_name=version_name, core_hash=core_hash_value, scope=None,
+            run_id=run_id,
         )
         tracker.info(f"Render complete: {result.collected} images collected")
 
@@ -125,10 +152,51 @@ def regenerate(dbf_ids, *, tracker=None):
         except OSError:
             pass
 
-        return total
+        _write_regen_summary(version_name, core_hash_value, run_id,
+                             requested=len(dbf_ids),
+                             skipped=len(skipped), entries=len(entries),
+                             result=result, moved=moved,
+                             duration_s=time.time() - started, tracker=tracker)
+        return result.collected
 
     finally:
         conn.close()
+
+
+def _write_regen_summary(version_name, core_hash_value, run_id, *, requested,
+                         skipped, entries, result, moved, duration_s, tracker):
+    """Append regen run record to the same archive as pipeline runs:
+    artifacts/card_images/runs/<version>_<run>.toml, scope="regen" —
+    evidence_dir and the forensic tree share this run_id.
+    """
+    import tomli_w
+
+    runs_dir = CARD_IMAGES_DIR / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "version_name": version_name,
+        "core_hash": core_hash_value,
+        "scope": "regen",
+        "run_id": run_id,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "duration_s": round(duration_s, 1),
+        "requested": requested,
+        "skipped": skipped,
+        "entries": entries,
+        "collected": result.collected,
+        "missing": sorted(result.missing),
+        "crash_rendering": result.rendering,
+        "moved": moved,
+        "webp_count": len(list(CURRENT_DIR.glob("*.webp"))),
+        "evidence_dir": f"logs/card_image/v{version_name}/{run_id}",
+    }
+    dest = runs_dir / f"{version_name}_{run_id}.toml"
+    tmp = dest.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        tomli_w.dump(summary, f)
+    os.replace(tmp, dest)
+    tracker.info(f"Regen summary written → {dest.relative_to(CARD_IMAGES_DIR.parent)}"
+                 f" (collected={result.collected}, missing={len(result.missing)}, moved={moved})")
 
 
 def read_queue():
@@ -183,7 +251,8 @@ def _get_pg_connection(tracker):
 
 def _get_current_version(conn, tracker):
     with conn.cursor() as cur:
-        cur.execute("SELECT id, version_name FROM version ORDER BY id DESC LIMIT 1")
+        cur.execute(
+            "SELECT id, version_name, core_hash FROM version ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
         if row is None:
             tracker.fatal(
@@ -191,4 +260,4 @@ def _get_current_version(conn, tracker):
                 "card_image 失败",
                 "version 表为空，请先运行 version 管道",
             )
-        return row[0], row[1]
+        return row[0], row[1], row[2]
