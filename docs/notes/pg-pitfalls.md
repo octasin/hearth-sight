@@ -10,6 +10,8 @@
 4. [索引](#索引)
 5. [数据完整性审计](#数据完整性审计)
 6. [备份与恢复](#备份与恢复)
+7. [psql 客户端编码（Windows / Git Bash）](#psql-客户端编码)
+8. [其他陷阱](#其他陷阱)
 
 ---
 
@@ -141,6 +143,24 @@ SELECT m_id, (m_name)."enUS", (m_name)."zhCN", ... FROM card_asset_data
 **现象**：PG crash（非报错，直接 crash）。`COPY FROM` 解析 locale_text 的 CSV 表示 `("Fireball","Feuerball",...)` 时崩溃。
 
 **教训**：含 composite type 的表不要走 CSV dump/restore。要么用 `pg_dump --format=custom`，要么从原始数据源重新导入。我们这个案例中从 XML/dbf 重导比从 CSV 恢复更快且更可靠。
+
+### SQL 手查按语言筛选：(col)."zhCN"（字段名必须带引号）
+
+**场景**：psql / SQL 手查按中文筛选 locale_text 列（如 tag_enum.label）。
+
+- 精确按语言查：`(label)."zhCN" LIKE '%英雄%'`。字段名**必须双引号**——SQL 把
+  未加引号的 `zhCN` 折叠成小写，报 `在数据类型 locale_text 中未找到字段 "zhcn"`
+  （2026-08-20 实测）。类型唯一定义在 `sql/types/locale_text.sql`（14 语言全
+  text，DDL 里字段名本就全部带引号）——查询侧同样要引号。
+- 裸 `label LIKE ...` 报 `操作符不存在: locale_text ~~ unknown`；`label::text
+  LIKE` 能跑，但匹配的是全 14 语言打包串（搜 `Hero` 同样命中），只能当全局
+  模糊搜索用。
+
+```sql
+SELECT value, (label)."zhCN" FROM tag_enum
+WHERE enum_class='TAG_CARDTYPE' AND (label)."zhCN" LIKE '%英雄%';
+-- 3|英雄  10|英雄技能  24|英雄伙伴
+```
 
 ---
 
@@ -278,6 +298,36 @@ ORDER BY relname;
 恢复脚本可能 TRUNCATE + INSERT 覆盖数据（如 card_text），而管线 INSERT skip 期望数据不存在。恢复完 → 管线检测到已有数据 → 跳过 → 版本不一致。
 
 **规则**：恢复脚本跑完后，下一次管线必须识别为"新版本"（新的 version_id / core_hash），否则不会触发写入。
+
+---
+
+## psql 客户端编码（Windows / Git Bash）
+
+### Git Bash 里 `-c` 带中文：argv 被 Windows ANSI 代码页转成 GBK
+
+**约定**：Git Bash 手查 PG，含中文的 SQL 一律走 **stdin**（heredoc / 管道）或
+UTF-8 `.sql` 文件 `psql -f`；**不要用 `-c` 挂中文**。否则服务器收到的是经
+Windows ANSI 代码页（ACP=936，即 GBK）转码的参数字节，报
+`错误: 无效的 "UTF8" 编码字节顺序: 0xd0 0xdb`——报错发生在服务器侧、字面
+指向编码而非用法，极易误判为库/数据编码问题（2026-08-20 ⑪ 诊断实录即被此
+逼去 enUS 纯 ASCII 绕行）。
+
+**根因**（2026-08-20 实测定位）：原生 psql.exe 的命令行参数经系统 ANSI 代码页
+转码。bash 中字节是正 UTF-8（`英雄` = `e8 8b b1 e9 9b 84`），到 psql argv 变
+GBK（`雄` → `d0 db`）；与 `LANG=C.UTF-8`、控制台 `chcp 65001` 均无关。
+`client_encoding` 未设时默认取库编码（UTF8），GBK 字节被原样直通服务器。
+
+**通道判定**（tag_enum zhCN `LIKE '%英雄%'` 实测）：
+
+| 通道 | 判定 |
+|---|---|
+| `-c '...中文...'` | ✗ 上述报错 |
+| heredoc / 管道进 stdin | ✓ 零配置——字节原样直通，client_encoding=UTF8 恰好匹配 |
+| UTF-8 文件 `psql -f` | ✓（长查询首选） |
+| `-c` + `PGCLIENTENCODING=GBK` | ✗ 输入侧修好，但结果集被转成 GBK，UTF-8 终端乱码——只修一头 |
+| Python psycopg2 参数化 | ✓，scripts/ 长期工具走此（src 管线现状） |
+
+交互式 mintty 会话未实测；与管道同走 stdin 字节通道，预期一致。
 
 ---
 
