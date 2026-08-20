@@ -601,6 +601,7 @@ def test_boolean_value_empty():
 # ── Hop syntax: -> / <- ─────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("hop_names")
 def test_forward_hop():
     groups, diag = parse([["英雄技能牌->费用：2"]])
     assert diag["applied"] == 1
@@ -610,6 +611,7 @@ def test_forward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "forward"}]
 
 
+@pytest.mark.usefixtures("hop_names")
 def test_backward_hop():
     groups, diag = parse([["英雄技能牌<-费用：2"]])
     assert diag["applied"] == 1
@@ -619,6 +621,7 @@ def test_backward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "backward"}]
 
 
+@pytest.mark.usefixtures("hop_names")
 def test_hop_chained():
     groups, diag = parse([["英雄技能牌<-升级技能牌<-生命值：30"]])
     assert diag["applied"] == 1
