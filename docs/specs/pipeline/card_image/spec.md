@@ -7,7 +7,7 @@ C# AlphaTool 负责：注入后的游戏内渲染循环——读取 `change_card
 
 > **渲染引擎**：`src/card_image/`（entries.py / render.py / regen.py），管道和手动重生成共享。引擎 spec 见 `specs/infra/card_image.md`。
 >
-> C# DLL 注入、AlphaTool 渲染循环、checkpoint 机制的细节见 `tools/alphatool.md`。
+> C# DLL 注入、AlphaTool 渲染循环、checkpoint 机制的细节见 `docs/specs/tools/alphatool/spec.md`。
 
 ## 输入
 

@@ -1,6 +1,6 @@
 # pipeline — 管道编排器
 
-按依赖顺序自动执行所有 asset 管道。入口：`src/pipeline.py`（通过 `run/pipeline.cmd` 或 `uv run python -m src.run.pipeline` 启动）。
+按依赖顺序自动执行所有 asset 管道。入口：`src/pipeline/main.py`（通过 `run/pipeline.cmd` 或 `uv run python -m src.run.pipeline` 启动）。
 
 > 详细的步骤注册表、跳过条件、依赖图见 `infra/pipeline.md`。本文件描述编排器的设计目标和执行框架。
 

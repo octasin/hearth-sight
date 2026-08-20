@@ -10,7 +10,7 @@
 | `/editor/sets` | set_registry 编辑器 | ~200 条，toggle + 文本 |
 | `/editor/cards` | card_asset_registry 编辑器 | ~30 条，简单表格 |
 
-三个页面是独立 HTML 文件，不是 SPA。共享资源：`src/web/tokens.css`、card_grid 模块、card_detail 组件。
+三个页面是独立 HTML 文件，不是 SPA。共享资源：`src/web/shared/tokens.css`、card_grid 模块、card_detail 组件。
 
 ### Tag 间跳转
 
@@ -56,6 +56,6 @@ tag 编辑器卡牌分布的值筛选复用 `parse_number_value()`（`src/server
 ## 实现约束
 
 - 前端：vanilla JS + CSS，不引入 Vue/React/Tailwind/npm build
-- 视觉：全部使用 `src/web/tokens.css` 变量，禁止硬编码色值
+- 视觉：全部使用 `src/web/shared/tokens.css` 变量，禁止硬编码色值
 - card_detail 和 card_grid 作为可复用模块提取到 `src/web/`
 - 编辑器 spec 只定义 API 契约、状态机、信息架构；不定义字号/颜色/间距

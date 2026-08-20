@@ -2,7 +2,7 @@
 
 从 PG 加载卡牌数据 → 生成渲染条目 → 通过注入后的 Hearthstone.exe 渲染 WebP 卡图。
 
-管线（`pipeline/card_image`）和手动重生成（`run/card_image_regen`）共享此引擎。引擎不感知管线概念（version、scope、state.toml、previous/ staging/）。
+管线（`pipeline/card_image`）和手动重生成（`run/regen_cards.cmd`）共享此引擎。引擎不感知管线概念（version、scope、state.toml、previous/ staging/）。
 
 ## 目录
 
@@ -30,7 +30,7 @@ card_asset_data (PG) + card_tag (PG)
 ```
 
 渲染过程依赖：
-- `tools/bin/injector.exe` + `tools/AlphaToolRuntime`（DLL 注入）
+- `tools/bin/injector/injector.exe` + `tools/AlphaToolRuntime`（DLL 注入）
 - 游戏安装目录下的 Hearthstone.exe（-offline -launch -autoexport）
 
 ## 数据类型

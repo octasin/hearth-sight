@@ -108,7 +108,7 @@ cp bin/Release/net10.0/win-x64/injector.dll ../../bin/injector.dll
 
 # 3. 部署 + 注入
 cp tools/AlphaToolRuntime/bin/Release/netstandard2.0/AlphaToolRuntime.dll <游戏根目录>/
-tools/bin/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembly-CSharp.dll
+tools/bin/injector/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembly-CSharp.dll
 ```
 
 ## 运行时验证

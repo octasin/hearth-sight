@@ -5,8 +5,8 @@
 ## 定位
 
 - **本文件**：设计决策记录——颜色选型理由、token 使用约定、组件的跨页面行为要求
-- **CSS token 文件**（`src/web/tokens.css`）：可执行约束。所有页面必须 import，颜色/间距/圆角/字体从 CSS 变量取，禁止硬编码
-- **`lab/sandbox/style_guide.html`**：视觉原型，用于迭代外观。本文件是 canonical 定义
+- **CSS token 文件**（`src/web/shared/tokens.css`）：可执行约束。所有页面必须 import，颜色/间距/圆角/字体从 CSS 变量取，禁止硬编码
+- 本文件是 canonical 视觉定义（lab 原型系一次性实验，已删）
 
 Token 全部采用语义命名——变量名表达**用途**而非色值。改色不改名。
 
@@ -173,5 +173,5 @@ Token 全部采用语义命名——变量名表达**用途**而非色值。改�
 ## 实现约束
 
 - CSS 色值、间距、圆角必须来自 token 变量，禁止硬编码
-- token 定义集中在 `src/web/tokens.css`
+- token 定义集中在 `src/web/shared/tokens.css`
 - 每个页面 import token.css + 定义自己专属的组件样式

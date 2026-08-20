@@ -42,12 +42,14 @@ TODO_MAX_AGE_DAYS = 42
 TODO_MAX_CARDS = 15
 TODO_FILE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-[a-z0-9-]+\.md$")
 TODO_TYPE_RE = re.compile(r"^type:\s*(task|question)\s*$", re.MULTILINE)
-# 活卡引用可解析：正文点名的仓内路径必须存在。锚定已知根目录防散文误报；
+# 仓内路径引用提取（todo 卡与活文档共用）：锚定已知根目录防散文误报；
 # 前瞻排除紧随路径字符的匹配，防 hearth-sight/src/ 这类长路径的子串误报。
 # 档案区（artifacts/backups）不锚定——历史证据引用允许死；URL 不在仓内不查。
-TODO_REF_RE = re.compile(
+REF_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_./\\-])((?:todo|docs|sql|scripts|src|tests|tools|config|run|lab)/[A-Za-z0-9_./~-]+)"
 )
+# 运行期按需产物：spec 描述其写入机制，存在性不作要求（有欠账才落盘等）
+RUNTIME_PATH_REFS = {"config/pending_changes.toml"}
 
 
 def check_todo_cards(root: Path) -> list[str]:
@@ -107,14 +109,101 @@ def check_todo_card_refs(root: Path) -> list[str]:
         if path.name == "README.md":
             continue
         text = path.read_text(encoding="utf-8")
-        for ref in sorted({m.group(1) for m in TODO_REF_RE.finditer(text)}):
+        for ref in sorted({m.group(1) for m in REF_PATH_RE.finditer(text)}):
             ref = ref.rstrip(".,")
-            if ref and not (root / ref).exists():
+            if ref and ref not in RUNTIME_PATH_REFS and not (root / ref).exists():
                 errors.append(
                     f"todo/{path.name}: 死链 {ref}——活卡引用必须可解析"
-                    f"（删卡须同一提交清理引用方；历史引用写提交号，不写已删路径）"
+                    f"（删卡须同一提交清理引用方；历史指向写提交号，不写已删路径）"
                 )
     return errors
+
+
+# 活文档引用可解析的表面白名单：地图/规则/术语/spec 一律现在时，点名即应存在。
+# notes/decisions 豁免——2026-08-20 扩面实测：notes 死链 15 条全为外部世界路径
+# （炉石拆包 lua 的 src/）或已删 lab 脚本的历史陈述，decisions 12 条全为改名前
+# 旧路径叙述；对它们强查会误伤档案文献。
+LIVE_DOC_SURFACES = ("AGENTS.md", "docs/AGENTS.md", "docs/glossary.md", "todo/README.md", "lab/AGENTS.md")
+
+
+def check_live_doc_refs(root: Path) -> list[str]:
+    """活文档引用可解析：AGENTS/glossary/specs 点名的仓内路径必须存在。
+
+    spec 一律现在时（docs/AGENTS.md 界限），引用已删路径即陈旧。与 todo 卡检查
+    同一提取器；本检查首跑即挖出 specs 13 处陈旧引用（搬家后旧路径/已删原型），
+    同提交清零。
+    """
+    errors: list[str] = []
+    targets = [root / rel for rel in LIVE_DOC_SURFACES]
+    specs_dir = root / "docs" / "specs"
+    if specs_dir.is_dir():
+        targets.extend(sorted(specs_dir.rglob("*.md")))
+    for path in targets:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for ref in sorted({m.group(1) for m in REF_PATH_RE.finditer(text)}):
+            ref = ref.rstrip(".,")
+            if ref and ref not in RUNTIME_PATH_REFS and not (root / ref).exists():
+                errors.append(
+                    f"{rel}: 死链 {ref}——活文档引用必须可解析"
+                    f"（spec 一律现在时；历史指向写提交号，不写已删路径）"
+                )
+    return errors
+
+
+def report_doc_code_staleness(root: Path) -> list[str]:
+    """docs↔code 过时嫌疑**报告**（非门禁）：docs 文件点名的 src//tools/ 代码路径
+    最后提交晚于该文件，即列为嫌疑——语义正确性不可判定（cf0427e 判例：强制会逼出
+    touch-doc 空提交），时间耦合是可机判的代理（pika 承诺哈希思想的推广）。
+
+    spec↔code 配对（docs/specs/pipeline/ ↔ src/pipeline/<step>）已有
+    check_spec_freshness 按目录配对覆盖，本报告管其余 docs 面（含 infra/web 等
+    非配对 specs）的反向清单：改了 X，谁在引用 X。
+    """
+    doc_files: list[Path] = [root / rel for rel in LIVE_DOC_SURFACES]
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        doc_files.extend(sorted((docs_dir / "notes").rglob("*.md")))
+        doc_files.extend(sorted((docs_dir / "decisions").rglob("*.md")))
+        specs_dir = docs_dir / "specs"
+        if specs_dir.is_dir():
+            doc_files.extend(
+                p for p in sorted(specs_dir.rglob("*.md"))
+                if "pipeline" not in p.relative_to(root).parts
+            )
+
+    def last_commit(*paths: Path) -> str:
+        rel = [str(p.relative_to(root)) for p in paths]
+        r = subprocess.run(
+            # --no-merges 同 check_spec_freshness：absorb 类合并提交不是语义变更
+            ["git", "log", "-1", "--no-merges", "--format=%cI", "--", *rel],
+            cwd=root, capture_output=True, text=True, encoding="utf-8",
+        )
+        return r.stdout.strip()
+
+    code_ts_cache: dict[str, str] = {}
+    lines: list[str] = []
+    for doc in doc_files:
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        code_refs = sorted(
+            r for r in {m.group(1) for m in REF_PATH_RE.finditer(text)}
+            if r.startswith(("src/", "tools/"))
+        )
+        if not code_refs:
+            continue
+        doc_ts = last_commit(doc)
+        if not doc_ts:
+            continue  # 尚无提交历史（新文件），不作判断
+        for ref in code_refs:
+            ts = code_ts_cache.setdefault(ref, last_commit(root / ref))
+            if ts and ts > doc_ts:
+                rel = doc.relative_to(root).as_posix()
+                lines.append(f"{rel} ← {ref}（code {ts[:10]} > doc {doc_ts[:10]}）")
+    return lines
 
 
 def check_logs_hygiene(root: Path) -> list[str]:
@@ -295,7 +384,9 @@ def main() -> int:
         errors.append(f"FAIL {e}")
     for e in check_todo_card_refs(root):
         errors.append(f"FAIL {e}")
-    for e in check_todo_index(root):
+    for e in check_live_doc_refs(root):
+        errors.append(f"FAIL {e}")
+    for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
     for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
@@ -312,6 +403,11 @@ def main() -> int:
             print(f"    {s}")
     elif checked:
         print("specs 新鲜度: 全部与代码同步（按最后提交比较）")
+    doc_stale = report_doc_code_staleness(root)
+    if doc_stale:
+        print(f"docs↔code 过时嫌疑: {len(doc_stale)} 处引用（报告，非门禁）:")
+        for s in doc_stale:
+            print(f"    {s}")
 
     for e in errors:
         print(e)

@@ -35,6 +35,10 @@
    过程产物属于 `scripts/`（长期工具）或 lab（一次性），不属于结论区。
 3. `decisions/` 骨架见其 README；`rejected/` 只保留仍能"防止重犯诱人错误"的条目。
 4. 索引即目录树：不建 INDEX.md / README 大全，文件名可检索、可浏览。
+5. 活文档引用可解析：AGENTS/glossary/todo README 等活表面及 specs 点名的仓内路径
+   必须存在——spec 一律现在时，引用已删路径即陈旧；notes/decisions 豁免
+   （历史陈述与外部世界路径合法）。docs↔code 过时嫌疑为报告非门禁（见
+   `decisions/implemented/process/2026-08-20-docs-ref-integrity.md`）。
 
 ## 校验
 

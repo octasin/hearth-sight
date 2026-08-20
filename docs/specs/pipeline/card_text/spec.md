@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS card_text_v{version_id}
 
 ### 4. 反编译变更检测
 
-从 `full_cs` 提取 builder `.cs` 文件，对比上次快照的 git diff。有变动则触发 codegen 路径（见 `tools/codegen.md`），无变动走常规路径。
+从 `full_cs` 提取 builder `.cs` 文件，对比上次快照的 git diff。有变动走覆盖率门禁：`config/builder_coverage.toml` 人工确认位（ported_for_version/core_hash）匹配则前滚基线放行，否则写 `config/pending_changes.toml` 欠账锚点并 fatal fail-closed（docs/decisions/implemented/architecture/2026-08-20-card-text-port-freshness-gate.md）。无变动走常规路径。
 
 ### 5. 渲染并写入
 

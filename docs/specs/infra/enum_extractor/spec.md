@@ -5,7 +5,7 @@
 ## 前置依赖
 
 - `infra/paths/` — 定位 `Assembly-CSharp.dll`
-- `tools/bin/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/enum_extractor/AGENTS.md`
+- `tools/bin/enum_extractor/enum_extractor.exe` — C# 枚举提取工具，用法见 `tools/enum_extractor/AGENTS.md`
 
 ## API
 
@@ -26,7 +26,7 @@ enum_extractor.error_message(value) -> str
 内部：
 1. 调用 `paths.game()` → `is_error` → 转成自己的哨兵 bubble up
 2. 构造 DLL 路径：`<install_path>/Hearthstone_Data/Managed/Assembly-CSharp.dll`，不存在 → error tuple
-3. 定位 `tools/bin/enum_extractor.exe`（通过 `paths.root()`），不存在 → error tuple
+3. 定位 `tools/bin/enum_extractor/enum_extractor.exe`（通过 `paths.root()`），不存在 → error tuple
 4. `subprocess.run([exe, dll_path, enum_type], capture_output=True, text=True)`
 5. 退出码 ≠ 0 → error tuple（stderr 内容）
 6. `json.loads(stdout)` → key 转 int → `{int(k): v for k, v in parsed.items()}`
