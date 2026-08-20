@@ -27,6 +27,13 @@ AlphaTool 是 MonoBehaviour 单例：
 - **OnDestroy**：释放资源（RenderTexture、custom frames 纹理、协程）
 - **`Get()`**：懒工厂，提供全局单例访问
 
+### config.json — 运行时连接配置（游戏根目录）
+
+AlphaTool 启动时读**游戏根目录**（`Application.dataPath/..`）的 `config.json`，取
+`baseUrl` 与 `token` 两字段（缺任一或缺文件则静默 `m_isConfigReady = false`，渲染
+请求全部跳过）。该文件连接本仓 FastAPI 服务（X-API-Key 即 token）——**仓库无写入
+方**，属游戏安装侧的手工配置，不入 git；管线/测试都不感知它。
+
 控制台分配后通过 `SetConsoleMode` 关闭 `ENABLE_QUICK_EDIT_MODE`（需同时置 `ENABLE_EXTENDED_FLAGS`），防止鼠标点击触发标记模式阻塞输出。
 
 ### Start()
