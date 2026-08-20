@@ -75,7 +75,10 @@ PlaceholderCard，同 guid 跨版本恒定）。易混：guid（字符串身份�
 ### guid
 卡牌的字符串身份（如 `HERO_01`），存 CARD.asset 的 `m_noteMiniGuid`；dll 与其他
 unity3d 文件以它引用卡牌。社区亦称 card_id。裁决规则：跨版本 dbf_id 与 guid 对不上时，
-视为 guid 变更、dbf_id 不变。易混：dbf_id。
+视为 guid 变更、dbf_id 不变。实例（活库全版本查证共 85 例）：皮肤重组（DS1h_292→
+HERO_05bp 一族）、dbf_id 复用转生（43310 于 11.0→13.0 间 LOOT_058→TRL_343）、
+拼写修正（FB_Duelers_Discover→FB_Duellers_Discover）、旧版标记（→TB_CoOp_Mechazod_OLD）。
+易混：dbf_id。
 
 ### Assembly-CSharp.dll
 游戏主逻辑程序集（口语"dll"即指它）。反编译全量快照 = `artifacts/full_cs/`（管线
