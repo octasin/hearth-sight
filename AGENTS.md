@@ -26,6 +26,8 @@
 | `docs/` | 记忆系统单树（specs/notes/decisions/game/tools） | git（game/tools/_import 除外） |
 | `lab/` | 实验区（默认删除） | 不进 git（仅 AGENTS.md） |
 | `artifacts/` | 可再生产物 + 版本归档卡图 | 不进 git |
+| `logs/` | 运行日志与证据（版本目录寻址，卫生门禁管根散文件） | 不进 git |
+| `tmp_output/` | 显性临时区（每次覆盖写，零保留价值；与 artifacts/ 边界 = 保留价值，非可再生性） | 不进 git |
 | `backups/` | 游戏版本快照（唯一原始档案） | 不进 git |
 
 ## 写入纪律（摘要，细则见 docs/AGENTS.md）
