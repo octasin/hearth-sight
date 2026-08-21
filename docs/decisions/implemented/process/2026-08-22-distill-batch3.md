@@ -33,8 +33,9 @@ notes 建独立条目过重；spec 挨着 startup_crash/crash_retry 机制两行
 
 上桌规则第二次运转：问您前置三问全命中（扫描范围/合并落点/退出码复发史）；
 死因清单 9 篇（tag 数据族 5 篇判重 tags_by_id、命名规范 4 篇设计出局），
-4 篇 tag 数据（2642 族/3164/3190/3388+3431）对应 tag 无 tags_by_id 条目、
-留待 tag 组批次。执行侧：删源并入账面脚本原子化（判例：本会话三次 rm 与
+4 篇 tag 数据（2642 族/3164/3190/3388+3431）对应 tag 无 tags_by_id 条目——
+同日用户裁决 tags_by_id 生产线退役（当年为写 tag_registry.toml 服务、生态已
+成熟，见 notes/README 定性），四篇随之出局不吸。执行侧：删源并入账面脚本原子化（判例：本会话三次 rm 与
 账面分离执行，其中两次账面断言失败后源文件仍被删）。
 
 来源: _import/distill-queue.md 第三批三行；政策链见 2026-08-21-memory-harvest-scope.md
