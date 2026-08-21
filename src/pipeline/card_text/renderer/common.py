@@ -17,7 +17,8 @@ def strip_bonus_markers(text: str) -> str:
     if not text:
         return ""
     # [$#]+：连续标记吞噬——C# TransformCardTextImpl 逐字符消费，$$15 整对吃掉输出 15
-    # （判例 dbf 71274 zhCN raw $$15）；${0}/$@/#{N} 等标记+花括线/@ 形态不在此列（审计清单）
+    # （判例 dbf 71274 zhCN raw $$15）；${0}/$@/#{N} 等标记+花括线/@ 形态不在此列（审计清单）。
+    # 已知微边缘：$$aN 形态 C# 产 'aN'、本实现产 'N'（数据未见，接受偏差）
     return re.sub(r'[$#]+(?:[ad])?(\d+)', r'\1', text)
 
 

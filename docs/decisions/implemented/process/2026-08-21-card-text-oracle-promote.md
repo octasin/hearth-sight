@@ -55,3 +55,7 @@ EntityDef cardId 用 noteMiniGuid（真 cardId；dll 按 GUID 索引、dbf.unity
 参考实现已在仓（GameStrings.cs:2408，~百行可移植，oracle 可验证）。
 工具链判例：ilspycmd 反编译外部程序集（UberText.dll）定位"神秘清理"的完整路径见
 notes/ubertext-layout-markers.md。
+**同步门禁（2026-08-22 补）**：src 拷贝靠手工同步是本工具唯一无报警的缝（忘同步 =
+旧源假安心）——已机制化为 compare 入口 check_source_sync（全集哈希/子集索引/完整性
+清单/版本对账，失配拒出报告，测试 7 例），判例：门禁首跑即抓 real 子目录布局误报
+与"删文件不可测"两处自身缺陷。

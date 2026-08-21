@@ -397,3 +397,11 @@ RAM 在写盘前把数据搞坏（坏数据带着合法 checksum 落盘，页头
 - 全库扫描：`count(*)` 不读 TOAST、amcheck 不覆盖 TOAST、`convert_to(x,'UTF8')` 同编码
   为 memcpy 不校验——有效形态是 `textsend()` bytea 通道 + 客户端逐行 decode
   （判例脚本：lab 时代 scan_encoding_full.py，143s 全库 14GB）
+
+### recover.py 不建快照分区，删分区后恢复会 CheckViolation
+
+（2026-08-21 v322 重建实测）删 `card_snapshot_v322` 后跑 `recover`，INSERT 报
+"没有为行找到关系 card_snapshot 的分区"——card_asset_data/card_text 管线各建自己的
+分区，recover 只写不建。手工补：`CREATE TABLE card_snapshot_v<id> PARTITION OF
+card_snapshot FOR VALUES IN (<id>)` 再跑 recover。（候选改进：recover 建分区后随
+DELETE+INSERT 全量重建路径一起机制化。）

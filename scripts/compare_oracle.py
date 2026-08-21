@@ -22,6 +22,66 @@ OUT_DIR = ROOT / "artifacts" / "card_text_oracle"
 from src.pipeline.card_text.renderer import build_text  # noqa: E402
 from src.infra.locale_text import LOCALES  # noqa: E402
 
+
+# real/ 完整性基线（2026-08-22 首建 23 文件）：子集语义下"在场文件"哈希全对也
+# 防不住**被删**——预期清单缺失即报；新增/移除支撑源时本清单同步更新
+EXPECTED_REAL = {
+    "CardTextHistoryData.cs", "DbfLocValue.cs", "GAME_TAG.cs",
+    "GameStringTable.cs", "GameStrings.cs", "Global.cs",
+    "ReadOnlySpanExtensions.cs", "ReadOnlySpanStreamReader.cs",
+    "RewardItem.cs", "TAG_CARDTYPE.cs", "TAG_CARD_SET.cs", "TAG_CLASS.cs",
+    "TAG_ENCHANTMENT_VISUAL.cs", "TAG_LETTUCE_FACTION.cs", "TAG_PREMIUM.cs",
+    "TAG_RACE.cs", "TAG_RARITY.cs", "TAG_ROLE.cs", "TAG_SPELL_SCHOOL.cs",
+    "TAG_ZONE.cs", "TagDelta.cs", "TextUtils.cs", "TipCategory.cs",
+}
+
+
+def check_source_sync(root: Path | None = None) -> list[str]:
+    """oracle 源同步对账（机械保证）：tools/card_text_oracle/src 与反编译基线逐文件
+    哈希一致 + 基线版本与导出数据版本一致。失配返回错误列表（空=通过）——旧源审计
+    = 假安心，main() 据此拒出报告。"""
+    import hashlib
+
+    root = root or ROOT
+    def sha(p: Path) -> str:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    problems: list[str] = []
+    real_dir = root / "tools/card_text_oracle/src/real"
+    present = {p.name for p in real_dir.glob("*.cs")}
+    if missing := (EXPECTED_REAL - present):
+        problems.append(f"src/real 预期文件缺失 {sorted(missing)}——支撑源被删将致编译"
+                        "失败或行为漂移，缺失即拒（新增源请更新 EXPECTED_REAL）")
+    src_b = root / "tools/card_text_oracle/src/builders"
+    ref_b = root / "artifacts/card_text_cs"
+    src_map = {p.name: sha(p) for p in src_b.glob("*.cs")}
+    ref_map = {p.name: sha(p) for p in ref_b.glob("*.cs")}
+    if src_map != ref_map:
+        missing = sorted(set(ref_map) - set(src_map))
+        extra = sorted(set(src_map) - set(ref_map))
+        changed = sorted(n for n in set(src_map) & set(ref_map) if src_map[n] != ref_map[n])
+        problems.append(
+            f"src/builders 与 card_text_cs 不同步（缺 {missing} / 多 {extra} / 改 {changed}）"
+            "——同步拷贝 *.cs 后 uv run python tools/build.py 重编")
+    # real/ 是 full_cs 的选取子集；full_cs 有子目录（如 Assets/Global.cs），按文件名
+    # 建全树索引对账，同名多份且内容互异视为歧义（哈希与任一候选全等才放行）
+    full_cs = root / "artifacts/full_cs"
+    index: dict[str, list[Path]] = {}
+    for p in full_cs.rglob("*.cs"):
+        index.setdefault(p.name, []).append(p)
+    for p in sorted((root / "tools/card_text_oracle/src/real").glob("*.cs")):
+        cands = index.get(p.name, [])
+        hashes = {sha(c) for c in cands}
+        if not cands:
+            problems.append(f"src/real/{p.name} 在 full_cs 已不存在（反编译基线变动，需重选支撑源）")
+        elif len(cands) > 1 and len(hashes) > 1:
+            problems.append(
+                f"src/real/{p.name} 在 full_cs 同名多份且内容互异"
+                f"（{[str(c.relative_to(full_cs)) for c in cands]}），需人工指定")
+        elif sha(p) not in hashes:
+            problems.append(f"src/real/{p.name} 与 full_cs 哈希不一致（full_cs 刷新未同步）")
+    return problems
+
 # ── 已裁决规则库（种子清单 + 2026-08-21 用户裁决）──────────────────────────────
 # matcher(oracle, port, ctx) -> True 表示该差异可由本规则解释
 
@@ -141,7 +201,23 @@ def signature(oracle, port):
 
 
 def main():
+    problems = check_source_sync()
+    if problems:
+        for p in problems:
+            print(f"[sync-gate] {p}")
+        raise SystemExit("oracle 源同步门禁未过——报告作废先同步（见上）")
     inp = json.loads((OUT_DIR / "oracle_input.json").read_text(encoding="utf-8"))
+    # 基线版本与导出数据版本对账（card_text_cs/version 是 freshness 基线锚）
+    ver_file = ROOT / "artifacts/card_text_cs/version"
+    if ver_file.exists():
+        for line in ver_file.read_text(encoding="utf-8").splitlines():
+            if line.startswith("version_name:"):
+                baseline = line.split(":", 1)[1].strip()
+                if inp.get("version_name") and baseline != inp["version_name"]:
+                    raise SystemExit(
+                        f"[sync-gate] 基线 {baseline} ≠ 导出数据 {inp['version_name']}"
+                        "——源与数据版本错配，报告作废，先重跑 export（或同步重编 oracle）")
+                break
     out = json.loads((OUT_DIR / "oracle_output.json").read_text(encoding="utf-8"))
 
     targets = {t["dbfId"]: t for t in inp["targets"]}

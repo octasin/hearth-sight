@@ -20,7 +20,21 @@ uv run python scripts/compare_oracle.py                          # 三分类 dif
 ```
 
 游戏版更新后：card_text 管线 refresh_cs 刷新 card_text_cs → 手工同步拷贝两目录 →
-`uv run python tools/build.py` 重编。
+`uv run python tools/build.py` 重编。**同步有机械保证**：compare 入口的 check_source_sync
+对账（builders 与 card_text_cs 的 .cs 全集哈希相等 / real 与 full_cs 全树按名索引哈希
+一致 + 同名歧义报警 + EXPECTED_REAL 完整性清单防删除 + 基线版本 vs 导出数据版本错配
+拦截），任一失配即拒出报告——旧源审计 = 假安心，门禁优先于记得。
+
+## 每版双轨节奏（port 生产 + oracle 巡检，非双渲染器）
+
+oracle 不进管线、不写 PG——是每版的验收仪器：
+
+- **无 C# 变更的版本**（多数）：管线照常落库；oracle 巡检 ~5 分钟（同步 → 重编 → export → oracle → compare 五步），**只看增量**——待裁决数应稳定在基线（v322 = 84）+ 少量新差异，
+  跳变 = 新数据形态信号（新标记/新 DSL 用法）。可攒版本批量做。
+- **builder 源码变更的版本**：freshness gate fatal → 人工移植 port → 更新确认位 →
+  重跑落库；oracle diff 即**移植验收**——改动的 type 应回到注册表行为内，数字说话。
+- 长期：非永远并行。切换触发器见 promote decision（连续 2+ 版本 pending manifest /
+  结构性 mismatch 族 / 47 依赖卡 ≥2）；切换时 harness 本身就是现成渲染器。
 
 ## stub 语义选择表（每版随 full_cs 刷新对照）
 
