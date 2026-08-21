@@ -112,6 +112,12 @@ EXISTS (
 )
 ```
 
+**组合规则**：boolean `sources`（OR of AND groups）中**每个 entry 独立生成
+一个 EXISTS 子查询**，同一 AND group 内 `AND` 连接、group 间 `OR`——不做
+self-JOIN 合并。理由：`card_tag` 一行只有一个 `(dbf_id, tag_id, value)`，
+一行不可能同时 `tag_id = 48` 又 `tag_id = 199`（2026-07-31 终决，多次辩论后
+与纯 EXISTS 路线同定）。
+
 ### tag_raw
 
 同 tag: number，区别在于 label_mode 不做枚举翻译——`labels` 直接当数值 ID 用。
