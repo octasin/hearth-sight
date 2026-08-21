@@ -18,7 +18,9 @@
 文件头 `UnityFS … 5.x.x <引擎版本串>`。**36.2.0（2026-08-05）起引擎版本串被
 清零为 `0.0.0`**，UnityPy 无法自动检测版本（`UnityVersionFallbackError`），
 需要 fallback（backups 四快照实测：36.0.0 / 36.0.3 头部为 `2022.3.62f2`，
-36.2.0 / 36.2.2 为 `0.0.0`）。
+36.2.0 / 36.2.2 为 `0.0.0`）。清零是**全 bundle 的**——texture 等
+非 dbf bundle 同样触发 fallback 警告（2026-08-22 实测，见
+unitypy-textures.md）。
 
 版本清零的来历，按证据分层：
 
