@@ -43,6 +43,16 @@ artifacts/card_images/
 
 `current/` 下每个卡图只产出 `.webp`（lossless WebP，由 C# 层 `libwebp` P/Invoke 编码），如 `1234.webp`。
 
+**透明边距（渲染产物几何）**：画布固定 512×707，但卡框阴影/发光/圆角外扩使
+四周带透明边——**普通卡**可视区约 380×540（边距 ~7-14%，逐卡有差异；仅扫描过
+典型卡非全景，变体不适用本条）。测量法：PIL `alpha.getbbox()`。工程应用：
+缺图占位框按 `top 11% / left 11% / right 14% / bottom 13%` 缩进
+（`src/web/shared/card_grid.css` `.no-img-inner`）。**hero 变体**透明远大于普通卡：
+可视区仅画布高 ~52%（顶/底各 ~20%），网格 gap 管不到图内透明，hero 视图用负
+margin 收紧（`src/web/cards/style.css` `.card-grid-hero` `margin: -60px -30px`）。
+（2026-08-22 实测判例：57580 可视 378×557 边距 12.1/6.8/14.1/14.4%；100115_hero
+可视 372×422 顶 20.2% 底 20.1%。）
+
 Python 层产出：
 
 | 输出项 | 说明 |
@@ -201,6 +211,11 @@ unrendered = ["111459", "111460"]
 - `unrendered` → 打包重试
 
 队尾批次同样走渲染循环 + checkpoint 写入。完成后仍未产出 → 移入 `missing`。
+
+**已见游戏进程退出码**（Windows NTSTATUS）：`0xC0000005` 访问违规、`0xC0000409`
+栈缓冲溢出。判例：2026-07-21 全量导出第 4 批启动即崩（前 3 批正常），根因归为
+本机硬件老化（用户归因，非卡牌数据问题）；全量完成后转增量，至今未复发。
+断点续跑即愈——已产出批次在 staging/，checkpoint 判 startup_crash 后从断点继续。
 
 **checkpoint 写入时机**：每个批次处理完后立即写（原子 `os.replace`），不等到整轮结束。蓝屏/断电最差丢当前批次中已收集但未写 checkpoint 的那部分。
 
