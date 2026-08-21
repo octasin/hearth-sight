@@ -66,6 +66,13 @@ WHERE ct.dbf_id = cr.dbf_id AND ct.tag_id = 203
 
 ### bitfield fill（如职业 tag 476）
 
+tag 476（MULTIPLE_CLASSES，游戏 GAME_TAG 枚举原名）是全库**唯一**的 bitfield
+类型 tag——`bitfield` 类型即专为它设立，可预见的未来也不会有第二个（用户裁决
+2026-08-22；佐证：`config/tag_registry.toml` 恰 1 个 `type = "bitfield"`）。
+编码：卡牌值 = Σ 2^(class_enum−1)，tag_enum 存原始枚举值（1 起，0=INVALID
+占位故 SQL 需 `e.value > 0`）。实例：57580 雷诺·杰克逊 = 72 = 8+64（法师+潜行者）、
+121194 = 192 = 64+128（潜行者+萨满）（2026-08-22 PG 实测）。
+
 ```sql
 SELECT e.label FROM tag_enum e
 WHERE e.enum_class = 'TAG_CLASS' AND e.variant = 's_classNames'

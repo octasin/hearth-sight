@@ -104,6 +104,36 @@ class Entry:
 
 HERO 不受 BG 规则影响——即使是 BG 英雄也走规则 1。
 
+### 变体 → change_card.json 条目对照
+
+每个产出文件 = json 里一条 entry（`Entry` dataclass 序列化，`dbf_id` 仅为
+Python 侧批处理字段**不写入** json；C# 端逐字段读回——`AlphaTool.Pipeline.cs`
+`premium/width/height/useBattlegroundsStyle/useHeroStyle/outName/folder/waitTime`）。
+同一张卡的多条 entry 之间只有 `outName` 和两个样式开关不同，其余字段（cardID
+= guid、premium、width/height、folder、waitTime、tags）相同。
+
+**没有卡会同时产出全部三种文件**——按卡种各走一条：
+
+| 卡种 | entry 数 | 产出文件 ← entry 关键字段 |
+|---|---|---|
+| 普通卡（默认） | 1 | `{dbf}.webp` ← `outName="{dbf}", 两开关均 false` |
+| **酒馆随从牌**（BG 原生非英雄，set_id=1453） | 1 | `{dbf}.webp` ← `outName="{dbf}"` **无后缀但 `useBattlegroundsStyle: true`**——文件名是普通名，内容就是 BG 样式渲染 |
+| 有科技等级的非 BG 卡（tag 1440>0 且 set≠1453） | 2 | `{dbf}.webp`（两开关 false）+ `{dbf}_bgs.webp`（`outName="{dbf}_bgs", useBattlegroundsStyle: true`） |
+| 英雄（tag 202=3，含 BG 英雄——HERO 优先于一切 BG 规则） | 2 | `{dbf}.webp`（两开关 false）+ `{dbf}_hero.webp`（`outName="{dbf}_hero", useHeroStyle: true`） |
+
+酒馆随从牌行的"普通名文件 + BG 样式内容"是**有意取舍**（基础名恒存在 >
+后缀样式语义；理由与双渲染否决案见
+decisions/implemented/architecture/2026-08-22-card-image-base-name-invariant.md）。
+
+完整单条 entry 示例：
+
+```json
+{"cardID": "EXAMPLE_001", "premium": "NORMAL", "width": 512, "height": 707,
+ "useHeroStyle": false, "useBattlegroundsStyle": false,
+ "outName": "59401", "folder": "export/", "waitTime": 0.1,
+ "tags": {"202": 4, "1440": 0}}
+```
+
 ## render.py — 渲染循环
 
 ### 常量

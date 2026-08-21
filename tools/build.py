@@ -30,7 +30,10 @@ PROJECTS = [
     ("card_text_oracle", TOOLS_DIR / "card_text_oracle" / "Oracle.csproj"),
 ]
 
-# 部署单元：目标目录 → (源工程输出, 拷贝内容)。alphatool 单元 = 注入体 DLL（拷去游戏根的那份）
+# 部署单元：目标目录 → (源工程输出, 拷贝内容)。alphatool 单元 = 注入体 DLL（拷去游戏根的那份）。
+# pattern 四类文件 = framework-dependent 部署全套：exe 仅是宿主启动器、代码在 dll、
+# runtimeconfig/deps 供运行时定位与解析——手动只拷 exe 会静默运行旁边旧 dll（判例
+# 2026-07-22 enum_extractor 更新无效）；本脚本先清空目标目录再拷贝，机制上免疫部分更新。
 DEPLOY_UNITS = {
     "enum_extractor": {
         "project": "enum_extractor",

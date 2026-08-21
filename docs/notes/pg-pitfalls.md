@@ -299,6 +299,26 @@ ORDER BY relname;
 
 **规则**：恢复脚本跑完后，下一次管线必须识别为"新版本"（新的 version_id / core_hash），否则不会触发写入。
 
+### SERIAL 序列脱同步：手动 INSERT 指定 id 后 nextval 撞主键
+
+序列默认值只在**不指定 id 的插入**时被消费；手动指定 id 完全绕过序列，序列
+不随动。一旦手插 id ≥ 序列当前位置，下一次自动分配返回已占用值 →
+`duplicate key violation` 管线崩溃（2026-08-22 回滚沙箱当场复现：序列停在 4，
+手插 id=5，下一次自动分配即撞）。
+
+**修复**：`SELECT setval('version_id_seq', (SELECT MAX(id) FROM version));`
+
+**本仓暴露面**：`version` 是全库唯一带序列的表（其余表显式 id 无默认值）；
+管线 `version/main.py` 的 INSERT 不指定 id，正常路径免疫——**唯一触发方式是人
+对 PG 手动插 version 行**。
+
+**最高危流程：撤销最新版本重新导入**。撤销 = 删最新 version 行（级联清分区）；
+此时若为保住 version_id 引用稳定性而**手插回原 id**，正是绕过序列的操作——
+序列还停在删除前的位置，之后的自动插入随时撞键。要么手插后立刻 `setval`
+对齐，要么别指定 id 让序列自增（代价是 version_id 出现空洞）。PG 表大面积
+改造/恢复期间同理——任何带 id 的手工补行之后都要对齐序列（用户早期多次踩坑
+的经验总结；2026-08-05 version 表 MAX=320/last=319 事故细节仅旧会话自述）。
+
 ---
 
 ## psql 客户端编码（Windows / Git Bash）
@@ -352,6 +372,20 @@ GBK（`雄` → `d0 db`）；与 `LANG=C.UTF-8`、控制台 `chcp 65001` 均无�
 `card_asset_data` 原 DDL 有 `FOREIGN KEY (version_id, m_id) REFERENCES card_raw`。但 hsdata XML 导入的历史版本（v1-v318）不在 `card_raw` 中 → FK 会阻止 INSERT → 必须删除。
 
 **规则**：FK 只建在"数据一定存在"的表之间。异构数据源（部分版本走 A、部分版本走 B）不要建 FK。
+
+### information_schema 查询必须带 table_schema 限定
+
+`WHERE table_name='xxx'` 不带 schema 过滤时，**不同 schema 的同名表会一起返回**，
+行数翻倍/列名重复出鬼数字。两次实证：2026-08-22 本库 `test_restore` schema
+残留旧结构 `card_asset_data`（29 列）与 `public` 的（28 列）求和成 57 行/29
+distinct，曾被误读为"分区表每分区返回一行"（旧会话同款陷阱，跨 schema 重建
+时期的疑似同因——归因为分区属 L3 推断，未复验；分区父表实测每列恰一行，
+DROP COLUMN 也干净传播）。
+
+**规则**：查 catalog 一律 `AND table_schema='public'`（或显式 pg_attribute
+JOIN pg_namespace）。恢复/重建测试留下的同名 schema 是这种鬼数字的常驻来源
+——test_restore 已于 2026-08-22 整 schema 清除（含 card_asset_data/card_tag/
+card_text 三张旧结构表）。
 
 ### _discover_user_tables 排除分区子表
 

@@ -130,6 +130,13 @@ COMMIT;
 
 > `_normalize_newlines` 只应用于 `html_text` 和 `plain_text`（展示/搜索用途）。`export_text` 保留原始换行——AlphaTool 需要 `\n` 来正确处理卡牌描述的换行。
 
+**修复原则**：`raw_text` 是唯一源——三个衍生列同源于 `build_text()` 单趟输出
+（`src/pipeline/card_text/main.py`），**衍生列之间禁止互推**。历史数据修复 =
+从 raw_text 重跑渲染，不从 html/plain/export 互相重建（html 的 `\n` 已归一为
+空格不可逆，export→plain 式捷径只是掩盖这一点的 workaround；判例：2026-08-04
+DRG_068 `被 冻结` 多余空格，用户裁决 2026-08-22 定原则；同日删除从 html_text
+重建 plain_text 的过时错误数修脚本——修复一律走本原则）。
+
 ## 日志与错误处理
 
 日志写入 `logs/pipeline/card_text.log`。fatal 级别弹出 toast 通知。重复运行跳过仅写日志，不弹通知。

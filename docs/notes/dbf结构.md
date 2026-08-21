@@ -13,6 +13,23 @@
   约束: "不兼容语言切分版"成立于"只处理当前游戏安装"这一前提；backups/ 各版本快照均为
   单文件格式，若将来要读更早的历史存档，需重开此题。
 
+## Unity bundle 头与版本清零（36.2.0 起）
+
+文件头 `UnityFS … 5.x.x <引擎版本串>`。**36.2.0（2026-08-05）起引擎版本串被
+清零为 `0.0.0`**，UnityPy 无法自动检测版本（`UnityVersionFallbackError`），
+需要 fallback（backups 四快照实测：36.0.0 / 36.0.3 头部为 `2022.3.62f2`，
+36.2.0 / 36.2.2 为 `0.0.0`）。
+
+版本清零的来历，按证据分层：
+
+- **官方实锤**：36.2 补丁说明写明 "Hearthstone has been upgraded to a newer
+  version of Unity"（playhearthstone.com 博客 24290432）——引擎升级与头部
+  清零同补丁发生；官方未公布具体 Unity 版本号。
+- **社区说法（未经官方证实）**："新版是 Unity 6" 来自社区转述；本仓
+  `src/infra/dbf.py` `_env()` 写死的 `FALLBACK_UNITY_VERSION = "6000.3.1111"`
+  是"拿 Unity 6 系版本号试到可用"的实用值，**不等于**游戏实际引擎版本。
+  fallback 只在无法自动检测时生效，对带版本号的旧 bundle 无影响。
+
 ## EventMap
 
 事件 ID 与事件名称的映射表。
