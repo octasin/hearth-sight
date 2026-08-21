@@ -58,8 +58,21 @@ def _skip_at_segments(text: str, count: int) -> str:
 
 
 def _unknown_placeholder(locale: str) -> str:
-    """返回 GAMEPLAY_UNKNOWN_CREATED_BY 的「」占位符版本，如 「某张牌」。"""
-    return get_gs(locale, "GAMEPLAY_UNKNOWN_CREATED_BY", "「another card」")
+    """GAMEPLAY_UNKNOWN_CREATED_BY 裸真值（游戏表三 locale 实测均无「」；
+    「」由 _fill_unknown 统一恰好加一层——有则不重复，用户裁决 2026-08-22）。"""
+    return get_gs(locale, "GAMEPLAY_UNKNOWN_CREATED_BY", "another card")
+
+
+def _fill_unknown(text: str, slot: str, locale: str) -> str:
+    """slot → 「占位符」，括号恰好一层：jaJP 等模板自带「{0}」（含夹 <b> 等标签的
+    「<b>{0}</b>」变体）时不重复包裹。"""
+    text = text.replace(slot, f"「{_unknown_placeholder(locale)}」")
+    # 去一层重复括号；标签组可为空，覆盖 「「X」」 与 「<b>「X」</b>」 两型
+    return re.sub(
+        r"「((?:<[^>]+>)*)「(.+?)」((?:</[^>]+>)*)」",
+        lambda m: f"「{m.group(1)}{m.group(2)}{m.group(3)}」",
+        text,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -286,14 +299,12 @@ def build_multi_alt_text_sdn6_card_dbid(card_data: dict, locale: str = "zhCN") -
     raw = card_data["CARD"]["m_textInHand"][locale]
     tags = card_data.get("tags", {})
 
-    unknown = _unknown_placeholder(locale)
     text = raw
     for i, tag_id in enumerate([2, 3, 2889, 2919, 2920, 2921]):
         if tag_id == 2921:  # TAG_SCRIPT_DATA_NUM_6 → CardDBID，静态不可解析
-            replacement = unknown
+            text = _fill_unknown(text, f"{{{i}}}", locale)
         else:
-            replacement = str(_get_tag(tags, tag_id))
-        text = text.replace(f"{{{i}}}", replacement)
+            text = text.replace(f"{{{i}}}", str(_get_tag(tags, tag_id)))
 
     alt_idx = _get_tag(tags, 955)  # USE_ALTERNATE_CARD_TEXT
     text = _select_at_segment(text, alt_idx)
@@ -337,11 +348,10 @@ def build_battlegrounds_deep_blues(card_data: dict, locale: str = "zhCN") -> str
 def build_multiple_entity_names(card_data: dict, locale: str = "zhCN") -> str:
     """MultipleEntityNamesCardTextBuilder (type=12)。{0}..{9} → unknown（静态无 GameState）。"""
     raw = card_data["CARD"]["m_textInHand"][locale]
-    unknown = _unknown_placeholder(locale)
 
     text = raw
     for i in range(10):
-        text = text.replace(f"{{{i}}}", unknown)
+        text = _fill_unknown(text, f"{{{i}}}", locale)
 
     return common_pipeline(text)
 
@@ -349,15 +359,14 @@ def build_multiple_entity_names(card_data: dict, locale: str = "zhCN") -> str:
 def build_zombeast_enchantment(card_data: dict, locale: str = "zhCN") -> str:
     """ZombeastEnchantmentCardTextBuilder (type=15)。{0}{1} → unknown。"""
     raw = card_data["CARD"]["m_textInHand"][locale]
-    unknown = _unknown_placeholder(locale)
-    text = raw.replace("{0}", unknown).replace("{1}", unknown)
+    text = _fill_unknown(_fill_unknown(raw, "{0}", locale), "{1}", locale)
     return common_pipeline(text)
 
 
 def build_reference_creator_entity(card_data: dict, locale: str = "zhCN") -> str:
     """ReferenceCreatorEntityCardTextBuilder (type=18)。{0} → unknown。"""
     raw = card_data["CARD"]["m_textInHand"][locale]
-    text = raw.replace("{0}", _unknown_placeholder(locale))
+    text = _fill_unknown(raw, "{0}", locale)
     return common_pipeline(text)
 
 
@@ -371,22 +380,21 @@ def build_reference_script_data_num1_entity(card_data: dict, locale: str = "zhCN
         tag2 = _get_tag(tags, 3)
         text = text.replace("@", str(tag2))
 
-    text = text.replace("{0}", _unknown_placeholder(locale))
+    text = _fill_unknown(text, "{0}", locale)
     return common_pipeline(text)
 
 
 def build_reference_script_data_num1_num2_entity(card_data: dict, locale: str = "zhCN") -> str:
     """ReferenceScriptDataNum1Num2EntityCardTextBuilder (type=20/23)。{0}{1} → unknown。"""
     raw = card_data["CARD"]["m_textInHand"][locale]
-    unknown = _unknown_placeholder(locale)
-    text = raw.replace("{0}", unknown).replace("{1}", unknown)
+    text = _fill_unknown(_fill_unknown(raw, "{0}", locale), "{1}", locale)
     return common_pipeline(text)
 
 
 def build_reference_sdn1_card_dbid(card_data: dict, locale: str = "zhCN") -> str:
     """ReferenceScriptDataNum1CardDBIDCardTextBuilder (type=30)。{0} → unknown。"""
     raw = card_data["CARD"]["m_textInHand"][locale]
-    text = raw.replace("{0}", _unknown_placeholder(locale))
+    text = _fill_unknown(raw, "{0}", locale)
     return common_pipeline(text)
 
 
@@ -437,7 +445,7 @@ def build_bg_quest(card_data: dict, locale: str = "zhCN") -> str:
     text = raw.replace("{0}", str(count))
 
     if "{1}" in text:
-        text = text.replace("{1}", _unknown_placeholder(locale))
+        text = _fill_unknown(text, "{1}", locale)
 
     ref = MINION_TYPE_REF.get(locale, MINION_TYPE_REF["enUS"])
     if "{2}" in text:

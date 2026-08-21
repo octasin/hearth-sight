@@ -285,3 +285,31 @@ class TestReferenceSdnCardRaceSixSlots:
         card = self._card("造成$1点伤害。")
         out = build_text(card, "zhCN")
         assert "随从类型" not in out
+
+
+class TestUnknownPlaceholderOneLayer:
+    """占位符括号恰好一层（用户裁决 2026-08-22：模板自带「」不重复）。
+
+    游戏三 locale 实测 GAMEPLAY_UNKNOWN_CREATED_BY 均为裸值（某张牌/another card/
+    別のカード），「」由 _fill_unknown 统一加——jaJP 模板常自带「{0}」（含夹
+    <b> 标签变体），双层括号即 bug（oracle diff 判例 dbf 105643/105644）。
+    """
+
+    def _card(self, text, builder_type=18, locale="jaJP"):
+        return {"CARD": {"m_ID": 1, "m_textInHand": {locale: text},
+                         "m_cardTextBuilderType": builder_type, "m_noteMiniGuid": ""},
+                "tags": {}}
+
+    def test_bare_template_gets_brackets(self):
+        out = build_text(self._card("召唤{0}。", locale="zhCN"), "zhCN")
+        assert out == "召唤「某张牌」。"
+
+    def test_bracketed_template_no_double(self):
+        out = build_text(self._card("「{0}」を使用する。"), "jaJP")
+        assert out == "「別のカード」を使用する。"
+        assert "「「" not in out
+
+    def test_bold_wrapped_bracketed_template_no_double(self):
+        out = build_text(self._card("「<b>{0}</b>」を動かす。"), "jaJP")
+        assert out == "「<b>別のカード</b>」を動かす。"
+        assert "「「" not in out

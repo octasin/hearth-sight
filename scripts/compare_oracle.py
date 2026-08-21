@@ -171,6 +171,32 @@ def adj_type13_bug(oracle, port, ctx):
     return ctx["type"] == 13
 
 
+def adj_data_bug_spaced_rule(oracle, port, ctx):
+    """B deDE 空格 |4 (（已裁决，用户 2026-08-22）：**数据侧设计师 bug 原样露出**——
+    deDE 写作 "|4 (Zug, Zügen)"（带空格），C# 解析器空格容忍静默处理，port 正则不吃、
+    规则字面存活。刻意保留：要有看到设计失误的能力，不静默擦屁股。"""
+    return "|4 (" in ctx["raw"] or "|1 (" in ctx["raw"]
+
+
+def adj_data_bug_marker_brace(oracle, port, ctx):
+    """C 标记-花括线（已裁决，用户 2026-08-22）：数据侧格式手误（${0}、#{1…} 残缺）
+    原样保留——C# 吞标记+花括线产 0} 噪声同样是擦屁股，port 保留字面。"""
+    return bool(re.search(r"[#$@][{]", ctx["raw"]))
+
+
+def adj_marker_prefix_word(oracle, port, ctx):
+    """D3 jaJP 标记前置词（已裁决，用户 2026-08-22）：$合計5 型——标记后跟内容字，
+    C# 无数字兜底会连内容字一起吞（$合→吞，产 計5），port 保留 $合計5 原样。"""
+    return bool(re.search(r"[#$](?![ad]?\d)", ctx["raw"]))
+
+
+def adj_entity_sim_generic(oracle, port, ctx):
+    """D2 Entity-sim 填占位·泛化（已裁决，用户 2026-08-22 有意为之）：C# 静态路径
+    留 {N}（无 EntityDef override 或静态不填），port 填占位符模拟 Entity 显示语义——
+    兜底规则，覆盖未被逐 type 注册的同族残余（15/20/19/12 等）。"""
+    return bool(re.search(r"\{\d\}", oracle)) and "「" in port
+
+
 ADJUDICATED = [
     ("x-marker", adj_x_marker),
     ("type31-race-generic", adj_type31),
@@ -184,6 +210,10 @@ ADJUDICATED = [
     ("type32-entity-sim", adj_type32),
     ("type24-hidden-segment", adj_type24_hidden),
     ("type13-bug-confirmed", adj_type13_bug),
+    ("data-bug-spaced-rule", adj_data_bug_spaced_rule),
+    ("data-bug-marker-brace", adj_data_bug_marker_brace),
+    ("marker-prefix-word-kept", adj_marker_prefix_word),
+    ("entity-sim-fill-generic", adj_entity_sim_generic),
 ]
 
 

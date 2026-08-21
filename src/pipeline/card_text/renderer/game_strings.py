@@ -6,13 +6,15 @@
 
 from src.infra.strings import strings
 
-# 「某张牌」/「another card」 — 渲染兜底占位符，不能被游戏删除
+# 某张牌/another card — 渲染兜底占位符（裸值），不能被游戏删除
+# 裸真值（游戏表实测无「」，zhCN=某张牌 enUS=another card；「」由 builders._fill_unknown
+# 统一恰好加一层——模板自带括号时不重复，用户裁决 2026-08-22）
 _UNKNOWN_CREATED_BY = {
-    "zhCN": "「某张牌」", "enUS": "「another card」", "koKR": "「다른 카드」",
-    "jaJP": "「別のカード」", "deDE": "「eine andere Karte」", "frFR": "「une autre carte」",
-    "esES": "「otra carta」", "esMX": "「otra carta」", "itIT": "「un'altra carta」",
-    "ptBR": "「outro card」", "ruRU": "「другая карта」", "thTH": "「การ์ดอื่น」",
-    "plPL": "「inna karta」", "zhTW": "「其他卡牌」",
+    "zhCN": "某张牌", "enUS": "another card", "koKR": "다른 카드",
+    "jaJP": "別のカード", "deDE": "eine andere Karte", "frFR": "une autre carte",
+    "esES": "otra carta", "esMX": "otra carta", "itIT": "un'altra carta",
+    "ptBR": "outro card", "ruRU": "другая карта", "thTH": "การ์ดอื่น",
+    "plPL": "inna karta", "zhTW": "其他卡牌",
 }
 
 _HARDCODED = {"GAMEPLAY_UNKNOWN_CREATED_BY": _UNKNOWN_CREATED_BY}

@@ -8,6 +8,13 @@
 #   ported      = renderer/BUILDERS 有对应实现
 #   fallback    = 无实现，渲染时回退 type 0（通用处理）
 #   unsupported = 明确决定不移植（note 记录理由与 reopen 条件）
+#
+# 逐 builder 忠实度审计（2026-08-22 完成，oracle diff 全量 499,982 对比，待裁决 0；
+# 工具 scripts/compare_oracle.py，裁决注册表即其 ADJUDICATED）：
+#   fidelity = ported（忠实）/ simplified:理由（刻意偏离带裁决日期）
+# 全局族（跨 type 适用，不逐条重复）：语言规则取首项（enUS 171 条 reopen 条件见
+# promote decision）、[x]/[b]/[d]/_ 排版标记三输出分叉、数据侧 bug 原样露出
+# （deDE 空格|4、${0} 标记花括线、jaJP 标记前置词——用户裁决：不静默擦屁股）。
 [metadata]
 ported_for_version = "36.2.2.249896.248348"
 ported_core_hash = "e26e8cca2fa188f1da1ea468b2b0e447"
@@ -50,6 +57,7 @@ enum = "GALAKROND_COUNTER"
 
 [builders.9]
 status = "ported"
+fidelity = "simplified: Entity 模拟——C# 无 EntityDef override（静态=raw {N}），port 替换显示值（2026-08-22）"
 enum = "DECORATE"
 
 [builders.10]
@@ -62,10 +70,12 @@ enum = "ENTITY_TAG_THRESHOLD"
 
 [builders.12]
 status = "ported"
+fidelity = "simplified: 占位符「」+Entity-sim 填充——静态无实体名，填「某张牌」显式可见（2026-08-21/22）"
 enum = "MULTIPLE_ENTITY_NAMES"
 
 [builders.13]
 status = "ported"
+fidelity = "ported（2026-08-22 修复：曾双份升级条件——截断缺失，oracle diff 实锤后修）"
 enum = "GAMEPLAY_STRING"
 
 [builders.14]
@@ -74,6 +84,7 @@ enum = "ZOMBEAST"
 
 [builders.15]
 status = "ported"
+fidelity = "simplified: Entity-sim 填充（C# 静态留 {0}{1}，2026-08-22）"
 enum = "ZOMBEAST_ENCHANTMENT"
 
 [builders.16]
@@ -86,14 +97,17 @@ enum = "INVESTIGATE"
 
 [builders.18]
 status = "ported"
+fidelity = "simplified: Entity 模拟（C# 静态留 {0}，port 填占位，2026-08-22）"
 enum = "REFERENCE_CREATOR_ENTITY"
 
 [builders.19]
 status = "ported"
+fidelity = "simplified: 占位符「」（显式替换效果）+C# EntityDef 语义（2026-08-21/22）"
 enum = "REFERENCE_SCRIPT_DATA_NUM_1_ENTITY"
 
 [builders.20]
 status = "ported"
+fidelity = "simplified: Entity-sim 填充（2026-08-22）"
 enum = "REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY"
 
 [builders.21]
@@ -106,10 +120,12 @@ enum = "SPELL_DAMAGE_ONLY"
 
 [builders.23]
 status = "ported"
+fidelity = "simplified: 同 type 20 族（占位符「」+Entity-sim，2026-08-22）"
 enum = "DRUSTVAR_HORROR"
 
 [builders.24]
 status = "ported"
+fidelity = "simplified: @ 后秘密段隐藏——秘密内容（只有你能看得到）静态卡查不展示（2026-08-22）"
 enum = "HIDDEN_ENTITY"
 
 [builders.25]
@@ -134,14 +150,17 @@ enum = "REFERENCE_SCRIPT_DATA_NUM_1_ENTITY_POWER"
 
 [builders.30]
 status = "ported"
+fidelity = "simplified: 占位符「」+Entity-sim（2026-08-22）"
 enum = "REFERENCE_SCRIPT_DATA_NUM_1_CARD_DBID"
 
 [builders.31]
 status = "ported"
+fidelity = "simplified: 种族泛称——服务端运行时替换真种族，静态 tag 为占位（实测全 SDN1=92 纳迦，2026-08-21）"
 enum = "REFERENCE_SCRIPT_DATA_NUM_CARD_RACE"
 
 [builders.32]
 status = "ported"
+fidelity = "simplified: 任务进度静态填数（tag 535；C# 无 EntityDef override，2026-08-22）"
 enum = "BG_QUEST"
 
 [builders.33]
@@ -158,6 +177,7 @@ enum = "REFERENCE_SCRIPT_DATA_NUM_1_NUM_2_ENTITY_POWER"
 
 [builders.36]
 status = "ported"
+fidelity = "simplified: 泛称「额外效果」——v322 仅存金版 BG29_100_G（战棋已移除），moot（2026-08-22）"
 enum = "BATTLEGROUNDS_ZILLIAX"
 
 [builders.37]
@@ -178,6 +198,7 @@ enum = "BATTLEGROUNDS_TAVERN_SPELL"
 
 [builders.41]
 status = "ported"
+fidelity = "simplified: 关键词泛称——keyword_text 真名静态可定但刻意泛称（两卡均 CATACOLYSM 收藏卡非酒馆，2026-08-22）"
 enum = "DYNAMIC_KEYWORD"
 
 [builders.42]
@@ -186,6 +207,7 @@ enum = "REFERENCE_SCRIPT_DATA_NUM_1_CLASS"
 
 [builders.43]
 status = "ported"
+fidelity = "simplified: 恒用 GAMEPLAY_HERALD_DEFAULT——C# 按职业给类名，刻意简化（2026-08-22）"
 enum = "HERALD"
 
 [builders.44]
