@@ -386,6 +386,8 @@ def main() -> int:
         errors.append(f"FAIL {e}")
     for e in check_live_doc_refs(root):
         errors.append(f"FAIL {e}")
+    for e in check_todo_index(root):
+        errors.append(f"FAIL {e}")
     for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
     for e in check_logs_hygiene(root):
