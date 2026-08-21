@@ -439,3 +439,23 @@ RAM 在写盘前把数据搞坏（坏数据带着合法 checksum 落盘，页头
 分区，recover 只写不建。手工补：`CREATE TABLE card_snapshot_v<id> PARTITION OF
 card_snapshot FOR VALUES IN (<id>)` 再跑 recover。（候选改进：recover 建分区后随
 DELETE+INSERT 全量重建路径一起机制化。）
+
+### 表损坏 vs 索引损坏：判别探针与修复路径
+
+损坏发生在 8KB 页级、与列类型无关，`data_checksums` 在**读时**校验。判别用
+COUNT 探针：**顺序扫（`SELECT COUNT(*)`）能过、走索引的查询挂 = 索引损坏**
+（错误形如"目标块超出范围"）→ `REINDEX` 即愈，**不要**误 drop 重导；
+**COUNT 本身挂**（`invalid page in block N`）= 表数据页损坏 → 管线可再生的表
+（card_asset_data/card_tag/card_text 等）drop+重跑；不可再生的（version/
+tag_enum 等依赖外部文件）才考虑 `zero_damaged_pages=on` 抢救（superuser、
+坏页清零永久丢失）。
+
+仓内现状：索引侧已制度化——`src/infra/pg.py` `verify_integrity()` 做 amcheck
+全索引校验并**失败自动 REINDEX**（`run/check_pg.cmd` 入口）；表侧靠全表扫描 +
+data_checksums。查损坏对象时 `pg_class` 过滤必须带 `relkind='r'`——
+`WHERE relname LIKE 'xxx_v%'` 会把索引一起匹配进来，对索引 COUNT 会误判分区损坏。
+
+（2026-07-25 判例细节——torn page 被 autovacuum 重写自愈、zero_damaged_pages
+实际使用——仅旧会话自述，用户已不复记忆、仓内无日志残留，按未实证备用工具
+对待，勿当实战经验引用。）
+
