@@ -59,16 +59,6 @@
   decisions/implemented/process/2026-08-21-evidence-grading-discipline.md）
 - 提交前跑 `python scripts/verify_repo.py`
 
-## 工程 Do/Don't（蒸馏自协作反馈，批次自 `docs/_import/claude-memory/` 追加）
-
-- 查 PG 前先验证 schema（information_schema 或 specs/schema）——`card_*` 多是表但
-  `*_registry` 后缀是 config 文件，凭记忆猜必错
-- 多文件改动跑过冒烟/测试才能声称完成；代码审查不构成验证
-- 不加掩盖上游 bug 的补偿扫描/兜底逻辑——上游该错就让它错出来
-- 一次性数据修复直接改数据，不为此加代码路径
-- 异常不许静默吞；Boolean 不承载"未知"第三态（未知是数据问题，用可空/显式状态）
-- 设计论证不用弱论据/虚假性能论据填充——弱论据稀释强论据
-
 ## 技术栈
 
 - Python ≥3.14（uv 管理；入口 `run/*.cmd` → `src/run/*`，无 entry points）
