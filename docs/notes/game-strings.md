@@ -6,6 +6,11 @@
 
 本项目存档位置：`docs/game/game/Strings/<locale>/`（14 locale）。
 
+格式细节：TSV 里的 `\n`/`\t` 是**字面量两字符**（反斜杠+n）非真实换行——
+C# 加载层统一解码（`TextUtils.DecodeWhitespaces`，GameStringTable/DbfUtils
+两调用点），Python 侧 `src/infra/strings.py` load() 已镜像（含 strip 与注释
+行跳过）；dbf 字段（m_textInHand）不涉及——UnityPy 导出已是真实换行。
+
 ## 家族分文件 = 按 UI 作用域切 namespace（实测 zhCN，2026-08-22）
 
 | 文件 | 行数 | 键空间 | 作用域 |
