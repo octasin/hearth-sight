@@ -110,6 +110,15 @@ infra 层只回答"名字 → type + 定位信息"，search 层回答"结构化�
 - 无 order_by 时默认 `ORDER BY cr.m_id`
 - 排序不自动查询——修改 order 后需点击搜索才生效
 
+### 排序唯一性与分页保序（2026-08-02 终案，不变式）
+
+- **排序键必须唯一**：非唯一排序键在 LIMIT/OFFSET 分页下跨页顺序不稳定
+  （漏卡/重卡）。`build_order_by` 末尾**永久追加 `cr.m_id ASC` 作
+  tiebreaker**（已含则去重跳过）——TOML 侧 `order_by` 无需显式 dbf_id，
+  后端自动补；前端 dbf_id chip 始终存在、不可删、方向固定 ASC
+- **表格两步查询保序**：第一步 ID 查询带 ORDER BY + extra JOINs；第二步
+  `= ANY(array)` 不保序，Python 侧按第一步返回的 `dbf_ids` 原始顺序重排
+
 ### `GET /api/cards`
 
 结构化参数 + 分页。具体参数格式待定（取决于 SQL builder 的产出结构）。
