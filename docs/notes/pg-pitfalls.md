@@ -83,6 +83,19 @@ SELECT * FROM card_asset_data WHERE m_id = 7;
 
 `EXPLAIN` 看 Append 节点确认是否裁剪。跨版本 m_id 查询需要独立索引（见下文）。
 
+### 分区表三性能杀手（2026-08-03 修复实证）
+
+1. **`(SELECT MAX(id) FROM version)` 子查询阻止计划期裁剪**——PG 被迫对
+   全部分区生成计划、执行时再逐一试探。修法：先查一次 vid 常量再入 SQL。
+2. **单条 SQL 多 JOIN 极慢**——Nested Loop 每行 PK lookup × 分区路由。
+   修法：主查一张表，余下用 batch `WHERE dbf_id = ANY(%s)` 二次查（28×）。
+3. **关联子查询同病**——`(SELECT ct.value FROM card_tag ct WHERE
+   ct.dbf_id = cr.m_id)` 每行一次 PK lookup × 分区。修法同 2。
+
+实测修复（tags/search/sets/card_text_debug 四 API 冷缓存）：tag editor
+卡牌网格 1,420ms → 27ms（52×）、搜索主查询 314ms → 11ms（28×）、
+sets 247ms → 8ms。
+
 ### 分区表救不了非分区键维度的聚合——tag_stats 物化的必要性（两次实测）
 
 分区裁剪只优化分区键方向。趋势图场景恰是反方向：`WHERE tag_id = X` 跳过
@@ -487,6 +500,11 @@ data_checksums。查损坏对象时 `pg_class` 过滤必须带 `relkind='r'`—�
 （2026-07-25 判例细节——torn page 被 autovacuum 重写自愈、zero_damaged_pages
 实际使用——仅旧会话自述，用户已不复记忆、仓内无日志残留，按未实证备用工具
 对待，勿当实战经验引用。）
+
+7-25 实战恢复两例（memory 一手亲历记载，project_card_raw_self_contained_archive.md）：
+card_tag_v275、card_text_v271 坏分区经 card_snapshot 逐版本对比恢复；v319
+set_id 从 backups dbf 修复——旧 rebuild 脚本漏读 CARD_SET_TIMING，关键发现
+m_cardId 是整数 m_id 而非字符串。
 
 另一独立判例 **2026-07-12**（locale_text 迁移期间，memory 记载）：蓝屏非正常
 关机致 card_tag 第 1428 号数据页 torn page——页校验失败（checksum 不匹配）、
