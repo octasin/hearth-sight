@@ -83,6 +83,17 @@ SELECT * FROM card_asset_data WHERE m_id = 7;
 
 `EXPLAIN` 看 Append 节点确认是否裁剪。跨版本 m_id 查询需要独立索引（见下文）。
 
+### PL/pgSQL function 是 optimizer 黑盒——过滤必须作参数传入
+
+函数体对外部计划器不透明：外层 `WHERE dbf_id = ANY(...)` **不会下推**进
+函数，导致全表扫描按行发生（判例 2026-08-01：card_view 函数内部再查
+card_tag，50 行 ≈ 250 次独立查询 = 73.8s）。修法：过滤条件作函数参数
+（`p_dbf_ids INT[]`）在函数体内生效 + 逻辑内联单条 SQL → 107ms。同日
+更进一步：内联后 15+ 次 LEFT JOIN 在 320 分区上仍有每行 15 次 PK
+lookup × 分区路由的固有开销 → Python batch 一次 `ANY` 拉全 + 内存缓存
+拼装 → 0.7-4.5ms（生产迁移，PG 函数留 fallback）。教训：table function
+当"参数化 VIEW"用可以，当"每行调一次的子程序"用是性能杀手。
+
 ### 分区表三性能杀手（2026-08-03 修复实证）
 
 1. **`(SELECT MAX(id) FROM version)` 子查询阻止计划期裁剪**——PG 被迫对

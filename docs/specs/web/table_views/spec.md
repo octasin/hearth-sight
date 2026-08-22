@@ -1,0 +1,75 @@
+# table_views — 表格视图全链路
+
+`card_views.toml` 的 view 带 `table_view` 字段 → 前端出现卡图/表格切换；
+表格数据由 **Python batch（优先）** / PG function（fallback）生成，列配置在
+`config/table_views/<name>.toml`。搜索仍走纯 EXISTS——表格层只负责
+"给定 dbf_id 列表 → 返回展示数据"。
+
+## 架构原则（2026-08-01/02 定案）
+
+- **PG function 参数化版本，替代 VIEW**：`card_view_*(p_version_id INT,
+  p_dbf_ids INT[] DEFAULT NULL)` 返回 TABLE——VIEW 无版本过滤会跨版本
+  重复行
+- **搜索与渲染分离**：EXISTS 找 dbf_id 与展示数据生成互不污染
+- **`table_view` + `table_config` 双字段显式声明**：前者 = 数据函数/模块
+  名（有此项 = 前端显示切换按钮），后者 = 列配置文件名；多 view 共享
+  同一函数与列配置（standard/wild/all_cards 共用）。用户否决"按命名
+  约定定位配置文件"方案——两个独立概念各自显式声明
+- **字段驱动前端分支**：view 有 `table_view` → 表格渲染可用；无 →
+  CardGrid 瀑布流
+
+## 数据生成：Python batch 优先，PG function fallback
+
+性能三部曲（全链路实测）：
+
+1. per-row function（stats/class/race 各自函数）——PL/pgSQL 函数是
+   optimizer 黑盒，50 行 73.8s；
+2. 逻辑内联进主函数 + 过滤作参数传入——107ms（判例入 pg-pitfalls）；
+3. **Python batch（2026-08-03 生产迁移）**：一条
+   `WHERE dbf_id = ANY AND tag_id = ANY` 批量拉值 + tag_enum/card_race
+   内存缓存 + Python 拼装——0.7-4.5ms（6-80×）。`src/server/table_views/`
+   包（每视图一模块 + common），startup `load_caches()` 初始化；
+   PG function 保留为 fallback（`sql/functions/` 下 card_view_ 系列）。
+
+根因：即使内联，15+ 次 `LEFT JOIN card_tag` 在 320 分区表上每行产生
+15 次 PK lookup × 分区路由（600+ 次/页）——分区路由固有开销。
+
+## 列配置（config/table_views/<name>.toml）
+
+- 字段：`label` / `width` / `align`；条目顺序 = 表格列序
+- **transform 层**：SQL 列到展示列非 1:1——`transform = "text_diff"`
+  消费 `diff_sources = ["卡牌描述", "金卡描述"]` 两源列产出一合并列
+  （API 层执行后删源列）。变换集中在 API 层（Python 文本工具丰富），
+  前端只渲染；列配置自文档；无 transform 列零开销透传；PG 不承担展示
+- **`html = true`**：前端跳过 `esc()` 直接用原始 HTML（chips/带标签
+  值）；无此标记一律转义
+- 长文本靠换行不靠加宽：`td` 去 nowrap、`pre-line` 保留 `\n`（多值列
+  每值一行）、`break-word`
+
+## 排序
+
+- **视图默认排序**：view 在 `card_views.toml` 声明 `order_by`；后端
+  fallback（请求无 order_by 时用 view 的）是保险丝，前端 order chips
+  **可见且是编辑入口**（用户定性 2026-08-22：前端偶尔需要编辑排序）——
+  双保险两端都保留
+- **dbf_id 兜底不变式**：排序键非唯一 → 跨页 LIMIT/OFFSET 漏卡/重卡
+  （判例：61910 被加载两次）。**TOML 显式加** `{ text = "dbf_id" }`
+  兜底而非后端隐式补（用户原话"order_by 里面就要加"）
+- `composite.label` 排序（`酒馆·种族绑定` 聚类）：从 composites.toml
+  sources 动态生成 CONCAT_WS 排序键（否决硬编码 CASE——"不要写死，
+  用你解析出来的字段"）。**现状 quirk**：块间顺序是种族名文本字典序
+  非游戏 sort_order——设计重审已立
+  todo/2026-08-22-race-pool-fields-redesign.md
+- 排序唯一性与两步查询保序见 web/search/spec.md「排序唯一性与分页保序」
+
+## 前端行为
+
+- **默认卡图**：view 有 table_view 时仍从卡图开始——表格是备选视角
+  （排序、对比数值），用户明确不要默认表格
+- 滚动自动加载（最后一行进视口 400px）+ `_tableLoading` 防重入；
+  sticky thead 用 JS 动态 top（`border-collapse: separate` 是 sticky
+  生效前提——collapse 下所有主流浏览器不生效）
+- 行交互（事件委托于容器，追加行自动响应）：左键开详情抽屉、右键
+  新标签开独立详情页
+- stats 列无分隔符拼接（`♦️🔵4费4攻3血`）——用户拒绝 `" · "` 分隔符；
+  顺序：符文 → 星级 → 费用 → 攻击 → 生命 → 护甲变体
