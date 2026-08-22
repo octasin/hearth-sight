@@ -23,7 +23,7 @@
 - **语义**：卡牌种族归属。主种族 tag 200 + 多种族标记 isRaceTags
 - **计算规则**：tag 200 的值（>0 入 set）UNION card_race 中该卡 tag >= 1 的条目，按 `card_race.sort_order` 排序
 - **数据依赖**：`card_tag` 表 tag 200 + isRaceTags / PG `card_race` 表 / PG `tag_enum` 表 `TAG_RACE` `s_raceNames`
-- **翻译**：`SELECT value, (label)."<locale>" FROM tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames' AND value = ANY($1) ORDER BY (SELECT sort_order FROM card_race WHERE race_id=value)`
+- **翻译**：`SELECT value, (label)."<locale>" FROM tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames' AND value = ANY($1) ORDER BY (SELECT sort_order FROM card_race WHERE race_id=value), value`——`sort_order = -1`（不在硬编码数组）非唯一，须二级键保证确定性（2026-07-14 判例）
 - **enum_ref**：无（翻译路径引擎硬编码）
 
 ## keywords — 关键字

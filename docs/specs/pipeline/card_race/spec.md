@@ -45,6 +45,8 @@ PG `card_race` 表 — 表结构见 `specs/schema/pg/card_race.md`。
 **失败处理**：
 - `EntityBase.cs` 不存在 → error，所有 race 的 `sort_order` 保持 `-1`
 - 未匹配到数组格式 → error，同上
+- **多处匹配 → error**（`re.finditer` 计数 > 1）：全量反编译中唯一出现系人工
+  确认，代码硬防御不猜哪个对（2026-07-14 定案）
 - 抽取到的枚举名在 `TAG_RACE.cs` 中找不到 → warn，该条目 `sort_order = -1`
 
 ### 4. 写入
