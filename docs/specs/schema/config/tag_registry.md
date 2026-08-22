@@ -23,7 +23,9 @@ first_seen_version = "35.6.2.244584"
 card_count = 35314
 ```
 
-顶层节顺序：`[metadata]` → `[metadata.<key>]` → `[metadata.<key>.fallback]` → `[tags.<id>]`。
+顶层节顺序：`[metadata]` → `[tags.<id>]`（旧 `[metadata.<key>]` 内联翻译与
+`[metadata.<key>.fallback]` 历史值存档已随枚举数据迁入 PG tag_enum 表移除，
+见 decisions/implemented/architecture/2026-07-15-tag-enum-single-source.md）。
 
 ## `[metadata]` 节
 
@@ -97,6 +99,20 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 | `entity_id` | 实体 ID 引用 |
 | `ignored` | 已审阅但决定忽略，不追踪值语义，当数值处理 |
 
+### type 标注的性质：解释层，不是存储类型声明
+
+card_tag 的值列（`value` / `ref_value`）底层全是 integer，任何 type 标注下
+搜索生成的 SQL 都在 integer 上运算（`>=` / `IN` / `&` …）——**type 标错的
+结果是语义错（翻译/比较结果错），不是 SQL 崩溃**。错误防线因此不靠 SQL
+失败兜底，而靠管线值校验（类型违背 → `status = "review"`）。
+
+对比 card_asset_registry.toml（card_asset_data 表的存储类型声明）：那里的
+type 对应真 PG 列类型（number→integer / string→text / locale_string→
+locale_text），消费方按 toml 解读 PG 表，标错即 SQL 报错。两套 registry 的
+type 字段同名不同性，勿用同一思维模型对待（card_registry→card_asset_registry
+的更名与同源机制考古见 decisions/implemented/architecture/
+2026-07-15-tag-enum-single-source.md）。
+
 ### bool_kind 枚举
 
 | 值 | 含义 |
@@ -157,5 +173,5 @@ id 为 tag ID 数字的字符串形式（如 `"48"`）。来源：GAME_TAG 枚�
 ## TOML 格式约定
 
 - tags key 不带引号：`[tags.48]`
-- metadata key 为数字 bare key：`1 = "死亡骑士"`
+- metadata key 为 s_*Names 变量名（bare key）：`s_classNames = "TAG_CLASS"`
 - 适用时才存在的字段不写空字符串占位（`enum_ref`、`bit_enum`、`bool_kind`、`review_reason`、`acknowledged`、`keyword_name`、`keyword_text`、`race_id`）
