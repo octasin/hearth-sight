@@ -17,6 +17,9 @@ token 之外还有一套**随数据走的色板**（identity chip 职业/系列�
 token。体系（2026-07-29 定案，2026-08-03 class 化）：
 
 - **OKLab 存储**：色表只存 `(a, b)` 色度对，L 与用途分开为常量——
+  （OKLab 与 OKLCH 是同一空间的笛卡尔/柱面两坐标系——Ottosson 2021
+  提出，CSS Color 4 两者皆收；本仓取笛卡尔参数化：固定 L 分档 +
+  色度对）——
   identity chip `bg=0.95 / fg=0.34`，stats 另有 fgValue/fgLabel 档；
   CSS `oklab(L a b)` 原生渲染，零运行时转换（stats.py `_oklab_css`、
   identity_chips.css 自定义属性拼接）。8-03 起 identity 从 inline
