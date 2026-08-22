@@ -176,9 +176,9 @@ def _find_tags_by_name(labels: list[str]) -> list[int]:
 
 def _keyword_exists(
     cond: SpecialKeywordsCondition | SpecialRefKeywordsCondition,
-    flag: str, params: Params, ref: Ref,
+    column: str, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """keywords / ref_keywords 共有逻辑。"""
+    """keywords / ref_keywords 共有逻辑。column 是物化真值表列（value / ref_value）。"""
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
@@ -189,14 +189,12 @@ def _keyword_exists(
             source_sqls: list[str] = []
             for tid in matched_ids:
                 alias = f"t{tid}"
-                p = params.bind(1)
                 source_sqls.append(
                     f"EXISTS (SELECT 1 FROM card_tag {alias} "
                     f"WHERE cr.version_id = {alias}.version_id "
                     f"AND {ref.join_on(alias)} "
                     f"AND {alias}.tag_id = {tid} "
-                    f"AND {alias}.value = %({p})s "
-                    f"AND {alias}.{flag} = true)"
+                    f"AND {alias}.{column} > 0)"
                 )
             if not source_sqls:
                 source_sqls.append("FALSE")
@@ -212,16 +210,18 @@ def _keyword_exists(
 def _build_special_keywords(
     cond: SpecialKeywordsCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """关键字匹配：标签名 → tag_id → EXISTS(AND is_power_keyword=true)。"""
-    return _keyword_exists(cond, "is_power_keyword", params, ref)
+    """关键字匹配：标签名 → tag_id → EXISTS(value > 0)——同 has_tag，
+    GetTag 真值表物化列（value 可 >1，仅排除 0；蕴含 NOT r OR pk）。"""
+    return _keyword_exists(cond, "value", params, ref)
 
 
 @register("special.ref_keywords")
 def _build_special_ref_keywords(
     cond: SpecialRefKeywordsCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """引用关键字匹配：同 keywords，AND is_reference=true。"""
-    return _keyword_exists(cond, "is_reference", params, ref)
+    """引用关键字匹配：EXISTS(ref_value > 0)——同 has_ref_tag
+    （ref_value = is_reference ? origin : NULL，纯引用行 value=0 必须读此列）。"""
+    return _keyword_exists(cond, "ref_value", params, ref)
 
 
 # ── classes ─────────────────────────────────────────────────────────────

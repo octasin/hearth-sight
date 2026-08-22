@@ -25,3 +25,9 @@ src/pipeline/card_tag/main.py:9 与 src/server/api/card_details/record/card.py:
 （共享函数 A，否决读列 B / 砍列现算 C）见
 decisions/implemented/architecture/2026-07-13-source-derived-boundary.md
 Consequences 节。出处置由：用户裁决立卡（有界修正）。
+
+判例（2026-08-22）：SQL 消费端（搜索 `_special.py`）曾第三实现——手写
+标志条件 `value = 1 AND is_power_keyword = true` 出生即错（ref 侧纯引用
+7224 行全部漏检），修正为读列 `value > 0` / `ref_value > 0`，见
+decisions/implemented/bug-fix/2026-08-22-keyword-search-condition-drift.md
+——列即共享实现的又一证据。

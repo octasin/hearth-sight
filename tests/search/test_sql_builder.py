@@ -5,6 +5,7 @@ import pytest
 from src.server.search.condition import NumberAtom, StringAtom
 from src.server.search.sql_builder import (
     Params,
+    Ref,
     _in_sql,
     _join_and,
     _join_or,
@@ -371,3 +372,42 @@ class TestStringMatch:
         sql = _string_match("regex", "\\d+", "col", p)
         assert sql == "col ~ %(p_1)s"
         assert p.as_dict() == {"p_1": "\\d+"}
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# keywords / ref_keywords EXISTS 条件（判例 2026-08-22：曾误写
+# `value = 1 AND 标志=true`，出生即错——ref 侧 value 对纯引用行恒 0，
+# 7224 行纯引用全部漏检。修正=读物化真值表列，同 has_tag/has_ref_tag）
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class TestKeywordCondition:
+    @staticmethod
+    def _cond(t: str) -> dict:
+        atom = {"labels": ["嘲讽"], "negated": False}
+        return {"type": t, "values": ((atom,),)}
+
+    def test_keywords_reads_value_column(self, monkeypatch):
+        from src.server.search.sql_builder import _special as sp
+        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
+        sql, _ = sp._build_special_keywords(self._cond("special.keywords"), Params(), Ref())
+        assert "value > 0" in sql
+        assert "is_power_keyword" not in sql
+        assert "ref_value" not in sql
+
+    def test_ref_keywords_reads_ref_value_column(self, monkeypatch):
+        from src.server.search.sql_builder import _special as sp
+        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
+        sql, _ = sp._build_special_ref_keywords(self._cond("special.ref_keywords"), Params(), Ref())
+        assert "ref_value > 0" in sql
+        assert "is_reference" not in sql
+        assert ".value" not in sql  # 不读 value——纯引用行 (r=1,pk=0) value=0
+
+    def test_negation_wraps_condition(self, monkeypatch):
+        from src.server.search.sql_builder import _special as sp
+        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
+        cond = {"type": "special.keywords",
+                "values": (({"labels": ["嘲讽"], "negated": True},),)}
+        sql, _ = sp._build_special_keywords(cond, Params(), Ref())
+        assert sql.startswith("NOT (")
+        assert "value > 0" in sql

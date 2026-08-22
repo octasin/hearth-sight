@@ -30,15 +30,16 @@
 
 - **special 值**：`keyword`
 - **type**：`id_set`
-- **语义**：卡牌自身拥有该关键字机制。筛选 `NOT is_reference OR is_power_keyword`
+- **语义**：卡牌自身拥有该关键字机制。判定同 `has_tag`：`value > 0`（GetTag 真值表
+  物化列，可 >1 仅排除 0；蕴含 `NOT is_reference OR is_power_keyword`——r=1∧pk=0 行
+  value=0，见 card_tag 计算规则）
 - **计算规则**：
   ```sql
   SELECT ct.tag_id FROM card_tag ct
   JOIN keyword_text kt ON ct.tag_id = kt.tag_id
-  WHERE ct.dbf_id = <card> AND (ct.is_reference = FALSE OR ct.is_power_keyword = TRUE)
-    AND ct.value >= 1 ORDER BY kt.sort_order
+  WHERE ct.dbf_id = <card> AND ct.value > 0 ORDER BY kt.sort_order
   ```
-- **数据依赖**：`card_tag` 表（`is_reference` / `is_power_keyword` / `value`）/ PG `keyword_text` 表
+- **数据依赖**：`card_tag` 表（`value`）/ PG `keyword_text` 表
 - **翻译**：`SELECT tag_id, (name)."<locale>", (text)."<locale>" FROM keyword_text WHERE tag_id = ANY($1)`
 - **enum_ref**：无（翻译走 keyword_text 表）
 
@@ -47,10 +48,11 @@
 - **special 值**：`ref_keyword`
 - **type**：`id_set`
 - **语义**：卡牌效果文本中提及（引用）但自身不一定拥有的关键字
-- **计算规则**：与 keyword 对称，筛选 `is_reference = TRUE`
-- **数据依赖**：同 keywords
+- **计算规则**：与 keyword 对称，判定同 `has_ref_tag`：`ref_value > 0`
+  （ref_value = is_reference ? origin : NULL——纯引用行 value=0，必须读此列）
+- **数据依赖**：同 keywords（读 `ref_value`）
 - **翻译**：同 keywords
-- **与 keyword 的关系**：`is_reference = TRUE` 且 `is_power_keyword = TRUE` → 同时出现在两个 set 中
+- **与 keyword 的关系**：r=1∧pk=1 行 value = ref_value = origin → 同时出现在两个 set 中
 
 ## standard — 标准模式
 
