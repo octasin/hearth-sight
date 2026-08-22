@@ -9,8 +9,9 @@ src/infra/tag_values.compute_tag_values 直算比对——组合集全覆盖即�
 3200 万行全覆盖。违规 > 0 时按版本报数。
 
 不进 verify_repo 提交门禁（PG 依赖，同 verify_schema 家族）；运行时机：
-管线跑后 / 真值表函数变更后（改函数的提交须同提交全历史重算并跑本脚本
-全绿验收——decision 2026-08-23-tag-value-single-read-point）。
+管线跑后 / 真值表函数变更后。函数变更=新旧版本算法分界，历史列不重算
+——届时本脚本按分界版本化（分界前版本对旧规则核验），分界裁决随
+decision（architecture/2026-08-23-tag-value-single-read-point）。
 """
 
 import sys

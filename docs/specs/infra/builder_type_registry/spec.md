@@ -19,6 +19,6 @@ names = get_builder_type_names()
 
 | 模块 | 用途 |
 |------|------|
-| `server/api/card_text_debug.py` | 侧边栏 builder type 名称 + C# class 名映射 |
+| `server/api/card_text.py` | 侧边栏 builder type 名称 + C# class 名映射 |
 | `server/api/cards.py` | card detail text tab 的 `text_builder_name` 字段 |
 | `pipeline/card_text/_codegen.py` | 注入 prompt 的 builder type 映射表 |

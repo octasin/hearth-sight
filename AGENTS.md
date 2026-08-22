@@ -40,7 +40,7 @@
 | 标签浏览与编辑 | 查标签元数据/取值翻译/代码引用/挂卡趋势，编辑人工字段（鉴权） | `src/server/api/tags.py` `src/server/api/tag_cards.py` |
 | 系列与资产字段编辑 | 维护系列人工标记、资产字段注册表说明（鉴权） | `src/server/api/sets.py` `src/server/api/card_asset_registry.py` |
 | 卡图修复 | 把坏卡排入重生成队列（网页按钮/API/手动队列三入口） | `src/server/api/card_details/api.py` + `run/regen_cards.cmd` |
-| 文本渲染调试 | 按 builder 类型查渲染源码与挂卡，排查描述文本错误 | `src/server/api/card_text_debug.py` |
+| 文本渲染调试 | 按 builder 类型查渲染源码与挂卡，排查描述文本错误 | `src/server/api/card_text.py` |
 | 视图配置 | 把 card_views.toml 的 search_like 编译成语法树；侧栏视图树 | `run/generate_card_views.py` + `src/server/api/views.py` |
 | 数据管线 | 一键从游戏文件产出全库：卡牌数据/标签翻译/多语言文本/卡图/版本快照（19 step） | `run/pipeline.cmd` → `src/pipeline/` |
 | 数据恢复 | 自动修复 card_snapshot 与源表不一致；版本备份兜底 | `run/recover.cmd` + `src/pipeline/backup/` |

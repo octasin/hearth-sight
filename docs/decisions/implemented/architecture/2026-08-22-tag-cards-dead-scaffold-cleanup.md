@@ -34,9 +34,11 @@ flags，无任何翻译列读法。
 `hero_power_has_image` 搭 UI）——无人消费的证据已核实，删了干净；
 真需要时搜索页同形查询三行可复。
 
-**顺带清理 card_text_debug.py 同款字段（199-203）。** 判据不成立：
-它是能力地图在册的调试端点（浏览器/curl 直连），"无页面消费"≠死，
-不在本次裁决范围。
+**顺带清理 card_text_debug.py 同款字段（199-203）。** 当时不裁（2026-08-23
+已了结）：该端点有页面消费（web/editors/card_text.html 走连字符路由
+`/api/card-text-debug/*`，首查按模块名下划线形态 grep 漏检），但页面
+对 hero_power 两字段零消费——死块成立，已随改名清理（模块→
+server/api/card_text.py、路由去 debug、死字段删，见 2026-08-23 提交）。
 
 ## Consequences
 
@@ -45,5 +47,5 @@ hero_power_has_image），消费面 2026-08-22 已验证为零；真值表收敛
 （todo/2026-08-22-tag-value-truth-table-share.md）中 tag_cards 从
 "手写标志条件边界悬案"降级为 origin 消费端，文件退出该卡执行范围。
 
-不适用范围: card_text_debug 的 hero power 字段未随本决策清理——调试
-端点死活判定标准不同（见 Alternatives）。
+（card_text_debug 同款字段原列不适用，2026-08-23 经用户裁决清理并随端点
+改名 card_text——前提更正与处置见 Alternatives 末段。）

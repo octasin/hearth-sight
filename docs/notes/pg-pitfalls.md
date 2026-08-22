@@ -103,7 +103,7 @@ lookup × 分区路由的固有开销 → Python batch 一次 `ANY` 拉全 + 内
 3. **关联子查询同病**——`(SELECT ct.value FROM card_tag ct WHERE
    ct.dbf_id = cr.m_id)` 每行一次 PK lookup × 分区。修法同 2。
 
-实测修复（tags/search/sets/card_text_debug 四 API 冷缓存）：tag editor
+实测修复（tags/search/sets/card_text 四 API 冷缓存）：tag editor
 卡牌网格 1,420ms → 27ms（52×）、搜索主查询 314ms → 11ms（28×）、
 sets 247ms → 8ms。
 

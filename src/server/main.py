@@ -31,9 +31,9 @@ app.include_router(search_router)
 app.include_router(views_router)
 app.include_router(compare_router)
 
-from .api.card_text_debug import router as card_text_debug_router
+from .api.card_text import router as card_text_router
 
-app.include_router(card_text_debug_router)
+app.include_router(card_text_router)
 
 
 @app.on_event("startup")

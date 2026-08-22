@@ -23,8 +23,9 @@ out 默认值），无法区分"没有这个 tag"与"值为 0"——列语义跟
 **origin + r/pk 保留三理由**：r/pk 加载行为系反编译源 L1 实证
 （full_cs/EntityDef.cs:327-345；初记「逆向工程推测」系当时认知，
 2026-08-23 经反编译核对更正，见
-architecture/2026-08-23-tag-value-single-read-point.md），规则修订时仍可
-UPDATE 重算列而不必重跑管线；value=3 + ref=NULL 无法区分 r=0 普通 tag
+architecture/2026-08-23-tag-value-single-read-point.md），算法修订按
+2026-08-23 分界纪律默认不动历史列（重算仅限转录笔误例外，见同
+decision）；value=3 + ref=NULL 无法区分 r=0 普通 tag
 与 r=1∧pk=0 纯引用，origin 保留区分力；三个标志列仅 12 字节/行。
 
 **管线 Python 计算，否决 PG generated column**——DDL 少一层间接，

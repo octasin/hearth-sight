@@ -1,4 +1,4 @@
-"""Card text pipeline debugger API — builder source code and card listing."""
+"""Card text API — builder source code and card listing (page: web/editors/card_text.html)."""
 
 import inspect
 import re
@@ -68,7 +68,7 @@ _CS_CLASS_MAP = _load_cs_class_map()
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 
-@router.get("/card-text-debug/types")
+@router.get("/card-text/types")
 def list_builder_types(version_id: int | None = Query(None)):
     """List all builder types with card counts for latest version."""
     con = connect()
@@ -100,7 +100,7 @@ def list_builder_types(version_id: int | None = Query(None)):
         con.close()
 
 
-@router.get("/card-text-debug/cards")
+@router.get("/card-text/cards")
 def list_cards(
     builder_type: int = Query(...),
     page: int = Query(1, ge=1),
@@ -183,24 +183,14 @@ def list_cards(
             )
             set_map = {r[0]: r[1] for r in cur.fetchall()}
 
-            cur.execute(
-                "SELECT dbf_id, value FROM card_tag"
-                " WHERE version_id = %s AND tag_id = 380 AND dbf_id = ANY(%s)",
-                (vid, dbf_ids),
-            )
-            hp_map = {r[0]: r[1] for r in cur.fetchall()}
-
             for dbf_id in dbf_ids:
-                hp_id = hp_map.get(dbf_id)
                 cards.append({
                     "dbf_id": dbf_id,
                     "name": name_map.get(dbf_id) or "",
                     "set_id": set_map.get(dbf_id),
-                    "hero_power_dbf_id": hp_id,
                     "has_image": (_CARD_IMAGES_DIR / f"{dbf_id}.webp").exists(),
                     "has_hero_image": (_CARD_IMAGES_DIR / f"{dbf_id}_hero.webp").exists(),
                     "has_bgs_image": (_CARD_IMAGES_DIR / f"{dbf_id}_bgs.webp").exists(),
-                    "hero_power_has_image": bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists()),
                 })
 
         return {"cards": cards, "total": total, "page": page, "per_page": per_page}
@@ -208,7 +198,7 @@ def list_cards(
         con.close()
 
 
-@router.get("/card-text-debug/builder/{builder_type}")
+@router.get("/card-text/builder/{builder_type}")
 def get_builder_sources(builder_type: int):
     """Return source code for a builder type — no per-card data needed."""
     builder_fn = BUILDERS.get(builder_type, BUILDERS[0])

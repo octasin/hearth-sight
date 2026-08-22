@@ -227,7 +227,7 @@ loadBtypes();
 
 // ── Builder types ──
 function loadBtypes() {
-  fetch('/api/card-text-debug/types')
+  fetch('/api/card-text/types')
     .then(function(r) {
       if (!r.ok) throw new Error('API 返回 ' + r.status);
       return r.json();
@@ -277,7 +277,7 @@ function selectBtype(type) {
 }
 
 function loadBuilderSources() {
-  fetch('/api/card-text-debug/builder/' + S.selBtype)
+  fetch('/api/card-text/builder/' + S.selBtype)
     .then(function(r) { return r.json(); })
     .then(function(data) {
       S.builderSources = data;
@@ -294,7 +294,7 @@ function initCardGrid() {
   window._cardGrid = CardGrid.render(document.getElementById('card-waterfall'), {
     fetch: function(offset) {
       var page = Math.floor(offset / 50) + 1;
-      var url = '/api/card-text-debug/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50';
+      var url = '/api/card-text/cards?builder_type=' + S.selBtype + '&page=' + page + '&per_page=50';
       if (document.getElementById('show-hidden-toggle').checked) url += '&show_hidden=1';
       return fetch(url)
         .then(function(r) { return r.json(); });
