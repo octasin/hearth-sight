@@ -1,6 +1,6 @@
 # card_locale — 多语言文本存储（已废弃）
 
-> **此管道已废弃。** 多语言文本不再写入独立的 `card_locale` 表，而是作为 `locale_text` 复合列直接写入 `card_raw`。参见 `specs/pipeline/card_raw/spec.md`。
+> **此管道已废弃。** 多语言文本不再写入独立的 `card_locale` 表，而是作为 `locale_text` 复合列直接写入主表（现 `card_asset_data`）。参见 `specs/pipeline/card_asset_data/spec.md`。
 
 原处理逻辑保留作为历史记录：
 

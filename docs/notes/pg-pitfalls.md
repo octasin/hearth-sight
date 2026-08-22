@@ -373,6 +373,11 @@ GBK（`雄` → `d0 db`）；与 `LANG=C.UTF-8`、控制台 `chcp 65001` 均无�
 
 **规则**：FK 只建在"数据一定存在"的表之间。异构数据源（部分版本走 A、部分版本走 B）不要建 FK。
 
+**连带规则（2026-07-13 迁移判例，2026-08-22 回填）**：DROP CASCADE 只跟随
+库中**实际存在**的 FK——spec DDL 里有 FK 不等于库里有（上述 FK 即被删除）。
+假设 CASCADE 会清掉子表之前，先查 `pg_constraint` 实际 FK；当年 spec 有 FK、
+实库无，CASCADE 后子表残留需手动 DROP。
+
 ### information_schema 查询必须带 table_schema 限定
 
 `WHERE table_name='xxx'` 不带 schema 过滤时，**不同 schema 的同名表会一起返回**，
@@ -458,4 +463,10 @@ data_checksums。查损坏对象时 `pg_class` 过滤必须带 `relkind='r'`—�
 （2026-07-25 判例细节——torn page 被 autovacuum 重写自愈、zero_damaged_pages
 实际使用——仅旧会话自述，用户已不复记忆、仓内无日志残留，按未实证备用工具
 对待，勿当实战经验引用。）
+
+另一独立判例 **2026-07-12**（locale_text 迁移期间，memory 记载）：蓝屏非正常
+关机致 card_tag 第 1428 号数据页 torn page——页校验失败（checksum 不匹配）、
+WAL redo 因 LSN 已是新值跳过该页，`data_checksums` 在读取时拦截、阻止脏数据
+返回。完整 DROP 重建消除。与 7-25 案例互补：彼自愈、此拦截——checksums
+拦截是设计内的工作面，非侥幸。
 

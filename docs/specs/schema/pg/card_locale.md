@@ -1,6 +1,6 @@
 # card_locale — PG 表定义（已废弃）
 
-> **此表已废弃。** 多语言文本已通过 `locale_text` composite type 内联到 `card_raw` 列中，不再需要独立的 `card_locale` 表。参见 `specs/schema/pg/card_raw.md`。
+> **此表已废弃。** 多语言文本已通过 `locale_text` composite type 内联到主表列中（现 `card_asset_data`），不再需要独立的 `card_locale` 表。参见 `specs/schema/pg/card_asset_data.md`。
 
 原表结构保留作为历史记录：
 
