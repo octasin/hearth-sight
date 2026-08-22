@@ -10,6 +10,30 @@
 
 Token 全部采用语义命名——变量名表达**用途**而非色值。改色不改名。
 
+## 数据驱动色板（OKLab，CSS 域）
+
+token 之外还有一套**随数据走的色板**（identity chip 职业/系列色、stats
+数值色、表格种族列）——颜色是数据属性（随卡/随字段变），不走语义
+token。体系（2026-07-29 定案，2026-08-03 class 化）：
+
+- **OKLab 存储**：色表只存 `(a, b)` 色度对，L 与用途分开为常量——
+  identity chip `bg=0.95 / fg=0.34`，stats 另有 fgValue/fgLabel 档；
+  CSS `oklab(L a b)` 原生渲染，零运行时转换（stats.py `_oklab_css`、
+  identity_chips.css 自定义属性拼接）。8-03 起 identity 从 inline
+  oklab 改传 CSS class 名
+- **职业色来源 = 卡框纹理自动提取**（2026-07-29 终案）：从
+  `Card_Inhand_Minion_*.png`（11 职业 + Generic 中立）种子扩散+交集
+  掩码提取，替代品牌色方案
+- **stats 按语义配色**（费用蓝/攻红/生绿/耐久琥珀/护甲钢蓝灰）；
+  BG quest 系数统一中性棕——"都是调参，不需要每个系数单独配色"
+- **表格种族列** = 种族→职业色映射（bg_races 的 `_RACE_COLORS`）
+- **域边界**：本体系只覆盖 CSS 域。ECharts/canvas 不认
+  oklab()/oklch()——图表系列色走 hex 常量（editor-trend.js），
+  两域分立，勿试图统一
+
+（记忆源文件名 race_color_**oklch** 系误名——代码与内容均为 oklab，
+2026-08-22 核实。）
+
 ## 设计来源
 
 [炉石传说官方酒馆战棋页面](hs.blizzard.cn/battlegrounds)的视觉语言：羊皮纸基底 + 深棕文字 + 暗色导航栏 + Belwe 标题字 + 方正兰亭黑正文。

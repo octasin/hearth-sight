@@ -53,6 +53,15 @@ tag 编辑器卡牌分布的值筛选复用 `parse_number_value()`（`src/server
 | GET | `/api/tags/{id}/cards` | 卡牌分布，含值筛选 | 卡牌分布 tab |
 | GET | `/api/cards/{dbf_id}` | 单卡完整数据 | card_detail 组件 |
 
+## 展示三要素与组件复用
+
+- **卡牌展示三要素**：任何卡牌展示必须含 卡牌名 + dbf_id + guid
+  （卡图下方 `.card-id` 行，等宽字体 muted 色 `#48198 · ULD_156`）
+- **card_detail 双模式**：同一组件（`window.CardDetail.render`）两份
+  容器——独立页面（居中 900px）+ Drawer（右侧 700px，Esc 关闭），
+  编辑器与 card browser 共享
+- **tag 行点击**跳转对应 tag 编辑页（新窗口，不记来路）
+
 ## 实现约束
 
 - 前端：vanilla JS + CSS，不引入 Vue/React/Tailwind/npm build
