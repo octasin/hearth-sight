@@ -37,3 +37,11 @@ decisions/implemented/bug-fix/2026-08-22-keyword-search-condition-drift.md
 表达不了），见 decisions/implemented/architecture/2026-08-22-tag-cards-
 dead-scaffold-cleanup.md。本卡执行时该文件无需再动；判据① grep 验证
 口径=翻译逻辑仅存 infra 函数，tag_cards 不构成例外。
+
+发现（2026-08-22，未处置）：api.py:192/207/209 三处 `raw.get(X).
+origin_value` 直读（tag 1429 金卡 diff / 202 卡类型守卫 / 380 英雄技能）
+——get_origin_tag 的内联重写，绕过 record 仿真方法；语义上均属 GetTag
+消费（游戏侧 Entity.GetTag），纯引用行理论会显示游戏内不存在的对象。
+L2 数据实证（全 322 版查证）：三 tag 从未出现 r=1/pk=1 行，origin ≡
+value 恒成立，零行为差异——非活 bug。处置：并入本卡执行（改走
+record get_tag，等价重构，无需单独立项）。
