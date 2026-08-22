@@ -7,6 +7,16 @@ pg_su.local.*
 .idea/
 .solomd/
 .DS_Store
+.vscode/
+
+# 预防性（当前无产物，出现即免误提交；用户裁定 2026-08-23）
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.ruff_cache/
+.mypy_cache/
 
 # Python
 __pycache__/
