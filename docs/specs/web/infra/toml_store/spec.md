@@ -58,6 +58,14 @@ os.replace(str(tmp), str(self._path))
 | 立即写 | `save()` | API handler 收到请求后直接落盘 |
 | 防抖写 | `touch()` + 定时器 → `save()` | 批量编辑后统一写入 |
 
+## 管线边界
+
+**管线不使用本基类**（含任何子类）——管线是全量重建，懒加载缓存与原子
+写回对它无收益；管线侧继续 `tomllib` / `tomli_w` 直读直写（`.old.toml`
+备份保留在 step7_write，不进基类）。基类只服务服务层的编辑器单例
+（判例与裁决见 decisions/implemented/architecture/
+2026-07-26-registry-editor-toml-store.md）。
+
 ## 子类
 
 | 类 | 文件 | 数据节 |
