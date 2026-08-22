@@ -96,7 +96,7 @@ def get_tag_cards(
         # ── Query cards (batch: card_tag → collect dbf_ids → bulk lookup) ──
 
         cur.execute(
-            f"SELECT ct.dbf_id, ct.origin_value, ct.ref_value,"
+            f"SELECT ct.dbf_id, ct.origin_value,"
             f" ct.is_power_keyword, ct.is_reference"
             f" FROM card_tag ct"
             f" WHERE {where_clause}"
@@ -111,7 +111,6 @@ def get_tag_cards(
         name_map: dict[int, tuple] = {}
         set_map: dict[int, int] = {}
         text_map: dict[int, tuple] = {}
-        hp_map: dict[int, int] = {}
 
         if dbf_ids:
             cur.execute(
@@ -135,13 +134,6 @@ def get_tag_cards(
             )
             text_map = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
 
-            cur.execute(
-                "SELECT dbf_id, value FROM card_tag"
-                " WHERE version_id = %s AND tag_id = 380 AND dbf_id = ANY(%s)",
-                (vid, dbf_ids),
-            )
-            hp_map = {row[0]: row[1] for row in cur.fetchall()}
-
         cards: list[dict] = []
         for row in tag_rows:
             dbf = row[0]
@@ -149,15 +141,13 @@ def get_tag_cards(
             cards.append({
                 "dbf_id": dbf,
                 "value": row[1],
-                "ref_value": row[2],
-                "is_power_keyword": row[3],
-                "is_reference": row[4],
+                "is_power_keyword": row[2],
+                "is_reference": row[3],
                 "name": nm[0],
                 "guid": nm[1],
                 "set_id": set_map.get(dbf),
                 "text": text_map.get(dbf, (None,))[0],
                 "html_text": text_map.get(dbf, (None, None))[1],
-                "hero_power_dbf_id": hp_map.get(dbf),
             })
 
         # Value distribution for filter dropdown
@@ -221,8 +211,6 @@ def get_tag_cards(
             c["has_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}.webp").exists()
             c["has_hero_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}_hero.webp").exists()
             c["has_bgs_image"] = (_CARD_IMAGES_DIR / f"{c['dbf_id']}_bgs.webp").exists()
-            hp_id = c.get("hero_power_dbf_id")
-            c["hero_power_has_image"] = bool(hp_id and (_CARD_IMAGES_DIR / f"{hp_id}.webp").exists())
 
         return {
             "cards": cards,

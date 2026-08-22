@@ -31,3 +31,9 @@ Consequences 节。出处置由：用户裁决立卡（有界修正）。
 7224 行全部漏检），修正为读列 `value > 0` / `ref_value > 0`，见
 decisions/implemented/bug-fix/2026-08-22-keyword-search-condition-drift.md
 ——列即共享实现的又一证据。
+
+处置记录（2026-08-22）：tag_cards 经裁决已清为纯 origin + flags 消费端
+（删 ref_value 回显 + hero power 死块，scope 行域过滤保留 flags——列
+表达不了），见 decisions/implemented/architecture/2026-08-22-tag-cards-
+dead-scaffold-cleanup.md。本卡执行时该文件无需再动；判据① grep 验证
+口径=翻译逻辑仅存 infra 函数，tag_cards 不构成例外。
