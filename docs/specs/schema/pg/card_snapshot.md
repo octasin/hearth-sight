@@ -4,6 +4,8 @@
 
 `card_snapshot` 表存储每张卡牌在每个版本的完整快照——card_asset_data + card_set + card_tag + card_text 四表数据合入单行 JSONB。由 `pipeline/card_snapshot/` 写入，是这四个表的互为备份档案。
 除了通过card snapshot恢复前三个表以外，不应该访问这个表获取数据，以免读写中发生问题导致表发生损坏。
+
+**禁令的一手理由（用户 2026-08-22）**：本表是防蓝屏措施本体——备份要尽可能降低蓝屏伤害面；而读操作也会产生页面写（hint bit 类脏页），把写引入唯一备份等于把 torn page 风险引到退路上。故只许恢复管线访问，任何"顺手拿它当数据源"都违反存在理由。
 ## DDL
 
 ```sql

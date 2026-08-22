@@ -1,6 +1,11 @@
 # version_stats — 版本卡牌总数预计算
 
-从 `card_asset_data` 聚合每个游戏版本的卡牌总数，写入 PG `version_stats` 表。增量运行——仅计算 `card_asset_data` 中有、`version_stats` 中无的新版本数据，已有数据不动。
+从 `card_asset_data` 聚合每个游戏版本的卡牌总数，写入 PG `version_stats` 表。
+
+> **数据源禁令（用户裁决）**：统计只从活表聚合，**禁止用 card_snapshot
+> 作数据源**——它是防蓝屏的备份本体，读操作也会产生页面写（hint bit 类
+> 脏页），写落在唯一备份上即把 torn page 风险引到退路上；仅恢复管线可
+> 访问（见 schema/pg/card_snapshot.md）。增量运行——仅计算 `card_asset_data` 中有、`version_stats` 中无的新版本数据，已有数据不动。
 
 > **前置依赖**：PG `version` 表（版本检测 + 写 `pipeline_meta`）、`pipeline/card_asset_data/`（card_asset_data 表数据）
 

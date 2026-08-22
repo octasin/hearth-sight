@@ -174,7 +174,9 @@ URL 使用 hash 路由：`/editor/tags#/`（列表）、`/editor/tags#/48`（tag
 
 ### Tab 4：版本趋势
 
-ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。四条线对应 `tag_stats` 表的四个统计量：
+ECharts 折线图，横轴为版本（时间序），纵轴为卡牌数量。选型（2026-07-25
+lab 三库实测，用户选定）：Lightweight Charts x 轴强制时间类型被排除；取
+ECharts 的底部 dataZoom 滑块 + 内置 legend + 富 tooltip。四条线对应 `tag_stats` 表的四个统计量：
 
 | 系列 | 说明 | Y 轴 |
 |------|------|------|
