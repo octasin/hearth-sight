@@ -111,6 +111,12 @@ cp tools/AlphaToolRuntime/bin/Release/netstandard2.0/AlphaToolRuntime.dll <游�
 tools/bin/injector/injector.exe --verbose <游戏目录>/Hearthstone_Data/Managed/Assembly-CSharp.dll
 ```
 
+## F2 加速切换（2026-08-05，路线 A）
+
+直接 IL 注入 `BaseUI.HandleKeyboardInput` 挂 F2 热键，游戏内 1x↔2x↔4x↔8x
+循环切换。路线 A（直接 IL 注入）经六轮 Mono IL 验证器修正实现零
+InvalidProgramException（登录与切换均干净）——验证器修正史见 git。
+
 ## 运行时验证
 
 游戏日志：`%AppData%\..\LocalLow\Blizzard Entertainment\Hearthstone\Player.log`，搜索 `[inject]`。

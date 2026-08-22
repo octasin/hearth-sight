@@ -13,6 +13,15 @@ src/card_image/
   regen.py      # regenerate(dbf_ids) — 独立单批渲染，不依赖管线
 ```
 
+## 浏览器缓存（方案 A，2026-08-05）
+
+`/images/` 响应经中间件加 `Cache-Control: public, max-age=31536000,
+immutable`；全部图片 URL 带 `?v=<version_name>` 版本戳——版本变 URL 变
+自动拉新，版本不变零额外请求，长缓存因此安全且最优。前端 5 文件 11 处
+经 `HS.imgUrl()` / `_imageVersion` 接线。**约定**：浏览历史版本数据时
+URL 仍用**最新**版号——卡图永远是最新渲染，不随数据版本变化（用户
+强调，2026-08-05）。
+
 ## 输入 → 输出
 
 ```

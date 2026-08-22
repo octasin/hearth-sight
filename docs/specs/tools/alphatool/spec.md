@@ -100,6 +100,13 @@ Unity 生命周期入口。检测 `-autoexport` → 启动 `ImportJsonSelectAndR
 2. 启动游戏（`-offline -launch -autoexport -export-delay 2`），等待退出
 3. 检查预期 PNG 是否产出
 
+## WebP 编码（2026-07-10 起）
+
+渲染输出直接在 C# 侧编码 WebP——`SnapshotCamera.cs` 经 P/Invoke 调
+`libwebp.dll`（`WebPEncodeLosslessRGBA`，无损 RGBA），`DllNotFoundException`
+时降级 PNG fallback；Python 侧转换层（PNG→WebP 后处理）已整体移除，
+消除中间 PNG 落盘环节。
+
 ## 结果处理
 
 | 结果 | 诊断 | 处理 |
