@@ -5207,7 +5207,7 @@ card_count = 0
 
 [tags.1724]
 type = "bool"
-description = ""
+description = "机制不明。已排除动态文本（PowerKeyword、boolean-like、无 DLL 引用，2026-07-24 调查存档）；2026-08-22 定性：利用不上的 tag"
 bool_kind = "undecided"
 aliases = []
 status = "done"
