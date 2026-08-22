@@ -27,7 +27,10 @@ card_tag 列重构（tag_value → origin_value/value/ref_value，7-22，5fab0d8
 用户裁决（2026-08-22）：「value = 1 AND is_power_keyword = true 这个
 条件在任何时候都是错误的」；正确定性：keyword 条件就是 `has_tag`，
 ref_keyword 条件就是 `has_ref_tag`。SQL 层零测试（仅 parser 有）是漏网
-原因。
+原因。更精确的成因：`ref_value >= 1` 的正确形态在 7-22 codegen 时代
+（VIEW 载体）已是定式——8-01 搜索模块重写时未随迁，**正确知识的载体
+迁移丢失**（史实出处 project_card_tag_schema_value_refvalue.md，
+decision 2026-07-22-card-tag-value-refvalue-split.md 回填时发现）。
 
 ## Fix
 

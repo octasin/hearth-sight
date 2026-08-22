@@ -44,6 +44,14 @@ CREATE TABLE IF NOT EXISTS card_tag_v{version_id}
 | `value` | `INTEGER` | NOT NULL | 管线计算 | `GetTag()` 等效值：`r=1,pk=0` → 0，其余 → `origin_value` |
 | `ref_value` | `INTEGER` | NULL | 管线计算 | `GetReferencedTag()` 等效值：`r=1` → `origin_value`，否则 NULL |
 
+### 列选择准则
+
+GetTag 语义消费（搜索 / 渲染 / change_card.json）读 `value` / `ref_value`；
+标注与审计语境（tag_cards 挂卡筛选与瀑布流 [num]、tag_registry 值校验、
+src/run/inspect.py）读 `origin_value` / 三列并查——瀑布流 [num] 显原始值是设计：
+pk/r badge 已承载 map 归属，数字层保持 dbf 裸值（裁决与完整论证见
+decisions/implemented/architecture/2026-07-22-card-tag-value-refvalue-split.md）。
+
 ### value / ref_value 计算规则
 
 直接翻译 C# `EntityDef.LoadTagFromDBF_SetTags` 的逻辑：
