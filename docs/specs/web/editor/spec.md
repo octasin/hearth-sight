@@ -64,6 +64,10 @@ tag 编辑器卡牌分布的值筛选复用 `parse_number_value()`（`src/server
 
 ## 实现约束
 
+- **静态资源一律本地 vendor**（`/web/vendor/`，如 echarts.min.js）——
+  大陆环境外部 CDN 不可达或极慢（判例 2026-07-26：Google Fonts +
+  jsDelivr 致页面 20 秒白屏）
+
 - 前端：vanilla JS + CSS，不引入 Vue/React/Tailwind/npm build
 - 视觉：全部使用 `src/web/shared/tokens.css` 变量，禁止硬编码色值
 - card_detail 和 card_grid 作为可复用模块提取到 `src/web/`
