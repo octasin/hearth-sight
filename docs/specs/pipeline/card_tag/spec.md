@@ -63,7 +63,7 @@ SELECT m_id FROM card_asset_data WHERE version_id = %s;
 
 清洗：每条 record 提取 `m_cardId`、`m_tagId`、`m_tagValue`、`m_isReferenceTag`、`m_isPowerKeywordTag`。保持原始类型——全部为整数或布尔值，无需转换。
 
-**计算 value 和 ref_value**：直接翻译 C# `EntityDef.LoadTagFromDBF_SetTags` 逻辑。
+**计算 value 和 ref_value**：经 `src/infra/tag_values.py::compute_tag_values`（全仓唯一规则定义，L1 转录 full_cs/EntityDef.cs:327-345；查询侧——SQL 消费端与 record 层——一律读列零现算，对账见 scripts/verify_card_tag_consistency.py，decision architecture/2026-08-23-tag-value-single-read-point）。
 
 | is_reference | is_power_keyword | value | ref_value |
 |---|---|---|---|

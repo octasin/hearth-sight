@@ -27,13 +27,12 @@ _IMAGES_DIR = paths.root() / "artifacts" / "card_images" / "current"
 
 
 class TagValue(NamedTuple):
-    """单条 card_tag 行的值部分。"""
+    """单条 card_tag 行的值部分（value/ref_value 为真值表物化列，读时零现算）。"""
     origin_value: int
     is_power_keyword: bool
     is_reference: bool
-
-
-_ZERO_TAG = TagValue(0, False, False)
+    value: int
+    ref_value: int | None
 
 
 class CardRecord:
@@ -58,17 +57,20 @@ class CardRecord:
 
     @cached_property
     def raw_tags(self) -> dict[int, TagValue]:
-        """tag_id → TagValue(origin_value, is_power_keyword, is_reference)."""
+        """tag_id → TagValue(origin_value, is_power_keyword, is_reference, value, ref_value)."""
         conn, close = self._get_conn()
         try:
             cur = conn.cursor()
             cur.execute(
-                """SELECT tag_id, origin_value, is_power_keyword, is_reference
+                """SELECT tag_id, origin_value, is_power_keyword, is_reference, value, ref_value
                    FROM card_tag
                    WHERE dbf_id = %s AND version_id = %s""",
                 (self.dbf_id, self.version_id),
             )
-            return {row[0]: TagValue(int(row[1]), bool(row[2]), bool(row[3])) for row in cur.fetchall()}
+            return {
+                row[0]: TagValue(int(row[1]), bool(row[2]), bool(row[3]), int(row[4]), row[5])
+                for row in cur.fetchall()
+            }
         finally:
             if close:
                 conn.close()
@@ -266,11 +268,11 @@ class CardRecord:
 
     def get_ref_tag(self, tag_id: int) -> int:
         v = self.raw_tags.get(tag_id)
-        return v.origin_value if v and v.is_reference else 0
+        return (v.ref_value or 0) if v else 0
 
     def get_tag(self, tag_id: int) -> int:
         v = self.raw_tags.get(tag_id)
-        return v.origin_value if v and (not v.is_reference or v.is_power_keyword) else 0
+        return v.value if v else 0
 
     def has_origin_tag(self, tag_id: int) -> bool:
         return self.get_origin_tag(tag_id) > 0

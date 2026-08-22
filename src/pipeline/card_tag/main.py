@@ -4,23 +4,7 @@ from psycopg2.extras import execute_values
 from src.infra.dbf import dbf
 from src.infra.logging import setup_logger, ErrorTracker
 from src.infra.pg import get_pg_connection_with_retry
-
-
-def _compute_tag_values(origin_value, is_power_keyword, is_reference):
-    """Translate C# EntityDef.LoadTagFromDBF_SetTags logic to value/ref_value.
-
-    | is_reference | is_power_keyword | value          | ref_value      |
-    | FALSE        | —                | origin_value   | NULL           |
-    | TRUE         | TRUE             | origin_value   | origin_value   |
-    | TRUE         | FALSE            | 0              | origin_value   |
-    """
-    if is_reference:
-        if is_power_keyword:
-            return origin_value, origin_value
-        else:
-            return 0, origin_value
-    else:
-        return origin_value, None
+from src.infra.tag_values import compute_tag_values
 
 
 def run():
@@ -147,7 +131,7 @@ def step_parse_tags(card_ids, tracker):
         origin = rec["m_tagValue"]
         is_pk = bool(rec.get("m_isPowerKeywordTag", False))
         is_ref = bool(rec.get("m_isReferenceTag", False))
-        value, ref_value = _compute_tag_values(origin, is_pk, is_ref)
+        value, ref_value = compute_tag_values(origin, is_pk, is_ref)
         rows.append((cid, rec["m_tagId"], origin, is_pk, is_ref, value, ref_value))
 
     if orphans > 0:

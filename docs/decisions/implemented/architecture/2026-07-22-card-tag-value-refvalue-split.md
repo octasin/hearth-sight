@@ -20,10 +20,12 @@ origin_value = tag_value 纯改名；value = `GetTag()` 物化（r=1∧pk=0 → 
 **value 用 0 不用 NULL。** 游戏引擎 GetTag 缺键返回 0（TryGetValue
 out 默认值），无法区分"没有这个 tag"与"值为 0"——列语义跟随游戏逻辑。
 
-**origin + r/pk 保留三理由**：r/pk 语义是逆向工程推测（dbf 无文档），
-推导若有误可 UPDATE 重算列而不必重跑管线；value=3 + ref=NULL 无法
-区分 r=0 普通 tag 与 r=1∧pk=0 纯引用，origin 保留区分力；三个标志
-列仅 12 字节/行。
+**origin + r/pk 保留三理由**：r/pk 加载行为系反编译源 L1 实证
+（full_cs/EntityDef.cs:327-345；初记「逆向工程推测」系当时认知，
+2026-08-23 经反编译核对更正，见
+architecture/2026-08-23-tag-value-single-read-point.md），规则修订时仍可
+UPDATE 重算列而不必重跑管线；value=3 + ref=NULL 无法区分 r=0 普通 tag
+与 r=1∧pk=0 纯引用，origin 保留区分力；三个标志列仅 12 字节/行。
 
 **管线 Python 计算，否决 PG generated column**——DDL 少一层间接，
 逻辑一眼可见，改规则重跑管线即可。
@@ -33,7 +35,9 @@ out 默认值），无法区分"没有这个 tag"与"值为 0"——列语义跟
 - **GetTag 语义消费读 value / ref_value**：搜索、card_text/card_image
   渲染、change_card.json 注入（SetTag→m_tags→渲染 GetTag 同读 m_tags，
   值空间一致；r=1∧pk=0 传 value=0 正确，传 origin 反而向 m_tags 无中生
-  有；全量 full_cs 审计渲染侧 GetReferencedTag 调用为 0）
+  有；全量 full_cs 审计渲染侧 GetReferencedTag 调用为 0）；record 层
+  （2026-08-23 由现算切读列，读侧与 SQL 同规——见
+  architecture/2026-08-23-tag-value-single-read-point.md）
 - **标注与审计语境读 origin_value / 三列并查**：tag_cards 挂卡瀑布流
   的 [num] 与值筛选、tag_registry 管线值校验（不被 GetTag 的 0 掩盖
   纯引用的真实值）、run/inspect。瀑布流 [num] 显原始值是设计而非
@@ -54,11 +58,15 @@ reference-only tag 搜索不命中是正确游戏行为；引用关系是文本�
 **编辑器侧也切 value（原"慢慢切"设想）。** 落地中演化为语境分野——
 详情侧定型为读 origin+flags 现算（C# Entity API 仿真，本就不该读列）；
 tag_cards 侧定型 origin_value（标注语境）。"全切 value"的原始设想作废。
+（2026-08-23 读形态再反转：record 切读列，读侧与 SQL 同规——见
+architecture/2026-08-23-tag-value-single-read-point.md；「标注审计读
+origin」半边维持。）
 
 ## Consequences
 
-真值表的 Python 双实现（管线物化 vs 详情仿真）收敛立
-todo/2026-08-22-tag-value-truth-table-share.md。判例：正确知识载体
+真值表的 Python 双实现（管线物化 vs 详情仿真）收敛——2026-08-23 落地
+并升级为 record 切读列（读路径零翻译逻辑，grep 门禁可验），见
+architecture/2026-08-23-tag-value-single-read-point.md。判例：正确知识载体
 迁移丢失——`ref_value >= 1` 在 7-22 codegen 时代（VIEW 载体）已是
 定式，8-01 搜索重写未随迁，2026-08-22 修复（见
 bug-fix/2026-08-22-keyword-search-condition-drift.md）。

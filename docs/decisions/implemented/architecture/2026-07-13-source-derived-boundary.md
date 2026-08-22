@@ -32,8 +32,9 @@ card_raw 时代历史语境——该表后被 card_asset_data + card_snapshot �
 ## Consequences
 
 已知张力（2026-08-22 效力核对时发现）：翻译真值表在管线（物化列）与详情页
-record 层（C# API 仿真）**双实现**，须人工同步——收敛方案（共享函数，否决
-读列/砍列两案）已立 todo/2026-08-22-tag-value-truth-table-share.md。
+record 层（C# API 仿真）**双实现**，须人工同步——2026-08-23 收敛落地并升级：
+record 切读列（反转本条 A 案的读形态；源定性=infra 函数仅写路径调用，读路径
+零翻译逻辑），见 architecture/2026-08-23-tag-value-single-read-point.md。
 
 来源: _import/claude-memory/project_source_derived_data_boundary.md
 （2026-08-22 回填；效力核对=在世，card_tag 豁免经用户逐表核对确认）

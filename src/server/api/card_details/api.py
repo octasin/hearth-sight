@@ -189,8 +189,7 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
             }
 
         # ── Golden card text diff ──
-        triple_tag = raw.get(1429)
-        triple_dbf = triple_tag.origin_value if triple_tag else 0
+        triple_dbf = card.get_tag(1429)
         if triple_dbf and card_text_resp and card_text_resp.get("html_text"):
             cur.execute(
                 """SELECT (html_text)."zhCN" FROM card_text
@@ -204,10 +203,8 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
                 )
 
         # ── Hero power ──
-        card_type_tag = raw.get(202)
-        card_type_val = card_type_tag.origin_value if card_type_tag else 0
-        hero_power_tag = raw.get(380)
-        hero_power_id = hero_power_tag.origin_value if hero_power_tag else 0
+        card_type_val = card.get_tag(202)
+        hero_power_id = card.get_tag(380)
         hero_power = None
         if card_type_val == CardType.HERO and hero_power_id:
             # name

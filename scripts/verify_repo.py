@@ -206,6 +206,41 @@ def report_doc_code_staleness(root: Path) -> list[str]:
     return lines
 
 
+# 真值表读路径门禁（decision 2026-08-23-tag-value-single-read-point）：
+# is_reference / is_power_keyword 出现在条件表达式 = 真值表私有重写（8-22 判例病灶
+# 形态）。读路径一律读 value/ref_value 列。白名单 = 规则定义（infra 函数）、
+# 对账脚本、tag_cards 行域 scope（标注语境，列表达不了）；DDL/回显等无条件形态不命中。
+TAG_FLAG_RE = re.compile(r"\b(is_reference|is_power_keyword)\b")
+# not in（Python 成员测试/测试反向断言）不是条件运算，负向前瞻排除
+TAG_CONDITIONAL_RE = re.compile(r"\b(?:if|and|or|else|elif|case|when)\b|\bnot\b(?!\s+in\b)", re.IGNORECASE)
+TAG_FLAG_WHITELIST = {
+    "src/infra/tag_values.py",
+    "scripts/verify_card_tag_consistency.py",
+    "src/server/api/tag_cards.py",
+}
+
+
+def check_tag_flag_conditions(root: Path) -> list[str]:
+    errors: list[str] = []
+    for base in ("src", "scripts", "tests"):
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for path in sorted(base_dir.rglob("*.py")):
+            rel = path.relative_to(root).as_posix()
+            if rel in TAG_FLAG_WHITELIST:
+                continue
+            for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                # DDL 的 NOT NULL 非条件运算，先剔除防误报
+                stripped = re.sub(r"NOT\s+NULL", "", line, flags=re.IGNORECASE)
+                if TAG_FLAG_RE.search(stripped) and TAG_CONDITIONAL_RE.search(stripped):
+                    errors.append(
+                        f"{rel}:{i}: 真值表标志条件疑似私有重写——读路径读 value/ref_value 列，"
+                        f"规则只在 src/infra/tag_values.py（白名单外新增需改 decision）"
+                    )
+    return errors
+
+
 def check_logs_hygiene(root: Path) -> list[str]:
     """logs/ 根下只允许子目录——散文件是过程产物漂移的标志（证据在版本目录内）。"""
     errors: list[str] = []
@@ -390,7 +425,7 @@ def main() -> int:
         errors.append(f"FAIL {e}")
     for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
-    for e in check_logs_hygiene(root):
+    for e in check_tag_flag_conditions(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率 + 新鲜度报告

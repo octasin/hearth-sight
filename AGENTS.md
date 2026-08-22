@@ -65,6 +65,6 @@
 - PostgreSQL 18（`D:\app\postgresql`，库名 hearthstone；本地连接 trust 免密，pg_config.toml 无密码）
 - 游戏安装路径经 Battle.net product.db 解析（`src/infra/paths.py`）
 - 服务：`uv run uvicorn src.server.main:app --port 8000`（回环 + X-API-Key 鉴权）
-- 测试：`uv run pytest`（基线：1262 passed 全绿，2026-08-22——keyword 搜索
-  条件修复 +3 起；更早基线 1249@2026-08-20）
+- 测试：`uv run pytest`（基线：1272 passed 全绿，2026-08-23——真值表单点
+  收敛 +10 起；更早基线 1262@2026-08-22）
 - C# 工具链：`dotnet build`（tools/，详见其 AGENTS.md）；`ilspycmd`（full_cs 反编译）
