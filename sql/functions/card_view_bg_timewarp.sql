@@ -22,7 +22,7 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name)."zhCN",
+        (cr.m_name ->> 'zhCN'),
 
         -- 类型: 4466=小型 / 4467=大型
         CASE
@@ -46,12 +46,12 @@ BEGIN
 
         -- 卡牌类型: tag 202 → enum
         CASE WHEN t202.value IS NOT NULL
-            THEN '<span class="ctype-chip ctype-t' || t202.value || '">' || COALESCE((te_ctype.label)."zhCN", '?') || '</span>'
+            THEN '<span class="ctype-chip ctype-t' || t202.value || '">' || COALESCE((te_ctype.label ->> 'zhCN'), '?') || '</span>'
             ELSE '' END,
 
         -- 随从类型: tag 200 → enum
-        CASE WHEN (te_race.label)."zhCN" IS NOT NULL AND (te_race.label)."zhCN" != ''
-            THEN '<span class="rc rc-' || (te_race.label)."zhCN" || '">' || (te_race.label)."zhCN" || '</span>'
+        CASE WHEN (te_race.label ->> 'zhCN') IS NOT NULL AND (te_race.label ->> 'zhCN') != ''
+            THEN '<span class="rc rc-' || (te_race.label ->> 'zhCN') || '">' || (te_race.label ->> 'zhCN') || '</span>'
             ELSE '' END,
 
         -- 种族池
@@ -71,14 +71,14 @@ BEGIN
         ),''),'<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族
-        (SELECT string_agg('<span class="rc rc-'||(te.label)."zhCN"||'">'||(te.label)."zhCN"||'</span>',''
+        (SELECT string_agg('<span class="rc rc-'||(te.label ->> 'zhCN')||'">'||(te.label ->> 'zhCN')||'</span>',''
             ORDER BY COALESCE(crs.sort_order,999),te.value)
          FROM card_tag ctb JOIN tag_enum te ON te.enum_class='TAG_RACE' AND te.variant='s_raceNames' AND te.value=ctb.value
          LEFT JOIN card_race crs ON crs.race_id=te.value
          WHERE ctb.version_id=p_version_id AND ctb.dbf_id=cr.m_id AND ctb.tag_id IN(2703,3131,3132,3133) AND ctb.value>0),
 
         t4479.value,
-        (ct.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

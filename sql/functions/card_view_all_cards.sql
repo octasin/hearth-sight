@@ -20,7 +20,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name)."zhCN"    AS name,
+        (cr.m_name ->> 'zhCN')    AS name,
 
         -- stats: 按 stats.py 条件拼字符串
         -- 顺序: blood(♦️) → frost(🔵) → unholy(🟩) → tech_level → cost → atk → health → armor → bg_low → bg_duos
@@ -52,39 +52,39 @@ BEGIN
                 THEN t_duos_armor.value || '甲[duos]' END
         ) AS stats,
 
-        CASE WHEN (te_type.label)."zhCN" IS NOT NULL AND (te_type.label)."zhCN" != ''
-            THEN '<span class="ct-chip ct-' || (te_type.label)."zhCN" || '">' || (te_type.label)."zhCN" || '</span>'
+        CASE WHEN (te_type.label ->> 'zhCN') IS NOT NULL AND (te_type.label ->> 'zhCN') != ''
+            THEN '<span class="ct-chip ct-' || (te_type.label ->> 'zhCN') || '">' || (te_type.label ->> 'zhCN') || '</span>'
             ELSE '' END AS card_type,
 
-        CASE WHEN (te_rarity.label)."zhCN" IS NOT NULL AND (te_rarity.label)."zhCN" != ''
-            THEN '<span class="rarity-chip rarity-' || (te_rarity.label)."zhCN" || '">' || (te_rarity.label)."zhCN" || '</span>'
+        CASE WHEN (te_rarity.label ->> 'zhCN') IS NOT NULL AND (te_rarity.label ->> 'zhCN') != ''
+            THEN '<span class="rarity-chip rarity-' || (te_rarity.label ->> 'zhCN') || '">' || (te_rarity.label ->> 'zhCN') || '</span>'
             ELSE '' END AS rarity,
 
         -- class: 多职业 t476 bitfield / 单职业 t199
         COALESCE(
             (SELECT string_agg(
-                '<span class="class-chip class-' || (te.label)."zhCN" || '">' || (te.label)."zhCN" || '</span>',
+                '<span class="class-chip class-' || (te.label ->> 'zhCN') || '">' || (te.label ->> 'zhCN') || '</span>',
                 ' ' ORDER BY bit_pos)
              FROM generate_series(0, 31) AS bit_pos
              JOIN tag_enum te ON te.enum_class = 'TAG_CLASS'
                  AND te.variant = 's_classNames'
                  AND te.value = bit_pos + 1
              WHERE (COALESCE(t_multi_class.value, 0) >> bit_pos) & 1 = 1),
-            CASE WHEN (te_class.label)."zhCN" IS NOT NULL AND (te_class.label)."zhCN" != ''
-                THEN '<span class="class-chip class-' || (te_class.label)."zhCN" || '">' || (te_class.label)."zhCN" || '</span>'
+            CASE WHEN (te_class.label ->> 'zhCN') IS NOT NULL AND (te_class.label ->> 'zhCN') != ''
+                THEN '<span class="class-chip class-' || (te_class.label ->> 'zhCN') || '">' || (te_class.label ->> 'zhCN') || '</span>'
                 ELSE '' END
         ) AS class,
 
         -- race: 主种族 t200 + card_race 第二种族
         (SELECT string_agg('<span class="rc rc-' || lbl || '">' || lbl || '</span>', ' ' ORDER BY ord, srt, rid) FROM (
-            SELECT (te_r.label)."zhCN" AS lbl,
+            SELECT (te_r.label ->> 'zhCN') AS lbl,
                    0 AS ord, COALESCE(cr.sort_order, 999) AS srt, te_r.value AS rid
             FROM tag_enum te_r
             LEFT JOIN card_race cr ON cr.race_id = te_r.value
             WHERE te_r.enum_class = 'TAG_RACE' AND te_r.variant = 's_raceNames'
               AND te_r.value = COALESCE(t_race.value, -1) AND t_race.value > 0
             UNION ALL
-            SELECT (te_r2.label)."zhCN" AS lbl,
+            SELECT (te_r2.label ->> 'zhCN') AS lbl,
                    0 AS ord, COALESCE(cr2.sort_order, 999) AS srt, te_r2.value AS rid
             FROM card_race cr_base
             JOIN card_tag ct_r2 ON ct_r2.version_id = p_version_id
@@ -97,11 +97,11 @@ BEGIN
             LEFT JOIN card_race cr2 ON cr2.race_id = cr_base.race_id
         ) sub) AS race,
 
-        CASE WHEN (te_spell.label)."zhCN" IS NOT NULL AND (te_spell.label)."zhCN" != ''
-            THEN '<span class="ss-chip ss-' || (te_spell.label)."zhCN" || '">' || (te_spell.label)."zhCN" || '</span>'
+        CASE WHEN (te_spell.label ->> 'zhCN') IS NOT NULL AND (te_spell.label ->> 'zhCN') != ''
+            THEN '<span class="ss-chip ss-' || (te_spell.label ->> 'zhCN') || '">' || (te_spell.label ->> 'zhCN') || '</span>'
             ELSE '' END AS spell_school,
-        (te_set.label)."zhCN"    AS card_set,
-        (ct.plain_text)."zhCN"   AS card_text
+        (te_set.label ->> 'zhCN')    AS card_set,
+        (ct.plain_text ->> 'zhCN')   AS card_text
 
     FROM card_asset_data cr
 

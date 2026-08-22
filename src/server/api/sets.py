@@ -87,7 +87,7 @@ def get_set_cards(set_id: int):
         version_id = cur.fetchone()[0]
 
         cur.execute("""
-            SELECT cad.m_id, (cad.m_name)."zhCN"
+            SELECT cad.m_id, (cad.m_name ->> 'zhCN')
             FROM card_asset_data cad
             JOIN card_set cs ON cs.dbf_id = cad.m_id AND cs.version_id = cad.version_id
             WHERE cad.version_id = %s AND cs.set_id = %s

@@ -77,7 +77,7 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
         ]
 
         select_parts = [
-            f'(cad."{c}")."zhCN" AS "{c}"' if col_type == "locale_text" else f'cad."{c}"'
+            f"cad.\"{c}\" ->> 'zhCN' AS \"{c}\"" if col_type == "locale_text" else f'cad."{c}"'
             for c, col_type in ordered_cols
         ]
         cur.execute(
@@ -192,7 +192,7 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
         triple_dbf = card.get_tag(1429)
         if triple_dbf and card_text_resp and card_text_resp.get("html_text"):
             cur.execute(
-                """SELECT (html_text)."zhCN" FROM card_text
+                """SELECT (html_text ->> 'zhCN') FROM card_text
                    WHERE dbf_id = %s AND version_id = %s""",
                 (triple_dbf, version_id),
             )
@@ -209,7 +209,7 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
         if card_type_val == CardType.HERO and hero_power_id:
             # name
             cur.execute(
-                """SELECT (m_name)."zhCN" FROM card_asset_data
+                """SELECT (m_name ->> 'zhCN') FROM card_asset_data
                    WHERE m_id = %s AND version_id = %s""",
                 (hero_power_id, version_id),
             )
@@ -225,7 +225,7 @@ def get_card_detail(dbf_id: int, version_id: int | None = Query(None)):
             hp_cost = hp_cost_row[0] if hp_cost_row else 0
             # html_text
             cur.execute(
-                """SELECT (html_text)."zhCN" FROM card_text
+                """SELECT (html_text ->> 'zhCN') FROM card_text
                    WHERE dbf_id = %s AND version_id = %s""",
                 (hero_power_id, version_id),
             )

@@ -26,8 +26,8 @@ CREATE TABLE card_locale (
 
 | 旧 | 新 |
 |----|----|
-| `card_locale.name WHERE locale = 'zhCN'` | `(card_raw.name)."zhCN"` |
-| `card_locale.name WHERE locale = 'enUS'` | `(card_raw.name)."enUS"` |
+| `card_locale.name WHERE locale = 'zhCN'` | `card_raw.name ->> 'zhCN'` |
+| `card_locale.name WHERE locale = 'enUS'` | `card_raw.name ->> 'enUS'` |
 | `card_locale.short_name` | `(card_raw.short_name).*` |
 | `card_locale.flavor_text` | `(card_raw.flavor_text).*` |
 | `card_locale.how_to_get` | `(card_raw.how_to_get).*` |

@@ -21,7 +21,8 @@ name, short_name, flavor_text, how_to_get)`——**每卡 14 行**（一 locale
 - card_text 四个文本列（raw/html/plain/export）locale_text 化；
 - card_locale 表与管线移除（spec 存档带已废弃横幅）；
 - 查询侧语言筛选走点路径 `(cr.name)."zhCN"`（搜索 SQL 适配
-  cl_zh/ct_zh 列名 → 点路径）。
+  cl_zh/ct_zh 列名 → 点路径；2026-08-23 起查询侧唯一写法改为
+  `->>` 操作符，见 2026-08-23-locale-text-arrow-operator）。
 
 ## Alternatives considered
 
@@ -39,7 +40,10 @@ name, short_name, flavor_text, how_to_get)`——**每卡 14 行**（一 locale
   composite type」节）——dump/restore 走 `pg_dump --format=custom` 或
   从原始源重导；
 - **JSONB 序列化连锁**：复合列进 JSONB 时变字符串，恢复代码须兼容；
-- **查询引号纪律**：`(col)."zhCN"` 字段名必须双引号（折叠小写即报错）。
+- **查询引号纪律**：点路径 `(col)."zhCN"` 字段名必须双引号（折叠小写即报错）
+  ——2026-08-23 起由 `col ->> 'zhCN'` 操作符消除（决策见
+  2026-08-23-locale-text-arrow-operator；点路径仅存于 locale_get CASE 分支与
+  GIN 表达式索引定义）。
 
 换来的是：单表直查、语言筛选点路径、列数不随 locale 膨胀、14 行/卡
 的行数膨胀消失。

@@ -21,7 +21,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name)."zhCN"    AS name,
+        (cr.m_name ->> 'zhCN')    AS name,
 
         -- 分类 (父英雄)
         CASE
@@ -49,7 +49,7 @@ BEGIN
         ), '<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族 (父英雄)
-        (SELECT string_agg('<span class="rc rc-' || (te.label)."zhCN" || '">' || (te.label)."zhCN" || '</span>', ''
+        (SELECT string_agg('<span class="rc rc-' || (te.label ->> 'zhCN') || '">' || (te.label ->> 'zhCN') || '</span>', ''
                            ORDER BY COALESCE(cr_sort.sort_order, 999), te.value)
          FROM card_tag ct_banned
          JOIN tag_enum te ON te.enum_class = 'TAG_RACE'
@@ -67,32 +67,32 @@ BEGIN
         COALESCE(t_duos_armor.value, 0),
 
         -- 技能 = 父英雄技能牌 → 名字
-        (cr_hp.m_name)."zhCN",
+        (cr_hp.m_name ->> 'zhCN'),
 
         -- 费用 = 父英雄技能牌 → tag 48
         COALESCE(t_hp_cost.value, 0),
 
         -- 描述 = 父英雄技能牌 → plain_text + 升级后技能
         CONCAT(
-            COALESCE((ct_hp.plain_text)."zhCN", ''),
+            COALESCE((ct_hp.plain_text ->> 'zhCN'), ''),
             CASE
                 WHEN t_hover.value IS NOT NULL AND t_hover.value > 0 THEN
                     CONCAT(
                         E'\n',
-                        COALESCE((cr_hover.m_name)."zhCN", ''),
+                        COALESCE((cr_hover.m_name ->> 'zhCN'), ''),
                         ' / ',
                         COALESCE(t_hover_cost.value, 0), '费',
                         ' / ',
-                        COALESCE((ct_hover.plain_text)."zhCN", '')
+                        COALESCE((ct_hover.plain_text ->> 'zhCN'), '')
                     )
                 WHEN t_th_hp.value IS NOT NULL AND t_th_hp.value > 0 THEN
                     CONCAT(
                         E'\n',
-                        COALESCE((cr_th_hp.m_name)."zhCN", ''),
+                        COALESCE((cr_th_hp.m_name ->> 'zhCN'), ''),
                         ' / ',
                         COALESCE(t_th_hp_cost.value, 0), '费',
                         ' / ',
-                        COALESCE((ct_th_hp.plain_text)."zhCN", '')
+                        COALESCE((ct_th_hp.plain_text ->> 'zhCN'), '')
                     )
                 ELSE ''
             END

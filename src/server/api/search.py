@@ -534,7 +534,7 @@ async def cards_search(request: Request):
 
     # 避免关联子查询（每条一行 PK lookup × 320 分区 = 极慢）
     sql = f"""
-        SELECT cr.m_id, (cr.m_name)."zhCN" AS name
+        SELECT cr.m_id, (cr.m_name ->> 'zhCN') AS name
         FROM card_asset_data cr
         {all_join_sql}
         WHERE {where}

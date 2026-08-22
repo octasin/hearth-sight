@@ -181,7 +181,7 @@ dict(zip(LOCALES, row[3]))  # → {'enUS': 'Fireball', ..., 'zhCN': '火球术'}
 **规则**：任何从 PG 读 locale_text 列并用 `SELECT *` 的代码，必须在 connect 后立即 `register_composite`。也可以通过指定列名 + 显式展开来规避：
 
 ```sql
-SELECT m_id, (m_name)."enUS", (m_name)."zhCN", ... FROM card_asset_data
+SELECT m_id, m_name ->> 'enUS', m_name ->> 'zhCN', ... FROM card_asset_data
 ```
 
 ### COPY FROM CSV 不支持 composite type
@@ -192,21 +192,26 @@ SELECT m_id, (m_name)."enUS", (m_name)."zhCN", ... FROM card_asset_data
 
 **教训**：含 composite type 的表不要走 CSV dump/restore。要么用 `pg_dump --format=custom`，要么从原始数据源重新导入。我们这个案例中从 XML/dbf 重导比从 CSV 恢复更快且更可靠。
 
-### SQL 手查按语言筛选：(col)."zhCN"（字段名必须带引号）
+### SQL 手查按语言筛选：label ->> 'zhCN'（操作符，jsonb 同构）
 
 **场景**：psql / SQL 手查按中文筛选 locale_text 列（如 tag_enum.label）。
 
-- 精确按语言查：`(label)."zhCN" LIKE '%英雄%'`。字段名**必须双引号**——SQL 把
-  未加引号的 `zhCN` 折叠成小写，报 `在数据类型 locale_text 中未找到字段 "zhcn"`
-  （2026-08-20 实测）。类型唯一定义在 `sql/types/locale_text.sql`（14 语言全
-  text，DDL 里字段名本就全部带引号）——查询侧同样要引号。
+- **标准写法（2026-08-23 起全仓唯一）**：`label ->> 'zhCN' LIKE '%英雄%'`——
+  locale_get 操作符（`sql/functions/locale_get.sql`），
+  与 jsonb `->>` 同构：单引号 locale、免括号、未知 locale 返回 NULL。生产代码
+  同此写法，verify_repo 门禁 check_locale_dot_paths 拦截点路径回潮。
+- 历史判例（点路径时代，写法已废）：`(label)."zhCN"` 字段名必须双引号——
+  未加引号被折叠小写报 `在数据类型 locale_text 中未找到字段 "zhcn"`
+  （2026-08-20 实测），单引号则成字符串字面量（2026-08-22 实发）。字段名
+  小写化方案实测为陷阱反转（按外部惯例写 `"zhCN"` 照炸）被否，改操作符消除
+  （decision 2026-08-23-locale-text-arrow-operator）。
 - 裸 `label LIKE ...` 报 `操作符不存在: locale_text ~~ unknown`；`label::text
   LIKE` 能跑，但匹配的是全 14 语言打包串（搜 `Hero` 同样命中），只能当全局
   模糊搜索用。
 
 ```sql
-SELECT value, (label)."zhCN" FROM tag_enum
-WHERE enum_class='TAG_CARDTYPE' AND (label)."zhCN" LIKE '%英雄%';
+SELECT value, label ->> 'zhCN' FROM tag_enum
+WHERE enum_class='TAG_CARDTYPE' AND label ->> 'zhCN' LIKE '%英雄%';
 -- 3|英雄  10|英雄技能  24|英雄伙伴
 ```
 

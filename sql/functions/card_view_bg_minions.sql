@@ -22,7 +22,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name)."zhCN"    AS name,
+        (cr.m_name ->> 'zhCN')    AS name,
 
         -- 分类: 3166 双打专属 / 3167 双打禁用
         CASE
@@ -33,14 +33,14 @@ BEGIN
 
         -- 种族: 主种族 t200 + card_race 第二种族
         (SELECT string_agg('<span class="rc rc-' || lbl || '">' || lbl || '</span>', '' ORDER BY ord, srt, rid) FROM (
-            SELECT (te_r.label)."zhCN" AS lbl,
+            SELECT (te_r.label ->> 'zhCN') AS lbl,
                    0 AS ord, COALESCE(cr_sort.sort_order, 999) AS srt, te_r.value AS rid
             FROM tag_enum te_r
             LEFT JOIN card_race cr_sort ON cr_sort.race_id = te_r.value
             WHERE te_r.enum_class = 'TAG_RACE' AND te_r.variant = 's_raceNames'
               AND te_r.value = COALESCE(t_race.value, -1) AND t_race.value > 0
             UNION ALL
-            SELECT (te_r2.label)."zhCN" AS lbl,
+            SELECT (te_r2.label ->> 'zhCN') AS lbl,
                    0 AS ord, COALESCE(cr2.sort_order, 999) AS srt, te_r2.value AS rid
             FROM card_race cr_base
             JOIN card_tag ct_r2 ON ct_r2.version_id = p_version_id
@@ -72,7 +72,7 @@ BEGIN
         ), '<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族: 4 个 enum_set tag
-        (SELECT string_agg('<span class="rc rc-' || (te.label)."zhCN" || '">' || (te.label)."zhCN" || '</span>', ''
+        (SELECT string_agg('<span class="rc rc-' || (te.label ->> 'zhCN') || '">' || (te.label ->> 'zhCN') || '</span>', ''
                            ORDER BY COALESCE(cr_sort.sort_order, 999), te.value)
          FROM card_tag ct_banned
          JOIN tag_enum te ON te.enum_class = 'TAG_RACE'
@@ -95,8 +95,8 @@ BEGIN
             ELSE '🚫'
         END,
 
-        (ct.plain_text)."zhCN",
-        (ct_golden.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN'),
+        (ct_golden.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

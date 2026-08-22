@@ -29,10 +29,10 @@ def _build_fulltext(
     value = cond["value"]
     like = params.bind(f"%{value}%")
     parts = [
-        f'(cr.m_name)."zhCN" ILIKE %({like})s',
-        f'(cr.m_name)."enUS" ILIKE %({like})s',
-        f'(ct.plain_text)."zhCN" ILIKE %({like})s',
-        f'(ct.plain_text)."enUS" ILIKE %({like})s',
+        f"(cr.m_name ->> 'zhCN') ILIKE %({like})s",
+        f"(cr.m_name ->> 'enUS') ILIKE %({like})s",
+        f"(ct.plain_text ->> 'zhCN') ILIKE %({like})s",
+        f"(ct.plain_text ->> 'enUS') ILIKE %({like})s",
         f"cr.m_noteminiguid ILIKE %({like})s",
     ]
     if value.isdigit() or (value.startswith("-") and value[1:].isdigit()):
@@ -86,7 +86,7 @@ def _build_card_asset_locale_string(
         group_sqls: list[str] = []
         for atom in atom_group:
             parts = [
-                _string_match(atom["format"], atom["value"], f'({col_prefix})."{loc}"', params)
+                _string_match(atom["format"], atom["value"], f"({col_prefix} ->> '{loc}')", params)
                 for loc in locales
             ]
             locale_sql = _join_or(parts)

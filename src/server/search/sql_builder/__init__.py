@@ -358,7 +358,7 @@ def _order_expr(
     if ct == "card_asset.string":
         return f"cr.{resolved.db_column} {direction} NULLS LAST", []
     if ct == "card_asset.locale_string":
-        return f'(cr.{resolved.db_column})."zhCN" {direction} NULLS LAST', []
+        return f"(cr.{resolved.db_column} ->> 'zhCN') {direction} NULLS LAST", []
 
     # ── tag 值（number / enum / boolean / tag_raw）──
     if ct in ("tag.number", "tag_raw.number", "tag.enum", "tag.boolean"):
@@ -372,7 +372,7 @@ def _order_expr(
 
     # ── 描述文本 ──
     if ct == "special.plain_text":
-        return f'(ct.plain_text)."zhCN" {direction} NULLS LAST', [
+        return f"(ct.plain_text ->> 'zhCN') {direction} NULLS LAST", [
             "LEFT JOIN card_text ct ON cr.version_id = ct.version_id "
             "AND cr.m_id = ct.dbf_id",
         ]

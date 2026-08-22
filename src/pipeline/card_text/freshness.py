@@ -202,7 +202,7 @@ def text_revision(conn, version_id: int) -> str | None:
     """
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT md5(string_agg(dbf_id::text || ':' || (export_text)."zhCN", '|' ORDER BY dbf_id))
+            SELECT md5(string_agg(dbf_id::text || ':' || (export_text ->> 'zhCN'), '|' ORDER BY dbf_id))
             FROM card_text WHERE version_id = %s
         """, (version_id,))
         row = cur.fetchone()

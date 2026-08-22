@@ -20,7 +20,7 @@ BEGIN
     IF v_multi > 0 THEN
         FOR i IN 0..31 LOOP
             IF ((v_multi >> i) & 1) = 1 THEN
-                SELECT (t.label)."zhCN" INTO label
+                SELECT (t.label ->> 'zhCN') INTO label
                 FROM tag_enum t
                 WHERE t.enum_class = 'TAG_CLASS'
                   AND t.variant    = 's_classNames'
@@ -31,7 +31,7 @@ BEGIN
             END IF;
         END LOOP;
     ELSIF v_class > 0 THEN
-        SELECT (t.label)."zhCN" INTO label
+        SELECT (t.label ->> 'zhCN') INTO label
         FROM tag_enum t
         WHERE t.enum_class = 'TAG_CLASS'
           AND t.variant    = 's_classNames'

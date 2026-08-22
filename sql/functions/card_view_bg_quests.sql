@@ -29,7 +29,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name)."zhCN"    AS name,
+        (cr.m_name ->> 'zhCN')    AS name,
 
         -- 种族池: 12 个 boolean tag，按 card_race.sort_order 排序
         COALESCE(NULLIF(
@@ -50,7 +50,7 @@ BEGIN
         ), '<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族: 4 个 enum_set tag，按 card_race.sort_order 排序
-        (SELECT string_agg('<span class="rc rc-' || (te.label)."zhCN" || '">' || (te.label)."zhCN" || '</span>', ''
+        (SELECT string_agg('<span class="rc rc-' || (te.label ->> 'zhCN') || '">' || (te.label ->> 'zhCN') || '</span>', ''
                            ORDER BY COALESCE(cr_sort.sort_order, 999), te.value)
          FROM card_tag ct_banned
          JOIN tag_enum te ON te.enum_class = 'TAG_RACE'
@@ -79,7 +79,7 @@ BEGIN
         CASE WHEN t_ban_2645.value IS NOT NULL THEN t_ban_2645.value || '%' ELSE '' END,  -- 龙 sort 8
         CASE WHEN t_ban_2648.value IS NOT NULL THEN t_ban_2648.value || '%' ELSE '' END,  -- 海盗 sort 11
 
-        (ct.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

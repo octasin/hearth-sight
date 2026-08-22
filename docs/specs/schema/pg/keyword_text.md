@@ -42,4 +42,4 @@ CREATE TABLE keyword_text (
 | web 搜索 | 启动时加载全表构造 `{name: tag_id}` 反向映射，`关键字:嘲讽` → tag_id → `= ANY(keywords)` |
 | web 详情面板 | 实时求值 keyword 列表后，批量查 `name`（徽章显示）、`text`（tooltip 正文）、`ref_text`（被引用时简版） |
 | web 搜索 | 关键字筛选（`关键字:嘲讽`） |
-| web 详情面板 | 关键字 tooltip 文本渲染。当前语言取 `(text)."zhCN"` / `(ref_text)."zhCN"`，多语言时切换 locale field |
+| web 详情面板 | 关键字 tooltip 文本渲染。当前语言取 `text ->> 'zhCN'` / `ref_text ->> 'zhCN'`，多语言时切换 locale field |

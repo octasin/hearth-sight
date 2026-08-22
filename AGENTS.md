@@ -9,6 +9,7 @@
 | 任何工作开始 | `TODO.md` — 工作面板（**生成视图，勿手改**）：任务与开放问题一屏概览，详情下钻 `todo/` 卡片 |
 | 写任何文档/记录前 | `docs/AGENTS.md` — docs 树权限矩阵（什么写在哪、何时写、谁校验） |
 | 记决策/踩坑前 | `docs/decisions/README.md` — 记录骨架与规则 |
+| 写任何 SQL（手查或代码） | `docs/notes/pg-pitfalls.md` — PG 访问规范与判例：locale_text 列一律 `col ->> 'zhCN'`（操作符），点路径已禁 |
 | 做实验前 | `lab/AGENTS.md` — 实验协议 |
 | 迁移期（P0–P5 未完成前） | `docs/_import/migration-plan-v1.md` — 迁移计划、工作流与开放问题 |
 

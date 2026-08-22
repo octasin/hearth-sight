@@ -219,6 +219,38 @@ TAG_FLAG_WHITELIST = {
     "src/server/api/tag_cards.py",
 }
 
+# locale_text 点路径门禁（decision 2026-08-23-locale-text-arrow-operator）：
+# 查询侧访问唯一写法 = col ->> 'xx'（locale_get 操作符，jsonb 同构）。点路径
+# (col)."zhCN" 双引号陷阱（小写折叠/单引号误用判例见 pg-pitfalls）在替换后
+# 禁止回潮。白名单 = 唯一定义点（CASE 分支即引号纪律所在地）与 GIN 表达式
+# 索引定义（内联后表达式树等价、重建 322 分区成本 > 纯文本统一收益）。
+LOCALE_DOT_PATH_RE = re.compile(
+    r'\(\w+(?:\.\w+)*\)\."(?:enUS|deDE|esES|esMX|frFR|itIT|jaJP|koKR|plPL|ptBR|ruRU|thTH|zhCN|zhTW)"')
+LOCALE_DOT_PATH_WHITELIST = {
+    "sql/functions/locale_get.sql",
+    "src/pipeline/card_asset_data/main.py",
+    "scripts/verify_repo.py",  # 门禁定义自身含被禁模式文本（与 locale_get CASE 分支同构）
+}
+
+
+def check_locale_dot_paths(root: Path) -> list[str]:
+    errors: list[str] = []
+    for base in ("src", "sql", "scripts", "tests"):
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for path in sorted(base_dir.rglob("*.py")) + sorted(base_dir.rglob("*.sql")):
+            rel = path.relative_to(root).as_posix()
+            if rel in LOCALE_DOT_PATH_WHITELIST:
+                continue
+            for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if LOCALE_DOT_PATH_RE.search(line):
+                    errors.append(
+                        f"{rel}:{i}: locale_text 点路径回潮——查询访问唯一写法 col ->> 'xx'"
+                        f"（sql/functions/locale_get.sql；白名单外新增需改 decision）"
+                    )
+    return errors
+
 
 def check_tag_flag_conditions(root: Path) -> list[str]:
     errors: list[str] = []
@@ -426,6 +458,8 @@ def main() -> int:
     for e in check_logs_hygiene(root):
         errors.append(f"FAIL {e}")
     for e in check_tag_flag_conditions(root):
+        errors.append(f"FAIL {e}")
+    for e in check_locale_dot_paths(root):
         errors.append(f"FAIL {e}")
 
     # 3. specs 覆盖率 + 新鲜度报告

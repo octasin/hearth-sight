@@ -17,14 +17,14 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name)."zhCN",
+        (cr.m_name ->> 'zhCN'),
 
         COALESCE(t1735.value, 0),
         COALESCE(t1440.value, 0),
         CASE WHEN COALESCE(t202.value, 0) = 4 THEN COALESCE(t47.value, 0) END,
         CASE WHEN COALESCE(t202.value, 0) = 4 THEN COALESCE(t45.value, 0) END,
 
-        (ct.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

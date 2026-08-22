@@ -52,9 +52,9 @@ CREATE TYPE locale_text AS (
 -- SQL 字面量构造
 ROW('Fireball','Feuerball','Bola de fuego',...,'火球術')::locale_text
 
--- 提取单个 locale
-SELECT (name)."zhCN" FROM card_raw;
-SELECT (name)."enUS" FROM card_raw;
+-- 提取单个 locale（标准写法：locale_get 操作符，sql/functions/locale_get.sql）
+SELECT name ->> 'zhCN' FROM card_raw;
+SELECT name ->> 'enUS' FROM card_raw;
 ```
 
 ## 使用此类型的表

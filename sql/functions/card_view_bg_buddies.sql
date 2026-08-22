@@ -22,7 +22,7 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name)."zhCN",
+        (cr.m_name ->> 'zhCN'),
 
         -- 分类: 来自英雄的 3166/3167
         CASE
@@ -32,8 +32,8 @@ BEGIN
         END,
 
         -- 随从类型: tag 200 → enum
-        CASE WHEN (te_race.label)."zhCN" IS NOT NULL AND (te_race.label)."zhCN" != ''
-            THEN '<span class="rc rc-' || (te_race.label)."zhCN" || '">' || (te_race.label)."zhCN" || '</span>'
+        CASE WHEN (te_race.label ->> 'zhCN') IS NOT NULL AND (te_race.label ->> 'zhCN') != ''
+            THEN '<span class="rc rc-' || (te_race.label ->> 'zhCN') || '">' || (te_race.label ->> 'zhCN') || '</span>'
             ELSE '' END,
 
         -- 种族池: 来自英雄
@@ -53,7 +53,7 @@ BEGIN
         ),''),'<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族: 来自英雄
-        (SELECT string_agg('<span class="rc rc-'||(te.label)."zhCN"||'">'||(te.label)."zhCN"||'</span>',''
+        (SELECT string_agg('<span class="rc rc-'||(te.label ->> 'zhCN')||'">'||(te.label ->> 'zhCN')||'</span>',''
             ORDER BY COALESCE(crs.sort_order,999),te.value)
          FROM card_tag ctb JOIN tag_enum te ON te.enum_class='TAG_RACE' AND te.variant='s_raceNames' AND te.value=ctb.value
          LEFT JOIN card_race crs ON crs.race_id=te.value
@@ -70,8 +70,8 @@ BEGIN
             ELSE '🚫'
         END,
 
-        (ct.plain_text)."zhCN",
-        (ct_golden.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN'),
+        (ct_golden.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

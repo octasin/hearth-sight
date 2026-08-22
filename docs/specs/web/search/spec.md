@@ -383,7 +383,7 @@ locale 代码大小写不敏感，但必须匹配 PG `locale_text` 复合类型�
 | `tag.number` / `tag_raw.number` | LEFT JOIN card_tag | `{alias}.value` |
 | `tag.enum` | LEFT JOIN card_tag，按枚举值排序 | `{alias}.value` |
 | `tag.boolean` | LEFT JOIN card_tag，0/1 排序 | `{alias}.value` |
-| `special.plain_text` | LEFT JOIN card_text，zhCN 字典序 | `(ct.plain_text)."zhCN"` |
+| `special.plain_text` | LEFT JOIN card_text，zhCN 字典序 | `(ct.plain_text ->> 'zhCN')` |
 | `special.set` | LEFT JOIN card_set + set_registry | `release_order, set_id` |
 | `special.race` | LEFT JOIN card_tag(tag 200) + card_race | `sort_order, race_id` |
 

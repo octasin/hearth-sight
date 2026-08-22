@@ -44,7 +44,7 @@ class TagEnum:
 
     def _load(self) -> None:
         """从 PG 全量加载 tag_enum，构建双向索引。"""
-        locale_cols = ", ".join(f'(label)."{loc}"' for loc in LOCALES)
+        locale_cols = ", ".join(f"(label ->> '{loc}')" for loc in LOCALES)
         conn = connect()
         try:
             cur = conn.cursor()

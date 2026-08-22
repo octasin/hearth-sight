@@ -40,10 +40,10 @@ _handlers = {
 
 ```sql
 (
-  (cr.m_name)."zhCN" ILIKE %(p)s
-  OR (cr.m_name)."enUS" ILIKE %(p)s
-  OR (ct.plain_text)."zhCN" ILIKE %(p)s
-  OR (ct.plain_text)."enUS" ILIKE %(p)s
+  (cr.m_name ->> 'zhCN') ILIKE %(p)s
+  OR (cr.m_name ->> 'enUS') ILIKE %(p)s
+  OR (ct.plain_text ->> 'zhCN') ILIKE %(p)s
+  OR (ct.plain_text ->> 'enUS') ILIKE %(p)s
   OR cr.m_noteminiguid ILIKE %(p_guid)s
   [OR cr.m_id = %(p_dbf)s]  -- 仅当 value.isdigit()
 )

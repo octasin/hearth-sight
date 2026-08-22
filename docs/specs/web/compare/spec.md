@@ -192,10 +192,10 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
      SELECT t.dbf_id FROM card_text t JOIN both b ON b.m_id = t.dbf_id
      WHERE t.version_id IN (:from, :to)
      GROUP BY t.dbf_id
-     HAVING MIN((t.raw_text)."zhCN") IS DISTINCT FROM MAX((t.raw_text)."zhCN")
-         OR MIN((t.html_text)."zhCN") IS DISTINCT FROM MAX((t.html_text)."zhCN")
-         OR MIN((t.plain_text)."zhCN") IS DISTINCT FROM MAX((t.plain_text)."zhCN")
-         OR MIN((t.export_text)."zhCN") IS DISTINCT FROM MAX((t.export_text)."zhCN")
+     HAVING MIN((t.raw_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.raw_text ->> 'zhCN'))
+         OR MIN((t.html_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.html_text ->> 'zhCN'))
+         OR MIN((t.plain_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.plain_text ->> 'zhCN'))
+         OR MIN((t.export_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.export_text ->> 'zhCN'))
          OR MIN(t.text_builder_type) IS DISTINCT FROM MAX(t.text_builder_type)
 
    asset 变化（动态列，整行 JSONB 比较）：

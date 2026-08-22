@@ -18,7 +18,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name)."zhCN"    AS name,
+        (cr.m_name ->> 'zhCN')    AS name,
 
         -- 分类: 3166 双打专属 / 3167 双打禁用
         CASE
@@ -46,7 +46,7 @@ BEGIN
         ), '<span class="rc rc-中立">中立</span>'),
 
         -- 禁用种族池: 4 个 enum_set tag
-        (SELECT string_agg('<span class="rc rc-' || (te.label)."zhCN" || '">' || (te.label)."zhCN" || '</span>', ''
+        (SELECT string_agg('<span class="rc rc-' || (te.label ->> 'zhCN') || '">' || (te.label ->> 'zhCN') || '</span>', ''
                            ORDER BY COALESCE(cr_sort.sort_order, 999), te.value)
          FROM card_tag ct_banned
          JOIN tag_enum te ON te.enum_class = 'TAG_RACE'
@@ -60,7 +60,7 @@ BEGIN
 
         COALESCE(t_tech.value, 0),
         COALESCE(t_cost.value, 0),
-        (ct.plain_text)."zhCN"
+        (ct.plain_text ->> 'zhCN')
 
     FROM card_asset_data cr
 

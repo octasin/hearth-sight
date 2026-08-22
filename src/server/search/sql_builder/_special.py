@@ -410,7 +410,7 @@ def _build_special_plain_text(
         group_sqls: list[str] = []
         for atom in atom_group:
             parts = [
-                _string_match(atom["format"], atom["value"], f'(ct.plain_text)."{loc}"', params)
+                _string_match(atom["format"], atom["value"], f"(ct.plain_text ->> '{loc}')", params)
                 for loc in locales
             ]
             locale_sql = _join_or(parts)
