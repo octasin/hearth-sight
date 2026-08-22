@@ -58,7 +58,7 @@ def _load_names(cur, dbf_ids: list[int], version_id: int) -> dict[int, str]:
     if not dbf_ids:
         return {}
     cur.execute(
-        "SELECT m_id, (m_name ->> 'zhCN') FROM card_asset_data"
+        "SELECT m_id, m_name ->> 'zhCN' FROM card_asset_data"
         " WHERE version_id = %s AND m_id = ANY(%s)",
         (version_id, dbf_ids),
     )

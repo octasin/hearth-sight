@@ -69,7 +69,10 @@ tag_enum/keyword_text…）× 14 locale，视图爆炸；且消费 SQL 逐视图
 必须保持 `LANGUAGE sql` + `IMMUTABLE`，改 plpgsql 即退化为逐行真调用且
 表达式索引失配**（写进部署源头注释）；apply_sql_functions 按函数定义 diff
 分类，操作符被单独删除时不自动重建（接受，操作符无单独 drift 场景）；
-`||` 拼接等优先级敏感上下文必须给操作符加外括号（替换统一带括号形态）。
+`||` 拼接链中**左邻 `||` 的项必须加括号**（`'a' || x ->> 'l'` 左结合
+先算 `'a' || x` 报类型错；右邻安全）——其余上下文（SELECT 项、ILIKE、
+函数实参、IS NOT NULL、ORDER BY）裸写，与 pg-pitfalls 规范示例一致
+（2026-08-23 同日收紧：初版防御性全带括号，用户复核后改为仅必要处）。
 
 参照背书：dsh 根 AGENTS.md「Defensive patterns」节（一句话索引 + 细则下沉
 到专门文件）与 doc-sync 机械门禁；pika START_HERE→AGENT_INSTALL 索引下沉

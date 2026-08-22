@@ -35,8 +35,8 @@ def load_caches(cur) -> None:
     )
 
     # tag_enum
-    cur.execute("""SELECT variant, value, (label ->> 'zhCN')
-                   FROM tag_enum WHERE (label ->> 'zhCN') IS NOT NULL""")
+    cur.execute("""SELECT variant, value, label ->> 'zhCN'
+                   FROM tag_enum WHERE label ->> 'zhCN' IS NOT NULL""")
     for row in cur.fetchall():
         _enum_labels.setdefault(row[0], {})[row[1]] = row[2]
 

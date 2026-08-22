@@ -17,7 +17,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name ->> 'zhCN')    AS name,
+        cr.m_name ->> 'zhCN'    AS name,
 
         -- 种族池: 12 个 boolean tag
         COALESCE(NULLIF(
@@ -52,7 +52,7 @@ BEGIN
 
         t_weight.value,    -- 刷出权重[>6k] = tag3017
         t_low_weight.value, -- 刷出权重[<6k] = tag3059
-        (ct.plain_text ->> 'zhCN')
+        ct.plain_text ->> 'zhCN'
 
     FROM card_asset_data cr
 

@@ -13,9 +13,9 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name ->> 'zhCN'),
+        cr.m_name ->> 'zhCN',
 
-        CASE WHEN (te_rarity.label ->> 'zhCN') IS NOT NULL AND (te_rarity.label ->> 'zhCN') != ''
+        CASE WHEN te_rarity.label ->> 'zhCN' IS NOT NULL AND te_rarity.label ->> 'zhCN' != ''
             THEN '<span class="rarity-chip rarity-' || (te_rarity.label ->> 'zhCN') || '">' || (te_rarity.label ->> 'zhCN') || '</span>'
             ELSE '' END
 

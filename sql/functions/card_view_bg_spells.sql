@@ -18,7 +18,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name ->> 'zhCN')    AS name,
+        cr.m_name ->> 'zhCN'    AS name,
 
         -- 分类: 3166 双打专属 / 3167 双打禁用
         CASE
@@ -60,7 +60,7 @@ BEGIN
 
         COALESCE(t_tech.value, 0),
         COALESCE(t_cost.value, 0),
-        (ct.plain_text ->> 'zhCN')
+        ct.plain_text ->> 'zhCN'
 
     FROM card_asset_data cr
 

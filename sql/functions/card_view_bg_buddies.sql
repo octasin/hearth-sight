@@ -22,7 +22,7 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name ->> 'zhCN'),
+        cr.m_name ->> 'zhCN',
 
         -- 分类: 来自英雄的 3166/3167
         CASE
@@ -32,7 +32,7 @@ BEGIN
         END,
 
         -- 随从类型: tag 200 → enum
-        CASE WHEN (te_race.label ->> 'zhCN') IS NOT NULL AND (te_race.label ->> 'zhCN') != ''
+        CASE WHEN te_race.label ->> 'zhCN' IS NOT NULL AND te_race.label ->> 'zhCN' != ''
             THEN '<span class="rc rc-' || (te_race.label ->> 'zhCN') || '">' || (te_race.label ->> 'zhCN') || '</span>'
             ELSE '' END,
 
@@ -70,8 +70,8 @@ BEGIN
             ELSE '🚫'
         END,
 
-        (ct.plain_text ->> 'zhCN'),
-        (ct_golden.plain_text ->> 'zhCN')
+        ct.plain_text ->> 'zhCN',
+        ct_golden.plain_text ->> 'zhCN'
 
     FROM card_asset_data cr
 

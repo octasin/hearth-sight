@@ -38,7 +38,7 @@ BEGIN
 
     -- 翻译 + 按 card_race.sort_order 排序（-1 排末尾）
     FOR rec IN
-        SELECT (te.label ->> 'zhCN') AS lbl
+        SELECT te.label ->> 'zhCN' AS lbl
         FROM unnest(race_ids) AS rid
         JOIN tag_enum te ON te.enum_class = 'TAG_RACE' AND te.variant = 's_raceNames' AND te.value = rid
         LEFT JOIN card_race cr ON cr.race_id = rid

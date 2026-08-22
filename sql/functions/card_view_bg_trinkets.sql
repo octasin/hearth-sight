@@ -18,7 +18,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name ->> 'zhCN')    AS name,
+        cr.m_name ->> 'zhCN'    AS name,
 
         -- 种族池
         COALESCE(NULLIF(
@@ -52,7 +52,7 @@ BEGIN
            AND ct_banned.value > 0),
 
         -- 类型: tag 1635 → tag_enum 'TAG_SPELL_SCHOOL' 's_spellSchoolNames'
-        CASE (te_type.label ->> 'zhCN')
+        CASE te_type.label ->> 'zhCN'
             WHEN '小型' THEN '<span class="type-chip type-small">小型</span>'
             WHEN '大型' THEN '<span class="type-chip type-large">大型</span>'
             ELSE ''
@@ -66,7 +66,7 @@ BEGIN
         ),
 
         t3524.value,
-        (ct.plain_text ->> 'zhCN')
+        ct.plain_text ->> 'zhCN'
 
     FROM card_asset_data cr
 

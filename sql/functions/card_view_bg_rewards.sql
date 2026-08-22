@@ -27,7 +27,7 @@ BEGIN
     SELECT
         cr.m_id               AS dbf_id,
         cr.m_noteminiguid     AS guid,
-        (cr.m_name ->> 'zhCN')    AS name,
+        cr.m_name ->> 'zhCN'    AS name,
 
         -- 种族池: 12 个 boolean tag，按 card_race.sort_order 排序
         COALESCE(NULLIF(
@@ -75,7 +75,7 @@ BEGIN
         CASE WHEN t_ban_2645.value IS NOT NULL THEN t_ban_2645.value || '%' ELSE '' END,  -- 龙
         CASE WHEN t_ban_2648.value IS NOT NULL THEN t_ban_2648.value || '%' ELSE '' END,  -- 海盗
 
-        (ct.plain_text ->> 'zhCN')
+        ct.plain_text ->> 'zhCN'
 
     FROM card_asset_data cr
 

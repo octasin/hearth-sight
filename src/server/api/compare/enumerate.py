@@ -75,10 +75,10 @@ def _modified_ids(cur, both_ids: set[int], from_id: int, to_id: int) -> set[int]
         """SELECT t.dbf_id FROM card_text t
            WHERE t.version_id IN (%(from)s, %(to)s) AND t.dbf_id = ANY(%(both)s)
            GROUP BY t.dbf_id
-           HAVING MIN((t.raw_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.raw_text ->> 'zhCN'))
-               OR MIN((t.html_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.html_text ->> 'zhCN'))
-               OR MIN((t.plain_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.plain_text ->> 'zhCN'))
-               OR MIN((t.export_text ->> 'zhCN')) IS DISTINCT FROM MAX((t.export_text ->> 'zhCN'))
+           HAVING MIN(t.raw_text ->> 'zhCN') IS DISTINCT FROM MAX(t.raw_text ->> 'zhCN')
+               OR MIN(t.html_text ->> 'zhCN') IS DISTINCT FROM MAX(t.html_text ->> 'zhCN')
+               OR MIN(t.plain_text ->> 'zhCN') IS DISTINCT FROM MAX(t.plain_text ->> 'zhCN')
+               OR MIN(t.export_text ->> 'zhCN') IS DISTINCT FROM MAX(t.export_text ->> 'zhCN')
                OR MIN(t.text_builder_type) IS DISTINCT FROM MAX(t.text_builder_type)""",
         params,
     )

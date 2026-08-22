@@ -17,7 +17,7 @@ def _show_queue(ids):
         conn = connect()
         cur = conn.cursor()
         cur.execute(
-            "SELECT m_id, (m_name ->> 'zhCN') FROM card_asset_data WHERE version_id = (SELECT max(id) FROM version) AND m_id = ANY(%s)",
+            "SELECT m_id, m_name ->> 'zhCN' FROM card_asset_data WHERE version_id = (SELECT max(id) FROM version) AND m_id = ANY(%s)",
             (sorted(ids),),
         )
         names = {row[0]: row[1] or "(无中文名)" for row in cur.fetchall()}

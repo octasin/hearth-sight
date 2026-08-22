@@ -105,7 +105,7 @@ def _load_export_texts(conn, version_id, dbf_ids):
         return {}
     with conn.cursor() as cur:
         cur.execute("""
-            SELECT dbf_id, (export_text ->> 'zhCN')
+            SELECT dbf_id, export_text ->> 'zhCN'
             FROM card_text
             WHERE version_id = %s AND dbf_id = ANY(%s)
         """, (version_id, dbf_ids))

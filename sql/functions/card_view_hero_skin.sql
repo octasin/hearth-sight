@@ -15,16 +15,16 @@ BEGIN
     SELECT
         cr.m_id,
         cr.m_noteminiguid,
-        (cr.m_name ->> 'zhCN'),
+        cr.m_name ->> 'zhCN',
 
         CASE WHEN COALESCE(t3564.value, 0) > 0
             THEN '<span class="mythic-chip">神话</span>'
             ELSE '' END,
 
-        CASE WHEN (te_rarity.label ->> 'zhCN') IS NOT NULL AND (te_rarity.label ->> 'zhCN') != ''
+        CASE WHEN te_rarity.label ->> 'zhCN' IS NOT NULL AND te_rarity.label ->> 'zhCN' != ''
             THEN '<span class="rarity-chip rarity-' || (te_rarity.label ->> 'zhCN') || '">' || (te_rarity.label ->> 'zhCN') || '</span>'
             ELSE '' END,
-        CASE WHEN (te_class.label ->> 'zhCN') IS NOT NULL AND (te_class.label ->> 'zhCN') != ''
+        CASE WHEN te_class.label ->> 'zhCN' IS NOT NULL AND te_class.label ->> 'zhCN' != ''
             THEN '<span class="class-chip class-' || (te_class.label ->> 'zhCN') || '">' || (te_class.label ->> 'zhCN') || '</span>'
             ELSE '' END
 

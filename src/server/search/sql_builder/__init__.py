@@ -372,7 +372,7 @@ def _order_expr(
 
     # ── 描述文本 ──
     if ct == "special.plain_text":
-        return f"(ct.plain_text ->> 'zhCN') {direction} NULLS LAST", [
+        return f"ct.plain_text ->> 'zhCN' {direction} NULLS LAST", [
             "LEFT JOIN card_text ct ON cr.version_id = ct.version_id "
             "AND cr.m_id = ct.dbf_id",
         ]

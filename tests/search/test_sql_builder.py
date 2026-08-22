@@ -357,8 +357,8 @@ class TestStringAtom:
 class TestStringMatch:
     def test_substring_binds_wildcards(self):
         p = Params()
-        sql = _string_match("substring", "火球", "(ct.plain_text ->> 'zhCN')", p)
-        assert sql == "(ct.plain_text ->> 'zhCN') ILIKE %(p_1)s"
+        sql = _string_match("substring", "火球", "ct.plain_text ->> 'zhCN'", p)
+        assert sql == "ct.plain_text ->> 'zhCN' ILIKE %(p_1)s"
         assert p.as_dict() == {"p_1": "%火球%"}
 
     def test_exact_no_wildcards(self):

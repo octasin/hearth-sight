@@ -29,10 +29,10 @@ def _build_fulltext(
     value = cond["value"]
     like = params.bind(f"%{value}%")
     parts = [
-        f"(cr.m_name ->> 'zhCN') ILIKE %({like})s",
-        f"(cr.m_name ->> 'enUS') ILIKE %({like})s",
-        f"(ct.plain_text ->> 'zhCN') ILIKE %({like})s",
-        f"(ct.plain_text ->> 'enUS') ILIKE %({like})s",
+        f"cr.m_name ->> 'zhCN' ILIKE %({like})s",
+        f"cr.m_name ->> 'enUS' ILIKE %({like})s",
+        f"ct.plain_text ->> 'zhCN' ILIKE %({like})s",
+        f"ct.plain_text ->> 'enUS' ILIKE %({like})s",
         f"cr.m_noteminiguid ILIKE %({like})s",
     ]
     if value.isdigit() or (value.startswith("-") and value[1:].isdigit()):
