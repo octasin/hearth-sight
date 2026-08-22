@@ -6,6 +6,7 @@ pg_su.local.*
 # IDE 与本地工具状态（.solomd/ 2026-07-09 曾入册，P0 骨架重写时遗失，2026-08-23 恢复）
 .idea/
 .solomd/
+.DS_Store
 
 # Python
 __pycache__/
