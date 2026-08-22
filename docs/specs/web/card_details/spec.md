@@ -14,6 +14,28 @@ DB 查询 ~5ms、FastAPI 框架层 ~65ms——框架开销是无感地板，不�
 DB 才是可感知轴（500ms 级用户就有感觉），优化火力只投 DB。计时代码
 （_timings）属临时需求，测完即删不留生产。
 
+## 模块分层（2026-07-28 定案）
+
+**CardRecord 是对 card 的聚合壳**（用户定性 2026-08-22）：四张源表数据
+聚合成一个对象 + 解析访问器——"有什么"归 record，"怎么摆"归 display。
+
+| 层 | 目录 | 模块 | 职责 |
+|----|------|------|------|
+| 抽象解析（跟着 record） | `record/` | card.py / composite.py / special.py | 按规则/代码从 raw_tags 拼出字段值 |
+| 展示业务（跟着 API） | `display/` | stats.py / identity.py / card_info.py / bg_races.py | label、颜色、条件过滤 |
+
+- record/ 三文件而非 mixin 四拆：composite/special 是 CardRecord 的紧耦合
+  访问器，放一起（mixin 方案被否决，用户原话"我的意思就是 record,
+  special, composite 三个文件"）；`card.py` 避名 `record.record`，
+  `__init__.py` 仅 re-export
+- 三层字段体系：简单字段 = tag_registry 直读；复合字段 = composites.toml
+  sources 规则 → `@resolver`（与 locale_text 复合类型无关，见 glossary
+  消歧）；特殊字段 = special_fields.toml 声明 label/type/aliases + 逻辑在
+  special.py 各自实现
+- **identity 后端全权控制**：前端不感知 category——顺序、颜色由
+  identity.py `CATEGORY_COLORS` 单方面决定，前端按 API 返回顺序渲染
+  （前端 IDENTITY_ORDER 与 CSS 类规则已删）；新增 identity 类别前端零改动
+
 ## API
 
 ### 主端点
@@ -24,7 +46,7 @@ ctx = CardRecord(dbf_id, version_id)
 
 | 端点 | 用途 |
 |------|------|
-| `GET /api/cards/{dbf_id}` | 单卡全数据（最新版本）— 含 asset/data/text/set/tags/stats/identity/diff_tags |
+| `GET /api/cards/{dbf_id}` | 单卡全数据（最新版本）— 含 asset/data/text/set/tags/stats/identity/diff_tags。`?version_id=X` 查指定旧版本；未指定时自动回退到该卡最后存在的版本 |
 | `GET /api/cards/{dbf_id}/diff?from=X&to=Y` | `CardDiff` — 任意两版本的 tag/asset/text/set 全量对比 |
 | `GET /api/cards/{dbf_id}/versions` | 该卡存在的所有版本列表 |
 | `GET /api/cards/{dbf_id}/history` | `build_history()` — 全量版本历史，仅含相邻版本对中有变化的条目 |

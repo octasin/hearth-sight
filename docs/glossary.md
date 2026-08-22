@@ -136,6 +136,14 @@ previous/ 只有变更卡旧图（diff 视图用，**不是档案**，finalize �
 v\<version\>/ 是版本定址的全量归档（游戏更新后**不可重产**）。
 
 ### TRUNCATE 型 / 分区型 / pipeline_meta
+
+### 复合字段 vs 复合类型（消歧）
+同词根两层概念。**复合字段**是字段层：三层字段体系中间层，多个来源按
+composites.toml 的 sources 规则拼装出的虚拟字段（record/composite.py
+`@resolver` 现算，搜索侧同源消费）。**复合类型**指 locale_text（PG 用户
+定义复合类型，一列打包 14 locale，`sql/types/locale_text.sql`）——存储层
+概念，下游代价见 pg-pitfalls。用户定性（2026-08-22）：复合字段的来源
+**不会**用到复合类型列——这个组合在实践中不出现；文档写全称，不裸写"复合"。
 表的三种判新形态：TRUNCATE+INSERT（无版本列，靠 pipeline_meta）/ version_id 分区 /
 meta 表登记 version_name+core_hash。
 
