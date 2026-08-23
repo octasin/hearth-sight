@@ -1,4 +1,9 @@
-"""Tests for InfraModule base class — error sentinel, is_error, error_message, _bubble."""
+"""InfraModule 基类——哨兵机制边界全集。
+
+意图源: docs/specs/infra/base/spec.md（is_error = tuple 且首元素 is 实例哨兵；
+跨模块哨兵互不相认；error_message 非 error 抛 TypeError；_bubble 跨模块转译）。
+legacy 覆盖即标杆（含 () falsy 陷阱与跨模块隔离），原样保留。
+"""
 
 import pytest
 
@@ -43,6 +48,7 @@ class TestIsError:
         assert not self.m.is_error(())
 
     def test_false_for_other_module_error(self):
+        """spec：哨兵按实例隔离——别的模块的错误对本模块只是普通值。"""
         other = InfraModule()
         assert self.m.is_error(other._err("other")) is False
 

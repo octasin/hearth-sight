@@ -1,6 +1,10 @@
-"""Tests for TomlStore — lazy-load + cached_property + touch/save/reload."""
+"""TomlStore——lazy-load 缓存、save/touch/reload 生命周期。
 
-import os
+意图源: docs/specs/web/infra/toml_store/spec.md（被测模块物理在
+src/server/infra/toml_store.py，测试位置随 legacy 原位）。cached_property
+语义经 __dict__ 探针验证（无公开 API 可观察）。
+"""
+
 import tomllib
 from pathlib import Path
 
@@ -53,11 +57,13 @@ class TestSave:
         assert on_disk["key"] == "changed"
         assert not store.dirty
 
-    def test_save_writes_even_when_clean(self, store):
-        """save() always writes — no dirty check."""
-        store.data  # load, dirty = False
+    def test_save_always_writes_even_when_clean(self, store, toml_path):
+        """save 恒写不做 dirty 检查——clean 时也落盘。"""
+        store.data["key"] = "still_changed_in_memory"
+        store.data
         store.save()
-        # No error, no-op skipped; dirty cleared
+        with open(toml_path, "rb") as f:
+            assert tomllib.load(f)["key"] == "still_changed_in_memory"
         assert not store.dirty
 
     def test_save_clears_dirty(self, store):
@@ -66,6 +72,14 @@ class TestSave:
         assert store.dirty
         store.save()
         assert not store.dirty
+
+    def test_save_triggers_load_when_unaccessed(self, store, toml_path):
+        """未访问过 data 时 save 先加载再写（touch 后 save 不丢原内容）。"""
+        store.touch()
+        store.save()
+        with open(toml_path, "rb") as f:
+            on_disk = tomllib.load(f)
+        assert on_disk["key"] == "value"
 
 
 class TestTouch:
@@ -80,7 +94,6 @@ class TestTouch:
         store.data["key"] = "touched"
         store.touch()
         store.save()
-
         with open(toml_path, "rb") as f:
             on_disk = tomllib.load(f)
         assert on_disk["key"] == "touched"
@@ -103,18 +116,6 @@ class TestReload:
         assert store.data["key"] == "external"
 
     def test_reload_when_not_loaded(self, store):
-        """reload() before data access should not raise."""
+        """未加载时 reload 不应抛异常。"""
         store.reload()
-        store.data  # loads fine after reload
-
-
-class TestSaveOnUnloadedData:
-    def test_save_writes_loaded_data(self, store, toml_path):
-        """save() triggers load if data not yet accessed."""
-        # data not accessed yet
-        store.touch()
-        store.save()
-
-        with open(toml_path, "rb") as f:
-            on_disk = tomllib.load(f)
-        assert on_disk["key"] == "value"
+        store.data

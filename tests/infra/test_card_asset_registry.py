@@ -1,4 +1,10 @@
-"""Tests for CardAssetRegistry — index + name/aliases validation and mutation."""
+"""CardAssetRegistry——字段索引（name/aliases）校验与变更。
+
+意图源: docs/specs/web/infra/card_asset_registry/spec.md（name/aliases 唯一性
+索引、find/check/set 变更协议）。legacy 覆盖好（含碰撞不污染索引的原子性
+断言）；_path/_index 白盒探针保留（无公开注入点）；singleton 测 import 机制
+空洞弃。
+"""
 
 from pathlib import Path
 
@@ -157,9 +163,3 @@ class TestReload:
         reg.reload()
         assert reg.find_field("新字段") == "m_new"
         assert reg.find_field("编号") is None
-
-
-class TestModuleLevelSingleton:
-    def test_singleton_exists(self):
-        from src.server.infra.card_asset_registry import card_asset_registry
-        assert isinstance(card_asset_registry, CardAssetRegistry)

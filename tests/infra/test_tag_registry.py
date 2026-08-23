@@ -1,4 +1,10 @@
-"""Tests for TagRegistry — index + name/aliases validation and mutation."""
+"""TagRegistry——tag 索引（name/game_tag_name/aliases）校验与变更。
+
+意图源: docs/specs/web/infra/tag_registry/spec.md（索引键 name/game_tag_name/
+aliases 三源、find_tag 大小写不敏感、check/set 变更协议）。与
+card_asset_registry 同构；legacy 覆盖好（含碰撞原子性/自持别名非冲突）；
+_path/_index 白盒探针保留；singleton 测 import 机制空洞弃。
+"""
 
 from pathlib import Path
 
@@ -187,9 +193,3 @@ class TestReload:
         reg.reload()
         assert reg.find_tag("新标签") == 10
         assert reg.find_tag("法力值") is None
-
-
-class TestModuleLevelSingleton:
-    def test_singleton_exists(self):
-        from src.server.infra.tag_registry import tag_registry
-        assert isinstance(tag_registry, TagRegistry)
