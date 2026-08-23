@@ -1,130 +1,139 @@
-"""Tests for version_stats pipeline step."""
+"""意图源: docs/specs/pipeline/version_stats/spec.md（版本检测/发现缺失/GROUP BY 判据/增量写入/meta upsert/验证）。"""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
-from src.infra.logging import ErrorTracker
 from src.pipeline.version_stats.main import (
     step_check_version,
     step_find_missing_versions,
+    step_get_version,
     step_write,
     step_write_meta,
 )
 
 
-@pytest.fixture
-def tracker():
-    import logging
-    logger = logging.getLogger("test")
-    logger.addHandler(logging.NullHandler())
-    t = ErrorTracker(logger)
-    t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
-    return t
+def _conn():
+    return MagicMock()
 
 
-class _Fatal(Exception):
-    pass
+def _cursor(conn):
+    return conn.cursor.return_value.__enter__.return_value
 
 
-# ── step_find_missing_versions ────────────────────────────────────────────
-
-class TestFindMissingVersions:
-    def test_returns_missing_ids(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchall.return_value = [
-            (1,), (2,), (3,),
-        ]
-        result = step_find_missing_versions(conn, tracker)
-        assert result == [1, 2, 3]
-
-    def test_returns_empty_when_all_present(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchall.return_value = []
-        result = step_find_missing_versions(conn, tracker)
-        assert result == []
-
-    def test_query_uses_group_by_not_distinct(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchall.return_value = [
-            (5,),
-        ]
-        step_find_missing_versions(conn, tracker)
-        sql = conn.cursor.return_value.__enter__.return_value.execute.call_args[0][0]
-        assert "GROUP BY cad.version_id" in sql
-        assert "DISTINCT" not in sql.upper()
+# --- step_get_version（spec：version 表为空 → fatal） ---
 
 
-# ── step_check_version ───────────────────────────────────────────────────
+def test_get_version_returns_latest_row(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("36.0.0.245258", "abc")
 
-class TestCheckVersion:
-    def test_first_run_returns_false(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = None
-        assert not step_check_version(conn, "v1", "abc", tracker)
-
-    def test_match_returns_true(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = ("v1", "abc")
-        assert step_check_version(conn, "v1", "abc", tracker)
-
-    def test_mismatched_version_returns_false(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = ("v1", "abc")
-        assert not step_check_version(conn, "v2", "abc", tracker)
-
-    def test_mismatched_hash_returns_false(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = ("v1", "abc")
-        assert not step_check_version(conn, "v1", "xyz", tracker)
+    assert step_get_version(conn, tracker) == ("36.0.0.245258", "abc")
 
 
-# ── step_write ────────────────────────────────────────────────────────────
+def test_get_version_fatal_when_version_table_empty(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = None
 
-class TestWrite:
-    def test_inserts_and_commits(self, tracker):
-        conn = MagicMock()
-        # first execute: INSERT, second: verify SELECT
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (35320,)
-
-        step_write(conn, [1, 2], tracker)
-
-        cursor = conn.cursor.return_value.__enter__.return_value
-        assert cursor.execute.call_count == 2
-        insert_sql = cursor.execute.call_args_list[0][0][0]
-        assert "INSERT INTO version_stats" in insert_sql
-        assert "GROUP BY cad.version_id" in insert_sql
-        assert cursor.execute.call_args_list[0][0][1] == ([1, 2],)
-        verify_sql = cursor.execute.call_args_list[1][0][0]
-        assert "SELECT card_count FROM version_stats" in verify_sql
-        conn.commit.assert_called_once()
-
-    def test_fatal_when_no_row_for_current_version(self, tracker):
-        conn = MagicMock()
-        # INSERT succeeds, verify returns None
-        conn.cursor.return_value.__enter__.return_value.fetchone.return_value = None
-
-        with pytest.raises(_Fatal):
-            step_write(conn, [1], tracker)
-
-    def test_db_error_rollback(self, tracker):
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value.execute.side_effect = Exception("db error")
-
-        with pytest.raises(Exception, match="db error"):
-            step_write(conn, [1], tracker)
-        conn.rollback.assert_called_once()
+    with pytest.raises(SystemExit):
+        step_get_version(conn, tracker)
 
 
-# ── step_write_meta ───────────────────────────────────────────────────────
+# --- step_check_version（spec 步骤 1：首跑/匹配/不匹配三分支） ---
 
-class TestWriteMeta:
-    def test_upserts_and_commits(self, tracker):
-        conn = MagicMock()
-        step_write_meta(conn, "v1", "abc", tracker)
-        cursor = conn.cursor.return_value.__enter__.return_value
-        sql = cursor.execute.call_args[0][0]
-        assert "INSERT INTO pipeline_meta" in sql
-        assert "ON CONFLICT (table_name) DO UPDATE" in sql
-        assert cursor.execute.call_args[0][1] == ("version_stats", "v1", "abc")
-        conn.commit.assert_called_once()
+
+def test_check_version_first_run_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = None
+    assert step_check_version(conn, "v1", "abc", tracker) is False
+
+
+def test_check_version_match_returns_true(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v1", "abc", tracker) is True
+
+
+def test_check_version_name_mismatch_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v2", "abc", tracker) is False
+
+
+def test_check_version_hash_mismatch_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v1", "xyz", tracker) is False
+
+
+# --- step_find_missing_versions（spec 步骤 2） ---
+
+
+def test_find_missing_versions_returns_ids(tracker):
+    conn = _conn()
+    _cursor(conn).fetchall.return_value = [(1,), (2,), (3,)]
+    assert step_find_missing_versions(conn, tracker) == [1, 2, 3]
+
+
+def test_find_missing_versions_empty_when_all_present(tracker):
+    conn = _conn()
+    _cursor(conn).fetchall.return_value = []
+    assert step_find_missing_versions(conn, tracker) == []
+
+
+def test_find_missing_versions_uses_group_by(tracker):
+    conn = _conn()
+    _cursor(conn).fetchall.return_value = [(5,)]
+    step_find_missing_versions(conn, tracker)
+    sql = _cursor(conn).execute.call_args[0][0]
+    # spec 明文：GROUP BY 而非 DISTINCT——按分区取行，避免跨分区排序
+    assert "GROUP BY cad.version_id" in sql
+    assert "DISTINCT" not in sql.upper()
+
+
+# --- step_write（spec 步骤 3 增量写入 + 步骤 5 验证） ---
+
+
+def test_write_inserts_missing_and_verifies_current(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = (35320,)
+
+    step_write(conn, [1, 2], tracker)
+
+    calls = _cursor(conn).execute.call_args_list
+    insert_sql, insert_params = calls[0][0]
+    assert "INSERT INTO version_stats" in insert_sql
+    assert "GROUP BY cad.version_id" in insert_sql
+    assert insert_params == ([1, 2],)
+    assert "SELECT card_count FROM version_stats" in calls[1][0][0]
+    conn.commit.assert_called_once()
+
+
+def test_write_fatal_when_current_version_has_no_row(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = None
+
+    with pytest.raises(SystemExit):
+        step_write(conn, [1], tracker)
+
+
+def test_write_rolls_back_and_reraises_on_db_error(tracker):
+    conn = _conn()
+    _cursor(conn).execute.side_effect = Exception("db error")
+
+    with pytest.raises(Exception, match="db error"):
+        step_write(conn, [1], tracker)
+    conn.rollback.assert_called_once()
+
+
+# --- step_write_meta（spec 步骤 4：ON CONFLICT upsert） ---
+
+
+def test_write_meta_upserts_pipeline_meta(tracker):
+    conn = _conn()
+    step_write_meta(conn, "v1", "abc", tracker)
+    sql, params = _cursor(conn).execute.call_args[0]
+    assert "INSERT INTO pipeline_meta" in sql
+    assert "ON CONFLICT (table_name) DO UPDATE" in sql
+    assert params[:3] == ("version_stats", "v1", "abc")
+    conn.commit.assert_called_once()

@@ -1,227 +1,241 @@
-"""Tests for card_snapshot pipeline — DDL, partition creation, data reading, JSONB build."""
+"""意图源: docs/specs/pipeline/card_snapshot/spec.md（四表读取/fatal 场景/JSONB 构造规则/幂等写入）。
 
-import logging
+已知 spec↔code 分歧：spec 步骤 8 称 card_set 零行 fatal，代码实为 warn + set_id=null
+（step_read_set）；本文件按代码现状断言，分歧待裁决（见战役台账）。
+"""
+
+import json
+from collections import namedtuple
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from src.infra.locale_text import LOCALES
-from src.infra.logging import ErrorTracker
 from src.pipeline.card_snapshot.main import (
     _lc_to_dict,
+    step_check_complete,
     step_connect,
     step_ensure_partition,
+    step_get_version,
     step_read_cad,
+    step_read_set,
     step_read_tags,
     step_read_text,
     step_write,
 )
 
-
-@pytest.fixture
-def tracker():
-    logger = logging.getLogger("test")
-    logger.addHandler(logging.NullHandler())
-    t = ErrorTracker(logger)
-    t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
-    return t
+Loc = namedtuple("locale_text", LOCALES)
 
 
-class _Fatal(Exception):
-    pass
-
-
-def _make_conn(cur_mock):
+def _conn(cur=None):
     conn = MagicMock()
-    conn.cursor.return_value.__enter__.return_value = cur_mock
+    if cur is not None:
+        conn.cursor.return_value.__enter__.return_value = cur
     return conn
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# _lc_to_dict
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestLcToDict:
-    def test_none_returns_empty(self):
-        assert _lc_to_dict(None) == {}
-
-    def test_string_returns_unchanged(self):
-        assert _lc_to_dict("hello") == "hello"
-
-    def test_namedtuple_returns_dict(self):
-        from collections import namedtuple
-        Loc = namedtuple("locale_text", LOCALES)
-        val = Loc(*([""] * 14))
-        result = _lc_to_dict(val)
-        assert isinstance(result, dict)
-        assert result["enUS"] == ""
+# --- _lc_to_dict（spec 步骤 9：locale_text → {locale: text}） ---
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_connect — DDL
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestStepConnect:
-    def test_creates_table_with_partition(self, tracker):
-        cur = MagicMock()
-        conn = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-
-        with patch("src.pipeline.card_snapshot.main.get_pg_connection_with_retry", return_value=conn), \
-             patch("src.pipeline.card_snapshot.main.register_types"):
-            result = step_connect(tracker)
-
-        ddl_calls = [c[0][0] for c in cur.execute.call_args_list
-                     if isinstance(c[0], tuple) and "CREATE TABLE" in str(c[0][0])]
-        assert len(ddl_calls) == 1
-        assert "PARTITION BY LIST (version_id)" in ddl_calls[0]
-        assert "PRIMARY KEY (version_id, m_id)" in ddl_calls[0]
-        assert result is conn
-
-    def test_connection_failure_fatal(self, tracker):
-        import psycopg2
-        with patch("src.pipeline.card_snapshot.main.get_pg_connection_with_retry",
-                   side_effect=psycopg2.Error("fail")):
-            with pytest.raises(_Fatal):
-                step_connect(tracker)
+def test_lc_to_dict_none_returns_empty():
+    assert _lc_to_dict(None) == {}
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_ensure_partition
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestStepEnsurePartition:
-    def test_creates_partition(self, tracker):
-        cur = MagicMock()
-        conn = _make_conn(cur)
-
-        step_ensure_partition(conn, 320, tracker)
-
-        ddl = cur.execute.call_args[0][0]
-        assert "CREATE TABLE IF NOT EXISTS card_snapshot_v320" in ddl
-        assert "PARTITION OF card_snapshot" in ddl
-        assert "FOR VALUES IN (320)" in ddl
+def test_lc_to_dict_plain_value_passthrough():
+    assert _lc_to_dict("hello") == "hello"
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_read_cad
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestStepReadCad:
-    def test_reads_and_returns_with_colnames(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = [(1, "data")]
-        cur.description = [("m_id",), ("m_name",)]
-
-        rows, colnames = step_read_cad(_make_conn(cur), 1, tracker)
-        assert rows == [(1, "data")]
-        assert colnames == ["m_id", "m_name"]
-
-    def test_no_rows_fatal(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = []
-        cur.description = []
-
-        with pytest.raises(_Fatal):
-            step_read_cad(_make_conn(cur), 1, tracker)
+def test_lc_to_dict_namedtuple_to_locale_dict():
+    val = Loc(*([""] * 14))
+    result = _lc_to_dict(val)
+    assert isinstance(result, dict)
+    assert result["enUS"] == ""
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_read_tags
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestStepReadTags:
-    def test_groups_tags_by_card(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = [(1, 185, 4), (1, 199, 1), (2, 185, 3)]
-
-        cad_rows = [(1, {"m_ID": 1}), (2, {"m_ID": 2})]
-        cad_colnames = ["m_id", "data"]
-
-        result = step_read_tags(_make_conn(cur), 1, cad_rows, cad_colnames, tracker)
-        assert result == {1: {"185": 4, "199": 1}, 2: {"185": 3}}
-
-    def test_filters_orphan_tags(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = [(1, 185, 4), (999, 199, 1)]  # 999 not in cad
-        cad_rows = [(1, {"m_ID": 1})]
-        cad_colnames = ["m_id", "data"]
-
-        result = step_read_tags(_make_conn(cur), 1, cad_rows, cad_colnames, tracker)
-        assert result == {1: {"185": 4}}
-        assert 999 not in result
-
-    def test_no_rows_fatal(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = []
-        cad_rows = [(1, {"m_ID": 1})]
-        cad_colnames = ["m_id", "data"]
-
-        with pytest.raises(_Fatal):
-            step_read_tags(_make_conn(cur), 1, cad_rows, cad_colnames, tracker)
+# --- step_connect（spec 步骤 1） ---
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_read_text
-# ══════════════════════════════════════════════════════════════════════════
+def test_connect_creates_partitioned_table(tracker):
+    conn = MagicMock()
+    cur = conn.cursor.return_value.__enter__.return_value
 
-class TestStepReadText:
-    def test_reads_text_by_card(self, tracker):
-        from collections import namedtuple
-        Loc = namedtuple("locale_text", LOCALES)
-        empty = Loc(*([""] * 14))
+    with patch("src.pipeline.card_snapshot.main.get_pg_connection_with_retry", return_value=conn), \
+         patch("src.pipeline.card_snapshot.main.register_types"):
+        assert step_connect(tracker) is conn
 
-        cur = MagicMock()
-        cur.fetchall.return_value = [(1, 0, empty, empty, empty, empty)]
-
-        result = step_read_text(_make_conn(cur), 1, tracker)
-        assert 1 in result
-        assert result[1]["text_builder_type"] == 0
-        assert result[1]["raw_text"]["enUS"] == ""
-
-    def test_no_rows_fatal(self, tracker):
-        cur = MagicMock()
-        cur.fetchall.return_value = []
-
-        with pytest.raises(_Fatal):
-            step_read_text(_make_conn(cur), 1, tracker)
+    ddl = [c[0][0] for c in cur.execute.call_args_list if "CREATE TABLE" in str(c[0][0])]
+    assert len(ddl) == 1
+    assert "PARTITION BY LIST (version_id)" in ddl[0]
+    assert "PRIMARY KEY (version_id, m_id)" in ddl[0]
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# step_write
-# ══════════════════════════════════════════════════════════════════════════
+def test_connect_fatal_on_pg_failure(tracker):
+    import psycopg2
+    with patch("src.pipeline.card_snapshot.main.get_pg_connection_with_retry",
+               side_effect=psycopg2.Error("fail")):
+        with pytest.raises(SystemExit):
+            step_connect(tracker)
 
-class TestStepWrite:
-    def test_builds_jsonb_and_inserts(self, tracker):
-        conn = MagicMock()
 
-        cad_rows = [(320, 7, 7, {"enUS": "Fire"})]
-        cad_colnames = ["version_id", "m_id", "m_ID", "m_name"]
-        set_by_card = {}
-        tags_by_card = {7: {"185": 4}}
-        text_by_card = {7: {"text_builder_type": 0, "raw_text": {}, "html_text": {}, "plain_text": {}, "export_text": {}}}
+# --- step_get_version（spec 步骤 2：version 空 → fatal） ---
 
-        with patch("src.pipeline.card_snapshot.main.execute_values") as mock_ev:
-            step_write(conn, 320, cad_rows, cad_colnames, set_by_card, tags_by_card, text_by_card, tracker)
 
-        mock_ev.assert_called_once()
-        sql = mock_ev.call_args[0][1]
-        args = mock_ev.call_args[0][2]
-        assert "INSERT INTO card_snapshot" in sql
-        assert "ON CONFLICT DO NOTHING" in sql
-        assert len(args) == 1
-        assert args[0][0] == 320  # version_id
-        assert args[0][1] == 7    # m_id
+def test_get_version_returns_latest_id(tracker):
+    cur = MagicMock()
+    cur.fetchone.return_value = (320,)
+    assert step_get_version(_conn(cur), tracker) == 320
 
-    def test_rollback_on_error(self, tracker):
-        conn = MagicMock()
 
-        cad_rows = [(320, 7, 7)]
-        cad_colnames = ["version_id", "m_id", "m_ID"]
+def test_get_version_fatal_when_table_empty(tracker):
+    cur = MagicMock()
+    cur.fetchone.return_value = None
+    with pytest.raises(SystemExit):
+        step_get_version(_conn(cur), tracker)
 
-        with patch("src.pipeline.card_snapshot.main.execute_values",
-                   side_effect=RuntimeError("write fail")):
-            with pytest.raises(RuntimeError):
-                step_write(conn, 320, cad_rows, cad_colnames, {}, {}, {}, tracker)
 
-        conn.rollback.assert_called()
+# --- step_check_complete（spec 步骤 3：已有数据 → 幂等跳过） ---
+
+
+def test_check_complete_zero_continues(tracker):
+    conn = _conn(MagicMock(fetchone=MagicMock(return_value=(0,))))
+    conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (0,)
+    step_check_complete(conn, 320, tracker)
+    conn.close.assert_not_called()
+
+
+def test_check_complete_existing_exits_and_closes(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (10,)
+    with pytest.raises(SystemExit):
+        step_check_complete(conn, 320, tracker)
+    conn.close.assert_called_once()
+
+
+# --- step_ensure_partition（spec 步骤 4） ---
+
+
+def test_ensure_partition_ddl(tracker):
+    cur = MagicMock()
+    step_ensure_partition(_conn(cur), 320, tracker)
+    ddl = cur.execute.call_args[0][0]
+    assert "CREATE TABLE IF NOT EXISTS card_snapshot_v320" in ddl
+    assert "PARTITION OF card_snapshot FOR VALUES IN (320)" in ddl
+
+
+# --- step_read_cad（spec 步骤 5：动态列名，零行 fatal） ---
+
+
+def test_read_cad_returns_rows_and_colnames(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [(1, "data")]
+    cur.description = [("m_id",), ("m_name",)]
+    rows, colnames = step_read_cad(_conn(cur), 320, tracker)
+    assert rows == [(1, "data")]
+    assert colnames == ["m_id", "m_name"]
+
+
+def test_read_cad_fatal_when_empty(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = []
+    cur.description = []
+    with pytest.raises(SystemExit):
+        step_read_cad(_conn(cur), 320, tracker)
+
+
+# --- step_read_set（spec 步骤 8；零行为 warn 非 fatal——分歧见文件头） ---
+
+
+def test_read_set_maps_valid_mids_only(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [(7, 5), (999, 6)]  # 999 不在 cad → 忽略
+    result = step_read_set(_conn(cur), 320, [(320, 7)], ["version_id", "m_id"], tracker)
+    assert result == {7: 5}
+
+
+def test_read_set_empty_warns_not_fatal(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = []
+    result = step_read_set(_conn(cur), 320, [(320, 7)], ["version_id", "m_id"], tracker)
+    assert result == {}
+    assert tracker.error_count == 0  # warn 不计入 error
+
+
+# --- step_read_tags（spec 步骤 6：按卡分组，零行 fatal） ---
+
+
+def test_read_tags_groups_by_card_with_str_keys(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [(1, 185, 4), (1, 199, 1), (2, 185, 3)]
+    result = step_read_tags(_conn(cur), 320, [(320, 1), (320, 2)], ["version_id", "m_id"], tracker)
+    assert result == {1: {"185": 4, "199": 1}, 2: {"185": 3}}
+
+
+def test_read_tags_filters_orphans(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [(1, 185, 4), (999, 199, 1)]
+    result = step_read_tags(_conn(cur), 320, [(320, 1)], ["version_id", "m_id"], tracker)
+    assert result == {1: {"185": 4}}
+
+
+def test_read_tags_fatal_when_empty(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = []
+    with pytest.raises(SystemExit):
+        step_read_tags(_conn(cur), 320, [(320, 1)], ["version_id", "m_id"], tracker)
+
+
+# --- step_read_text（spec 步骤 7：locale_text 转 dict，零行 fatal） ---
+
+
+def test_read_text_indexes_by_card(tracker):
+    cur = MagicMock()
+    empty = Loc(*([""] * 14))
+    cur.fetchall.return_value = [(1, 0, empty, empty, empty, empty)]
+    result = step_read_text(_conn(cur), 320, tracker)
+    assert result[1]["text_builder_type"] == 0
+    assert result[1]["raw_text"]["enUS"] == ""
+
+
+def test_read_text_fatal_when_empty(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = []
+    with pytest.raises(SystemExit):
+        step_read_text(_conn(cur), 320, tracker)
+
+
+# --- step_write（spec 步骤 9 构造规则 + 步骤 10 幂等写入） ---
+
+
+def test_write_builds_jsonb_per_spec_rules(tracker):
+    conn = _conn()
+    name_lt = Loc(*(["Fire" if loc == "enUS" else "" for loc in LOCALES]))
+    cad_rows = [(320, 7, name_lt, None)]  # version_id, m_id, m_name, m_note=None
+    cad_colnames = ["version_id", "m_id", "m_name", "m_note"]
+    tags_by_card = {7: {"185": 4}}
+    set_by_card = {7: 5}
+    text_by_card = {}  # 该卡无 text → null
+
+    with patch("src.pipeline.card_snapshot.main.execute_values") as mock_ev:
+        step_write(conn, 320, cad_rows, cad_colnames, set_by_card, tags_by_card, text_by_card, tracker)
+
+    sql = mock_ev.call_args[0][1]
+    assert "INSERT INTO card_snapshot" in sql
+    assert "ON CONFLICT DO NOTHING" in sql
+    version_id, m_id, data_str = mock_ev.call_args[0][2][0]
+    assert (version_id, m_id) == (320, 7)
+    data = json.loads(data_str)
+    assert data["card"]["m_name"] == {"enUS": "Fire"} | {loc: "" for loc in LOCALES if loc != "enUS"}
+    assert "version_id" not in data["card"]             # version_id 不进 card_dict
+    assert "m_note" not in data["card"]                 # None 值丢弃
+    assert data["tags"] == {"185": 4}
+    assert data["set_id"] == 5
+    assert data["text"] is None                          # 边界：无 text 的卡
+    conn.commit.assert_called_once()
+
+
+def test_write_rolls_back_and_reraises_on_error(tracker):
+    conn = _conn()
+    with patch("src.pipeline.card_snapshot.main.execute_values", side_effect=RuntimeError("write fail")):
+        with pytest.raises(RuntimeError, match="write fail"):
+            step_write(conn, 320, [(320, 7)], ["version_id", "m_id"], {}, {}, {}, tracker)
+    conn.rollback.assert_called_once()
