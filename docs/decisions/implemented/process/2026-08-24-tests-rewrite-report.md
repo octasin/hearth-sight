@@ -85,3 +85,10 @@ pg 生命周期、registry_guard 接线、text_diff 引擎、scripts 三件。
   另：收官后补 condition.md 判例表四组合形式测试时发现 scope `&` 的判例表示
   与实现不符（实现 = 同 group 多 condition，判例写单 condition 内层 atom 组；
   AND 语义等价）——spec 判例已按实现勘正并加展开规则注记。
+- **web 前端不引入自动化测试**（2026-08-24 用户裁决，tests/web 空壳目录删除）：
+  src/web 约 3700 行无模块 JS 为 spec 明文的薄前端（逻辑住后端、后端已全测）；
+  两个月 3 提交的低变更频率 + 零逃逸事故 + 单人短手动回路 + dsh/pika 无浏览器
+  测试先例 + uv 单栈不引 node 依赖。**显式触发器**（满足其一重评，届时首选
+  纯函数模块化导出 + node 裸断言，仍不引 npm 生态）：①前端逻辑 bug 实际逃逸
+  （后端兜不住，如 splitByTopLevel 切坏合法查询）；②单 JS 文件逻辑密度显著
+  增长；③前端出现第二作者。
