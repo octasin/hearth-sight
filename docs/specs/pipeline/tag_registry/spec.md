@@ -147,7 +147,6 @@ SELECT DISTINCT tag_id FROM card_tag WHERE version_id = %s
 **引用完整性**（比对上轮 metadata）：
 - `type = "enum"` + `enum_ref` 缺失 → `review_reason = "enum_ref 未设置"`
 - `type = "bitfield"` + `bit_enum` 缺失 → `review_reason = "bit_enum 未设置"`
-- `enum_ref`/`bit_enum` 指向不存在的 metadata key → `review_reason = "metadata key <key> 不存在"`
 
 校验前先按 `acknowledged` 列表过滤：从 `card_tag` 查询结果中剔除 `dbf_id IN acknowledged` 的行，再对剩余行取 distinct values 做校验。acknowledged 卡牌的 tag 值不参与任何类型违背检测。
 

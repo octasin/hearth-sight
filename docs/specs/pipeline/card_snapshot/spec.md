@@ -135,7 +135,6 @@ ON CONFLICT DO NOTHING
 | 级别 | 场景 |
 |------|------|
 | **fatal** | version 表无数据 / card_asset_data 无同版本数据 / card_tag 无同版本数据 / card_text 无同版本数据 / PG 连接失败 |
-| **error** | 行构建异常（record skipped） |
 | **warn** | card_set 零行（全部 set_id=null 继续） |
 
 ---
