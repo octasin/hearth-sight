@@ -14,6 +14,7 @@ infra(18)→search(2)→scripts(3)+card_image(2)，逐子树在台账标已落�
 
 - 54 文件全部换入：新文件带意图源标注，每个提交全量 pytest 绿（校准后节奏：
   每文件定向跑 + 每批次提交全量跑）；
+- 每批次经独立 subagent 复核认可（意图忠实度/台账分类/突变验证），判决入台账；
 - 台账分类完备（行为一致/实现细节/空洞/hop + mock 路径判定），按证据分级
   蒸馏成报告 decision；
 - AGENTS.md 测试基线行按实际数字刷新；docs/_import/legacy-tests/ 副本删除。

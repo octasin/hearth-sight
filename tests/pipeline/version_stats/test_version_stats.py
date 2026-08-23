@@ -1,9 +1,11 @@
 """意图源: docs/specs/pipeline/version_stats/spec.md（版本检测/发现缺失/GROUP BY 判据/增量写入/meta upsert/验证）。"""
 
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
+from src.infra import logging as infra_logging
+from src.pipeline.version_stats import main as vs_main
 from src.pipeline.version_stats.main import (
     step_check_version,
     step_find_missing_versions,
@@ -137,3 +139,42 @@ def test_write_meta_upserts_pipeline_meta(tracker):
     assert "ON CONFLICT (table_name) DO UPDATE" in sql
     assert params[:3] == ("version_stats", "v1", "abc")
     conn.commit.assert_called_once()
+
+
+# --- run() 编排（spec：无缺失 → 更新 meta 后退出；meta 新鲜 → 直接返回） ---
+
+
+def _patched_run(missing):
+    return (
+        patch.object(vs_main, "step_get_version", return_value=("v1", "abc")),
+        patch.object(vs_main, "step_check_version", return_value=False),
+        patch.object(vs_main, "step_find_missing_versions", return_value=missing),
+    )
+
+
+def test_run_no_missing_updates_meta_only(tracker, tmp_path):
+    """spec 步骤 2：结果为空 → 不写数据，更新 meta 后正常退出。"""
+    p1, p2, p3 = _patched_run([])
+    with p1, p2, p3,          patch.object(infra_logging, "_active_pipeline_run_dir", tmp_path),          patch.object(vs_main, "step_write") as mock_write,          patch.object(vs_main, "step_write_meta") as mock_meta:
+        with pytest.raises(SystemExit):
+            vs_main.run()
+    mock_write.assert_not_called()
+    mock_meta.assert_called_once()
+
+
+def test_run_with_missing_calls_write_then_meta(tracker, tmp_path):
+    p1, p2, p3 = _patched_run([1, 2])
+    with p1, p2, p3,          patch.object(infra_logging, "_active_pipeline_run_dir", tmp_path),          patch.object(vs_main, "step_write") as mock_write,          patch.object(vs_main, "step_write_meta") as mock_meta:
+        with pytest.raises(SystemExit):
+            vs_main.run()
+    mock_write.assert_called_once()
+    assert mock_write.call_args.args[1] == [1, 2]  # run 内自建 tracker，不比对该参数
+    mock_meta.assert_called_once()
+
+
+def test_run_meta_fresh_returns_without_processing(tracker, tmp_path):
+    p1, p2, p3 = _patched_run([])
+    with p1, p2, p3,          patch.object(infra_logging, "_active_pipeline_run_dir", tmp_path),          patch.object(vs_main, "step_check_version", return_value=True),          patch.object(vs_main, "step_write") as mock_write,          patch.object(vs_main, "step_write_meta") as mock_meta:
+        assert vs_main.run() is None  # 跳过路径：直接返回，无 summary 退出
+    mock_write.assert_not_called()
+    mock_meta.assert_not_called()

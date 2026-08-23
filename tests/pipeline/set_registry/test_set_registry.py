@@ -8,7 +8,6 @@ import src.pipeline.set_registry.main as set_main
 from src.infra.dbf import dbf
 from src.infra.enum_extractor import enum_extractor
 from src.pipeline.set_registry.main import (
-    _SET_SQL,
     step_build,
     step_card_set,
     step_check_version,

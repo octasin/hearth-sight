@@ -25,11 +25,14 @@ def test_registry_dependency_contract():
     assert all("card_image" not in d for d in deps.values())
 
 
-def test_registry_module_paths_importable_and_unique():
+def test_registry_module_paths_wellformed_and_unique():
     names = [name for name, _, _, _ in STEPS]
     assert len(names) == len(set(names))
     for name, _, _, path in STEPS:
         assert path.startswith("src.pipeline.") and name in path, f"{name}: bad path {path}"
+    # 承重 step 存在性 pin：从注册表消失即红
+    assert {"version", "card_asset_data", "card_tag", "card_text",
+            "card_snapshot", "card_image", "tag_stats"} <= set(names)
 
 
 # --- _topological_order（spec 执行流程 §1：环 → RuntimeError） ---

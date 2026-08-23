@@ -102,11 +102,12 @@ def test_read_state_parses_valid_toml(tmp_path, tracker):
         assert read_state(tracker) == {"version_name": "36.0.0.245258", "backup_hash": "abc"}
 
 
-def test_read_state_none_on_corrupt_file(tmp_path, tracker):
+def test_read_state_none_on_corrupt_file_with_warn(tmp_path, tracker):
     (tmp_path / "backups").mkdir()
     (tmp_path / "backups" / ".last_backup.toml").write_text("not valid toml {{{", encoding="utf-8")
-    with patch.object(paths, "root", return_value=tmp_path):
+    with patch.object(paths, "root", return_value=tmp_path),          patch.object(tracker, "warn") as warn_mock:
         assert read_state(tracker) is None
+    warn_mock.assert_called_once()  # spec warn 场景：读取失败跳过判重、重新备份
 
 
 def test_write_state_writes_toml(tmp_path, tracker):
@@ -129,6 +130,19 @@ def test_do_backup_copies_three_sources(tracker, install_tree, tmp_path):
     assert (dest / "dbf.unity3d").read_bytes() == b"dbf-bytes"
     assert (dest / "Strings" / "zhCN" / "GLOBAL.txt").read_bytes() == b"zh-global"
     assert (dest / "Managed" / "Assembly-CSharp.dll").read_bytes() == b"dll-bytes"
+
+
+def test_do_backup_overwrites_existing_dest(tracker, install_tree, tmp_path):
+    """spec：同版本同日重跑目录已存在 → 覆盖（rmtree 重建，仅手动删状态文件场景可达）。"""
+    dest = tmp_path / "backups" / f"36.0.0.245258_{date.today().isoformat()}"
+    dest.mkdir(parents=True)
+    (dest / "stale.cs").write_text("// stale")
+
+    with patch.object(paths, "game", return_value=str(install_tree)),          patch.object(paths, "root", return_value=tmp_path):
+        _do_backup("36.0.0.245258", tracker)
+
+    assert not (dest / "stale.cs").exists()
+    assert (dest / "dbf.unity3d").read_bytes() == b"dbf-bytes"
 
 
 # --- run 编排（spec 步骤 2：判重 skip / 不匹配 / 首次运行） ---

@@ -10,6 +10,7 @@ from src.infra.locale_text import LOCALES
 from src.infra.strings import strings
 from src.pipeline.tag_enum.main import (
     _build_label_tuple,
+    step_get_version,
     step_check_version,
     step_discover_maps,
     step_extract_enums,
@@ -266,3 +267,29 @@ def test_write_meta_upserts_pipeline_meta(tracker):
     assert "ON CONFLICT (table_name) DO UPDATE" in sql
     assert params[:3] == ("tag_enum", "v1", "abc")
     conn.commit.assert_called_once()
+
+
+def test_label_tuple_empty_translation_falls_back():
+    """spec 降级链第二行的"值为空"分支：空字符串翻译视同缺失，落 enum_name 并记 missed。"""
+    zh = LOCALES.index("zhCN")
+    global_txts = make_global_txts(enUS={"EDGY": ""}, zhCN={"EDGY": "中文"})
+    missed: dict[str, set[str]] = {}
+
+    result = _build_label_tuple(global_txts, "EDGY", "MyEnum", missed)
+
+    assert result[zh] == "中文"
+    assert result[0] == "MyEnum"
+    assert "enUS" in missed["EDGY"]
+
+
+def test_get_version_returns_latest_row(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("36.0.0.245258", "abc")
+    assert step_get_version(conn, tracker) == ("36.0.0.245258", "abc")
+
+
+def test_get_version_fatal_when_table_empty(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = None
+    with pytest.raises(SystemExit):
+        step_get_version(conn, tracker)

@@ -98,7 +98,7 @@ def test_get_version_fatal_when_table_empty(tracker):
 
 
 def test_check_complete_zero_continues(tracker):
-    conn = _conn(MagicMock(fetchone=MagicMock(return_value=(0,))))
+    conn = _conn()
     conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (0,)
     step_check_complete(conn, 320, tracker)
     conn.close.assert_not_called()
@@ -156,9 +156,12 @@ def test_read_set_maps_valid_mids_only(tracker):
 def test_read_set_empty_warns_not_fatal(tracker):
     cur = MagicMock()
     cur.fetchall.return_value = []
-    result = step_read_set(_conn(cur), 320, [(320, 7)], ["version_id", "m_id"], tracker)
+    conn = _conn(cur)
+    with patch.object(tracker, "warn") as warn_mock:
+        result = step_read_set(conn, 320, [(320, 7)], ["version_id", "m_id"], tracker)
     assert result == {}
     assert tracker.error_count == 0  # warn 不计入 error
+    warn_mock.assert_called_once()  # 级别钉住：是 warn 不是静默
 
 
 # --- step_read_tags（spec 步骤 6：按卡分组，零行 fatal） ---

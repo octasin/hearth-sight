@@ -1,384 +1,351 @@
-"""Tests for card_asset_data pipeline — type inference, DDL, set timing."""
+"""意图源: docs/specs/pipeline/card_asset_data/spec.md（类型推断 fatal 规则/迁移语义/set 归属解析/两表两事务+提交后对账/幂等自愈）。"""
 
-import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from src.infra.locale_text import LOCALES
-from src.infra.logging import ErrorTracker
 from src.infra.dbf import dbf
 from src.pipeline.card_asset_data.main import (
+    _clean_card,
+    _create_table,
+    _ensure_indexes,
+    _migrate_table,
+    get_dbf_value,
     infer_field_type,
     normalize_pg_type,
-    get_dbf_value,
     resolve_set_id,
+    step_check_complete,
+    step_get_version,
     step_parse_set_timing,
-    _create_table,
-    _migrate_table,
-    _ensure_indexes,
-    _clean_card,
+    step_write,
 )
 
 
-@pytest.fixture
-def tracker():
-    logger = logging.getLogger("test")
-    logger.addHandler(logging.NullHandler())
-    t = ErrorTracker(logger)
-    t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
-    return t
-
-
-class _Fatal(Exception):
-    pass
+def _conn(cur=None):
+    conn = MagicMock()
+    if cur is not None:
+        conn.cursor.return_value.__enter__.return_value = cur
+    return conn
 
 
 def _sample(data_list):
-    """Build sample list from data dicts: [(i, data), ...]."""
     return list(enumerate(data_list))
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# infer_field_type
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestInferFieldType:
-    def test_locale_text(self, tracker):
-        data = {"m_name": {loc: f"v_{loc}" for loc in LOCALES}}
-        result = infer_field_type("m_name", _sample([data]), tracker)
-        assert result == "locale_text"
-
-    def test_locale_dict_incomplete_fatal(self, tracker):
-        data = {"m_name": {"enUS": "hello"}}
-        with pytest.raises(_Fatal):
-            infer_field_type("m_name", _sample([data]), tracker)
-
-    def test_locale_dict_extra_keys_fatal(self, tracker):
-        d = {loc: f"v_{loc}" for loc in LOCALES}
-        d["not_a_locale"] = "x"
-        with pytest.raises(_Fatal):
-            infer_field_type("m_name", _sample([{"m_name": d}]), tracker)
-
-    def test_integer(self, tracker):
-        result = infer_field_type("m_id", _sample([{"m_id": 42}]), tracker)
-        assert result == "integer"
-
-    def test_bool_is_text(self, tracker):
-        result = infer_field_type("m_flag", _sample([{"m_flag": True}]), tracker)
-        assert result == "text"
-
-    def test_string(self, tracker):
-        result = infer_field_type("m_guid", _sample([{"m_guid": "abc"}]), tracker)
-        assert result == "text"
-
-    def test_none_skipped(self, tracker):
-        result = infer_field_type(
-            "m_name",
-            [(0, {"m_name": None}), (1, {"m_name": {loc: "x" for loc in LOCALES}})],
-            tracker,
-        )
-        assert result == "locale_text"
-
-    def test_all_null_returns_none(self, tracker):
-        result = infer_field_type(
-            "m_name",
-            _sample([{"m_name": None}, {"m_name": None}]),
-            tracker,
-        )
-        assert result is None
-
-    def test_unknown_type_fatal(self, tracker):
-        with pytest.raises(_Fatal):
-            infer_field_type("m_list", _sample([{"m_list": [1, 2, 3]}]), tracker)
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# normalize_pg_type
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestNormalizePgType:
-    def test_int4(self):
-        assert normalize_pg_type("int4") == "integer"
-
-    def test_int8(self):
-        assert normalize_pg_type("int8") == "integer"
-
-    def test_float8(self):
-        assert normalize_pg_type("float8") == "text"
-
-    def test_text(self):
-        assert normalize_pg_type("text") == "text"
-
-    def test_locale_text(self):
-        assert normalize_pg_type("locale_text") == "locale_text"
-
-    def test_unknown(self):
-        assert normalize_pg_type("custom_type") == "custom_type"
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# get_dbf_value
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestGetDbfValue:
-    def test_exact_match(self):
-        data = {"m_name": "hello"}
-        assert get_dbf_value(data, "m_name") == "hello"
-
-    def test_case_insensitive(self):
-        data = {"m_TextInHand": "text"}
-        assert get_dbf_value(data, "m_textinhand") == "text"
-
-    def test_missing(self):
-        assert get_dbf_value({"m_name": "x"}, "m_notexist") is None
-
-    def test_first_match(self):
-        data = {"m_Name": "first", "m_name": "second"}
-        # Python 3.7+ preserves insertion order; first key wins
-        result = get_dbf_value(data, "m_name")
-        assert result == "first"
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# resolve_set_id
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestResolveSetId:
-    def test_always_priority(self, tracker):
-        entries = [(5, 100), (10, 200)]
-        event_map = {5: "always", 10: "post_rotation"}
-        sid = resolve_set_id(1, entries, event_map, tracker)
-        assert sid == 100
-
-    def test_post_first_wins(self, tracker):
-        entries = [(5, 100)]
-        event_map = {5: "post_rotation"}
-        sid = resolve_set_id(1, entries, event_map, tracker)
-        assert sid == 100
-
-    def test_pre_discarded(self, tracker):
-        entries = [(5, 100)]
-        event_map = {5: "pre_rotation"}
-        sid = resolve_set_id(1, entries, event_map, tracker)
-        assert sid is None
-
-    def test_unknown_event_type(self, tracker):
-        sid = resolve_set_id(1, [(5, 100)], {5: "weird_event"}, tracker)
-        assert sid is None
-        assert tracker.error_count >= 1
-
-    def test_multiple_post_different_set_ids_warns(self, tracker):
-        entries = [(5, 100), (10, 200)]
-        event_map = {5: "post_a", 10: "post_b"}
-        sid = resolve_set_id(1, entries, event_map, tracker)
-        assert sid == 100  # first wins
-
-    def test_event_not_in_map_skipped(self, tracker):
-        entries = [(99, 999), (5, 100)]
-        event_map = {5: "always"}
-        sid = resolve_set_id(1, entries, event_map, tracker)
-        assert sid == 100
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# step_parse_set_timing
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestStepParseSetTiming:
-    def test_returns_set_map(self, tracker):
-        records = [
-            {"m_cardId": 1, "m_eventTimingEvent": 5, "m_cardSetId": 100},
-            {"m_cardId": 2, "m_eventTimingEvent": 10, "m_cardSetId": 200},
-        ]
-        with patch.object(dbf, "read_records", return_value=records):
-            result = step_parse_set_timing(
-                {5: "always", 10: "always"}, tracker)
-        assert result == {1: 100, 2: 200}
-
-    def test_dbf_error_returns_empty(self, tracker):
-        with patch.object(dbf, "read_records", return_value=dbf._err("fail")):
-            result = step_parse_set_timing({}, tracker)
-        assert result == {}
-        assert tracker.error_count == 1
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# _create_table
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestCreateTable:
-    def test_generates_correct_ddl(self, tracker):
-        inferred = {
-            "m_id": "integer",
-            "m_name": "locale_text",
-            "m_cost": "integer",
-        }
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-
-        _create_table(conn, inferred, tracker)
-
-        ddl = cur.execute.call_args[0][0]
-        assert "CREATE TABLE card_asset_data" in ddl
-        assert "version_id INTEGER NOT NULL" in ddl
-        assert "PRIMARY KEY (version_id, m_id)" in ddl
-        assert "PARTITION BY LIST (version_id)" in ddl
-        # Columns appear in dict insertion order: m_id, m_name, m_cost
-        m_cost_idx = ddl.index("m_cost")
-        m_id_idx = ddl.index("m_id")
-        m_name_idx = ddl.index("m_name")
-        assert m_id_idx < m_name_idx < m_cost_idx
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# _migrate_table — add / type change / remove
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestMigrateTableAdd:
-    def test_adds_new_column(self, tracker):
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-        # information_schema returns two existing columns
-        cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "locale_text")]
-
-        inferred = {
-            "m_id": "integer",
-            "m_name": "locale_text",
-            "m_newcol": "text",
-        }
-        _migrate_table(conn, inferred, tracker)
-
-        # Should execute ALTER TABLE ADD COLUMN m_newcol text
-        add_calls = [
-            c for c in cur.execute.call_args_list
-            if "ALTER TABLE" in c[0][0]
-        ]
-        assert len(add_calls) == 1
-        assert "ADD COLUMN m_newcol text" in add_calls[0][0][0]
-
-
-class TestMigrateTableTypeChange:
-    def test_type_change_fatal(self, tracker):
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-        cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "text")]
-
-        inferred = {"m_id": "integer", "m_name": "locale_text"}
-        with pytest.raises(_Fatal):
-            _migrate_table(conn, inferred, tracker)
-
-
-class TestMigrateTableRemove:
-    def test_removed_column_warns(self, tracker):
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-        cur.fetchall.return_value = [("m_id", "int4"), ("m_oldcol", "text")]
-
-        inferred = {"m_id": "integer"}
-        _migrate_table(conn, inferred, tracker)
-
-        # Should NOT execute any ALTER TABLE
-        add_calls = [
-            c for c in cur.execute.call_args_list
-            if "ALTER TABLE" in c[0][0]
-        ]
-        assert len(add_calls) == 0
-
-
-class TestMigrateTableNoChange:
-    def test_no_ddl_when_identical(self, tracker):
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-        cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "locale_text")]
-
-        inferred = {"m_id": "integer", "m_name": "locale_text"}
-        _migrate_table(conn, inferred, tracker)
-
-        add_calls = [
-            c for c in cur.execute.call_args_list
-            if "ALTER TABLE" in c[0][0]
-        ]
-        assert len(add_calls) == 0
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# _ensure_indexes
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestEnsureIndexes:
-    def test_creates_both_indexes(self, tracker):
-        conn = MagicMock()
-        cur = MagicMock()
-        conn.cursor.return_value.__enter__.return_value = cur
-
-        _ensure_indexes(conn, tracker)
-
-        calls = [c[0][0] for c in cur.execute.call_args_list]
-        assert any("idx_card_asset_data_name_zhcn_trgm" in c for c in calls)
-        assert any("idx_card_asset_data_name_enus_trgm" in c for c in calls)
-
-    def test_index_error_fatal(self, tracker):
-        import psycopg2
-        conn = MagicMock()
-        cur = MagicMock()
-        cur.execute.side_effect = psycopg2.Error("mock error")
-        conn.cursor.return_value.__enter__.return_value = cur
-
-        with pytest.raises(_Fatal):
-            _ensure_indexes(conn, tracker)
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# _clean_card
-# ══════════════════════════════════════════════════════════════════════════
-
-class TestCleanCard:
-    def test_locale_field_expanded(self, tracker):
-        loc_values = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]
-        rec = {"m_name": {"m_locValues": loc_values, "m_locId": 1}}
-        result = _clean_card(rec, {}, tracker)
-        assert isinstance(result["m_name"], dict)
-        assert result["m_name"]["enUS"] == "a"
-        assert result["m_name"]["zhCN"] == "m"
-
-    def test_locale_field_wrong_length_fatal(self, tracker):
-        rec = {"m_name": {"m_locValues": ["a", "b"], "m_locId": 1}}
-        with pytest.raises(_Fatal):
-            _clean_card(rec, {}, tracker)
-
-    def test_event_field_converted(self, tracker):
-        rec = {"m_craftingEvent": 5}
-        event_map = {5: "always"}
-        result = _clean_card(rec, event_map, tracker)
-        assert result["m_craftingEvent"] == "always"
-
-    def test_event_field_not_in_map(self, tracker):
-        rec = {"m_craftingEvent": 999}
-        result = _clean_card(rec, {}, tracker)
-        assert result["m_craftingEvent"].startswith("!UNKNOWN:")
-
-    def test_bool_passed_through(self, tracker):
-        rec = {"m_quest": True, "m_name": {"m_locValues": [""] * 14, "m_locId": 0}}
-        result = _clean_card(rec, {}, tracker)
-        assert result["m_quest"] is True
-
-    def test_integer_passed_through(self, tracker):
-        rec = {"m_ID": 42}
-        result = _clean_card(rec, {}, tracker)
-        assert result["m_ID"] == 42
-
-    def test_string_passed_through(self, tracker):
-        rec = {"m_noteMiniGuid": "HERO_01"}
-        result = _clean_card(rec, {}, tracker)
-        assert result["m_noteMiniGuid"] == "HERO_01"
-
-    def test_event_field_not_int_passed_through(self, tracker):
-        rec = {"m_craftingEvent": "already_string"}
-        result = _clean_card(rec, {}, tracker)
-        assert result["m_craftingEvent"] == "already_string"
+# --- infer_field_type（spec：locale_text 判据严格、未知类型 fatal） ---
+
+
+def test_infer_locale_text(tracker):
+    data = {"m_name": {loc: f"v_{loc}" for loc in LOCALES}}
+    assert infer_field_type("m_name", _sample([data]), tracker) == "locale_text"
+
+
+def test_infer_locale_dict_incomplete_fatal(tracker):
+    with pytest.raises(SystemExit):
+        infer_field_type("m_name", _sample([{"m_name": {"enUS": "hello"}}]), tracker)
+
+
+def test_infer_locale_dict_extra_keys_fatal(tracker):
+    d = {loc: f"v_{loc}" for loc in LOCALES}
+    d["not_a_locale"] = "x"
+    with pytest.raises(SystemExit):
+        infer_field_type("m_name", _sample([{"m_name": d}]), tracker)
+
+
+def test_infer_integer_and_bool_and_string(tracker):
+    assert infer_field_type("m_id", _sample([{"m_id": 42}]), tracker) == "integer"
+    assert infer_field_type("m_flag", _sample([{"m_flag": True}]), tracker) == "text"  # bool → text
+    assert infer_field_type("m_guid", _sample([{"m_guid": "abc"}]), tracker) == "text"
+
+
+def test_infer_skips_none_and_all_null_returns_none(tracker):
+    assert infer_field_type("m_name",
+                            [(0, {"m_name": None}), (1, {"m_name": {loc: "x" for loc in LOCALES}})],
+                            tracker) == "locale_text"
+    assert infer_field_type("m_name", _sample([{"m_name": None}, {"m_name": None}]), tracker) is None
+
+
+def test_infer_unknown_type_fatal(tracker):
+    with pytest.raises(SystemExit):
+        infer_field_type("m_list", _sample([{"m_list": [1, 2, 3]}]), tracker)
+
+
+# --- normalize_pg_type（spec：int 归一、float8 降 text、未知原样） ---
+
+
+def test_normalize_pg_types():
+    assert normalize_pg_type("int4") == "integer"
+    assert normalize_pg_type("int8") == "integer"
+    assert normalize_pg_type("float8") == "text"
+    assert normalize_pg_type("text") == "text"
+    assert normalize_pg_type("locale_text") == "locale_text"
+    assert normalize_pg_type("custom_type") == "custom_type"
+
+
+# --- get_dbf_value（大小写不敏感匹配，先插入先得） ---
+
+
+def test_get_dbf_value_exact_and_case_insensitive():
+    assert get_dbf_value({"m_name": "hello"}, "m_name") == "hello"
+    assert get_dbf_value({"m_TextInHand": "text"}, "m_textinhand") == "text"
+    assert get_dbf_value({"m_name": "x"}, "m_notexist") is None
+
+
+def test_get_dbf_value_first_inserted_wins():
+    assert get_dbf_value({"m_Name": "first", "m_name": "second"}, "m_name") == "first"
+
+
+# --- resolve_set_id（spec 步骤 7：always 优先、次选第一个 post_*、pre 丢弃） ---
+
+
+def test_resolve_always_takes_priority(tracker):
+    entries = [(5, 100), (10, 200)]
+    assert resolve_set_id(1, entries, {5: "always", 10: "post_rotation"}, tracker) == 100
+
+
+def test_resolve_first_post_wins_and_multiple_posts_warn(tracker):
+    entries = [(5, 100), (10, 200)]
+    with patch.object(tracker, "warn") as warn_mock:
+        sid = resolve_set_id(1, entries, {5: "post_a", 10: "post_b"}, tracker)
+    assert sid == 100
+    warn_mock.assert_called_once()
+
+
+def test_resolve_pre_discarded(tracker):
+    assert resolve_set_id(1, [(5, 100)], {5: "pre_rotation"}, tracker) is None
+
+
+def test_resolve_unknown_event_type_error(tracker):
+    assert resolve_set_id(1, [(5, 100)], {5: "weird_event"}, tracker) is None
+    assert tracker.error_count >= 1
+
+
+def test_resolve_event_not_in_map_skipped(tracker):
+    assert resolve_set_id(1, [(99, 999), (5, 100)], {5: "always"}, tracker) == 100
+
+
+# --- step_parse_set_timing（spec 步骤 7：error 降级全 NULL） ---
+
+
+def test_parse_set_timing_returns_map(tracker):
+    records = [
+        {"m_cardId": 1, "m_eventTimingEvent": 5, "m_cardSetId": 100},
+        {"m_cardId": 2, "m_eventTimingEvent": 10, "m_cardSetId": 200},
+    ]
+    with patch.object(dbf, "read_records", return_value=records):
+        assert step_parse_set_timing({5: "always", 10: "always"}, tracker) == {1: 100, 2: 200}
+
+
+def test_parse_set_timing_error_degrades_to_empty(tracker):
+    with patch.object(dbf, "read_records", return_value=dbf._err("fail")):
+        assert step_parse_set_timing({}, tracker) == {}
+    assert tracker.error_count == 1
+
+
+# --- _create_table（spec 步骤 6：分区父表 + 列序） ---
+
+
+def test_create_table_ddl(tracker):
+    cur = MagicMock()
+    _create_table(_conn(cur), {"m_id": "integer", "m_name": "locale_text", "m_cost": "integer"}, tracker)
+    ddl = cur.execute.call_args[0][0]
+    assert "CREATE TABLE card_asset_data" in ddl
+    assert "version_id INTEGER NOT NULL" in ddl
+    assert "PRIMARY KEY (version_id, m_id)" in ddl
+    assert "PARTITION BY LIST (version_id)" in ddl
+    assert ddl.index("m_id") < ddl.index("m_name") < ddl.index("m_cost")  # 插入序即列序
+
+
+# --- _migrate_table（spec：加列 ALTER、类型变 fatal、消失列不动） ---
+
+
+def test_migrate_adds_new_column(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "locale_text")]
+    _migrate_table(_conn(cur), {"m_id": "integer", "m_name": "locale_text", "m_newcol": "text"}, tracker)
+    alters = [c for c in cur.execute.call_args_list if "ALTER TABLE" in c[0][0]]
+    assert len(alters) == 1
+    assert "ADD COLUMN m_newcol text" in alters[0][0][0]
+
+
+def test_migrate_type_change_fatal(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "text")]
+    with pytest.raises(SystemExit):
+        _migrate_table(_conn(cur), {"m_id": "integer", "m_name": "locale_text"}, tracker)
+
+
+def test_migrate_removed_column_no_alter(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [("m_id", "int4"), ("m_oldcol", "text")]
+    _migrate_table(_conn(cur), {"m_id": "integer"}, tracker)
+    assert not [c for c in cur.execute.call_args_list if "ALTER TABLE" in c[0][0]]
+
+
+def test_migrate_identical_no_ddl(tracker):
+    cur = MagicMock()
+    cur.fetchall.return_value = [("m_id", "int4"), ("m_name", "locale_text")]
+    _migrate_table(_conn(cur), {"m_id": "integer", "m_name": "locale_text"}, tracker)
+    assert not [c for c in cur.execute.call_args_list if "ALTER TABLE" in c[0][0]]
+
+
+# --- _ensure_indexes（trgm 双索引） ---
+
+
+def test_ensure_indexes_creates_both(tracker):
+    cur = MagicMock()
+    _ensure_indexes(_conn(cur), tracker)
+    calls = [c[0][0] for c in cur.execute.call_args_list]
+    assert any("idx_card_asset_data_name_zhcn_trgm" in c for c in calls)
+    assert any("idx_card_asset_data_name_enus_trgm" in c for c in calls)
+
+
+def test_ensure_indexes_fatal_on_pg_error(tracker):
+    import psycopg2
+    cur = MagicMock()
+    cur.execute.side_effect = psycopg2.Error("boom")
+    with pytest.raises(SystemExit):
+        _ensure_indexes(_conn(cur), tracker)
+
+
+# --- _clean_card（spec：locale 展开 14 位、event 转名、标量透传） ---
+
+
+def test_clean_card_locale_expansion(tracker):
+    loc_values = list("abcdefghijklmn")
+    result = _clean_card({"m_name": {"m_locValues": loc_values, "m_locId": 1}}, {}, tracker)
+    assert result["m_name"]["enUS"] == "a"
+    assert result["m_name"]["zhCN"] == "m"
+
+
+def test_clean_card_locale_wrong_length_fatal(tracker):
+    with pytest.raises(SystemExit):
+        _clean_card({"m_name": {"m_locValues": ["a", "b"], "m_locId": 1}}, {}, tracker)
+
+
+def test_clean_card_event_conversion(tracker):
+    assert _clean_card({"m_craftingEvent": 5}, {5: "always"}, tracker)["m_craftingEvent"] == "always"
+    assert _clean_card({"m_craftingEvent": 999}, {}, tracker)["m_craftingEvent"].startswith("!UNKNOWN:")
+    assert _clean_card({"m_craftingEvent": "already_string"}, {}, tracker)["m_craftingEvent"] == "already_string"
+
+
+def test_clean_card_scalars_passthrough(tracker):
+    rec = {"m_quest": True, "m_ID": 42, "m_noteMiniGuid": "HERO_01"}
+    result = _clean_card(rec, {}, tracker)
+    assert result["m_quest"] is True
+    assert result["m_ID"] == 42
+    assert result["m_noteMiniGuid"] == "HERO_01"
+
+
+# --- step_get_version（spec：version 空 → fatal） ---
+
+
+def test_get_version_returns_id(tracker):
+    cur = MagicMock()
+    cur.fetchone.return_value = (7,)
+    assert step_get_version(_conn(cur), tracker) == 7
+
+
+def test_get_version_fatal_when_empty(tracker):
+    cur = MagicMock()
+    cur.fetchone.return_value = None
+    with pytest.raises(SystemExit):
+        step_get_version(_conn(cur), tracker)
+
+
+# --- step_check_complete（spec 步骤 10：幂等 + card_set 空自愈重导） ---
+
+
+def test_check_complete_skips_when_both_tables_have_rows(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [
+        (True,), (5,), (True,), (3,)]
+    with pytest.raises(SystemExit):
+        step_check_complete(conn, 7, tracker)
+    conn.close.assert_called_once()
+
+
+def test_check_complete_set_empty_reimports_instead_of_skip(tracker):
+    """cad 有行而 card_set 空 → warn + 落入重导（幂等自愈层，decision 2026-08-23 承重）。"""
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [
+        (True,), (5,), (True,), (0,)]
+    step_check_complete(conn, 7, tracker)  # 不退出——重导路径
+    conn.close.assert_not_called()
+
+
+def test_check_complete_table_missing_returns(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [(False,)]
+    step_check_complete(conn, 7, tracker)
+    conn.close.assert_not_called()
+
+
+def test_check_complete_zero_rows_proceeds(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [(True,), (0,)]
+    step_check_complete(conn, 7, tracker)
+    conn.close.assert_not_called()
+
+
+# --- step_write（spec 步骤 8/9：两表两事务 + 提交后计数对账） ---
+
+
+def test_write_two_transactions_with_post_commit_reconciliation(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [(1,), (1,)]
+    cards = [(7, {"m_ID": 7})]
+
+    with patch("src.pipeline.card_asset_data.main.execute_values") as mock_ev, \
+         patch("src.pipeline.card_asset_data.main._col_type", return_value="text"):
+        step_write(conn, 7, cards, {7: 5}, None, tracker)
+
+    assert conn.commit.call_count == 2  # cad 一事务、card_set 一事务
+    insert_sqls = [c.args[1] for c in mock_ev.call_args_list]
+    assert any("INSERT INTO card_asset_data" in s for s in insert_sqls)
+    assert any("INSERT INTO card_set" in s for s in insert_sqls)
+    assert tracker.error_count == 0  # 对账通过：实存 1/1 == 构造 1/1
+
+
+def test_write_reconciliation_mismatch_records_error(tracker):
+    conn = _conn()
+    conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = [(5,), (1,)]  # 对不上
+
+    with patch("src.pipeline.card_asset_data.main.execute_values"), \
+         patch("src.pipeline.card_asset_data.main._col_type", return_value="text"):
+        step_write(conn, 7, [(7, {"m_ID": 7})], {}, None, tracker)
+
+    assert tracker.error_count == 1  # error 不炸管线——退出码 2 由尾部 summary 暴露
+
+
+def test_write_cad_error_rolls_back_first_transaction(tracker):
+    """第一事务失败对称分支：card_asset_data INSERT 抛错 → 未提交、第二事务未开始。"""
+    conn = _conn()
+
+    with patch("src.pipeline.card_asset_data.main.execute_values", side_effect=Exception("db error")),          patch("src.pipeline.card_asset_data.main._col_type", return_value="text"):
+        with pytest.raises(Exception, match="db error"):
+            step_write(conn, 7, [(7, {"m_ID": 7})], {7: 5}, None, tracker)
+
+    assert conn.commit.call_count == 0
+    conn.rollback.assert_called_once()
+
+
+def test_write_card_set_error_rolls_back_second_transaction_only(tracker):
+    conn = _conn()
+    cards = [(7, {"m_ID": 7})]
+
+    ev_calls = {"n": 0}
+
+    def fake_ev(cur, sql, values, **kw):
+        ev_calls["n"] += 1
+        if "card_set" in sql:
+            raise Exception("db error")
+
+    with patch("src.pipeline.card_asset_data.main.execute_values", side_effect=fake_ev), \
+         patch("src.pipeline.card_asset_data.main._col_type", return_value="text"):
+        with pytest.raises(Exception, match="db error"):
+            step_write(conn, 7, cards, {7: 5}, None, tracker)
+
+    assert conn.commit.call_count == 1  # 第一事务已提交
+    conn.rollback.assert_called_once()

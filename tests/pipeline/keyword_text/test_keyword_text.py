@@ -107,9 +107,10 @@ def test_write_builds_rows_with_global_key_fallback(tracker):
         _make_record(tag_id=2, name=""),  # 空 key → 各 locale ""
     ]
 
-    with patch("src.pipeline.keyword_text.main.execute_values") as mock_ev:
+    with patch("src.pipeline.keyword_text.main.execute_values") as mock_ev,          patch.object(tracker, "warn") as warn_mock:
         step_write(conn, records, global_txts, tracker)
 
+    warn_mock.assert_called()  # spec warn 场景：GLOBAL_KEY 查不到逐条告警
     _cursor(conn).execute.assert_any_call("TRUNCATE keyword_text")
     rows = mock_ev.call_args[0][2]
     assert len(rows) == 2
