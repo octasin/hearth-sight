@@ -17,4 +17,4 @@
 - [2026-08-22] 种族池复合字段设计重审（排序语义 + 绑定/禁用合并） → todo/2026-08-22-race-pool-fields-redesign.md
 - [2026-08-23] 协作经验沉淀点待设立 → todo/2026-08-23-agent-collab-lessons-sink.md
 - [2026-08-23] PG 第 5 起 invalid page：磁盘边缘扇区 vs 内存驻留未定论 → todo/2026-08-23-pg-invalid-page-fifth.md
-- [2026-08-23] 战役裁决队列：spec hop #1/#3 + search.py 死代码 → todo/2026-08-23-spec-hop-rulings.md
+- [2026-08-23] 战役裁决队列：spec hop #1/#3（spec 声明着无实现的行为） → todo/2026-08-23-spec-hop-rulings.md

@@ -4,11 +4,10 @@
 验证）+ search.py 模块常量注释（分页防护）+ compare/api.py 对
 _unwrap_view_conditions 的消费（视图条件 TOML 展平 → parser 嵌套）。
 
-死代码登记：_classify/_lookup_field/_process_groups 仅彼此引用，生产端点
-（search_parse/cards_search/compare）全走 parser.parse()——测试不为无调用者
-的代码上防线；_process_groups 自带 KeyError bug（scope 递归读顶层 rejected，
-实际在 diagnostics 内），删除与否攒批裁决（台账 spec-hop 区）。
-_find_colon/_split_inner 的实现物理在 search/parser.py，归 tests/search/ 批次。
+死代码 _classify/_lookup_field/_process_groups（含 _process_groups 的
+scope 递归 KeyError bug，全仓零调用从未触发）已按用户裁决于 2026-08-23
+删除——测试只覆盖活代码。_find_colon/_split_inner 的实现物理在
+search/parser.py，归 tests/search/ 批次。
 """
 
 from src.server.api.search import (
