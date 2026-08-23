@@ -1,6 +1,8 @@
-"""Tests for display/stats.py — stat rule registration and build_stats.
+"""Stat 属性行规则——默认注册表与 BG quest 注册表。
 
-Uses a StubCard class implementing the CardRecord interface needed by stat rules.
+意图源: docs/specs/web/card_details/spec.md §派生属性 stats（十行条件表）+
+stats.py 模块 docstring（BG quest/reward 双注册表互斥、OKLab 颜色）。
+StubCard 是 stat 规则的 capability seam（规则只依赖 get_tag/exists/is_bg_minion）。
 """
 
 import pytest
@@ -12,14 +14,8 @@ from src.server.api.card_details.display.stats import (
 from src.server.infra.game_tag import GameTag, CardType
 
 
-# ── StubCard ──────────────────────────────────────────────────────────────
-
-
 class StubCard:
-    """Minimal CardRecord stub for stat rules.
-
-    Supports: get_tag(), exists(), is_bg_minion.
-    """
+    """CardRecord 替身——stat 规则消费的三个能力。"""
 
     def __init__(self, tags=None, *, is_bg_minion=False):
         self._tags = dict(tags or {})
@@ -32,344 +28,224 @@ class StubCard:
         return tag_id in self._tags
 
 
-# ── _apply_colors ─────────────────────────────────────────────────────────
+def _labels(stats):
+    return [s["label"] for s in stats]
 
 
-def test_apply_colors_injects_css():
+# ── 颜色 ───────────────────────────────────────────────────────────────────
+
+
+def test_apply_colors_three_l_levels():
+    """同一 (a,b) 注入 bg/color/label_color 三个 L 值的 oklab CSS。"""
     stat = {"label": "费用", "value": 5, "ab": (0.1, 0.2)}
     result = _apply_colors(stat)
-    assert "bg" in result
-    assert result["bg"].startswith("oklab(")
-    assert "color" in result
-    assert result["color"].startswith("oklab(")
-    assert "label_color" in result
-    assert result["label_color"].startswith("oklab(")
+    assert result["bg"] == "oklab(0.950 0.100 0.200)"
+    assert result["color"] == "oklab(0.500 0.100 0.200)"
+    assert result["label_color"] == "oklab(0.250 0.100 0.200)"
 
 
-def test_apply_colors_no_ab():
-    """Stat without ab is returned unchanged (except dict copy)."""
+def test_apply_colors_no_ab_untouched():
+    """无 ab 的 stat 原样返回，不注入颜色。"""
     stat = {"label": "unknown", "value": 0}
     result = _apply_colors(stat)
+    assert result == {"label": "unknown", "value": 0}
     assert "bg" not in result
-    assert "color" not in result
-    assert result["label"] == "unknown"
 
 
 def test_oklab_css_format():
-    """Use values with unambiguous fixed-point rounding."""
-    css = _oklab_css(0.5, 0.125, -0.0625)
-    assert css == "oklab(0.500 0.125 -0.062)"
+    assert _oklab_css(0.5, 0.125, -0.0625) == "oklab(0.500 0.125 -0.062)"
 
 
-# ── cost (费用) ───────────────────────────────────────────────────────────
+# ── cost（spec：非 BG 随从）──────────────────────────────────────────────
 
 
-def test_cost_normal_minion():
-    """Non-BG minion with COST tag → shows cost stat."""
+def test_cost_non_bg_minion():
     card = StubCard({GameTag.COST: 5, GameTag.CARD_TYPE: CardType.MINION})
     stats = build_stats(card)
-    cost_stat = next(s for s in stats if s["label"] == "费用")
-    assert cost_stat["value"] == 5
+    cost = next(s for s in stats if s["label"] == "费用")
+    assert cost["value"] == 5
+
+
+def test_cost_spell_also_shown():
+    """spec 条件是"非 BG 随从"——法术也显示费用（is_bg_minion 只对随从成立）。"""
+    card = StubCard({GameTag.COST: 3, GameTag.CARD_TYPE: CardType.SPELL})
+    stats = build_stats(card)
+    assert "费用" in _labels(stats)
 
 
 def test_cost_bg_minion_skipped():
-    """BG minion → cost stat is skipped (returns None)."""
     card = StubCard({GameTag.COST: 5, GameTag.CARD_TYPE: CardType.MINION}, is_bg_minion=True)
+    assert "费用" not in _labels(build_stats(card))
+
+
+# ── atk / health / armor（类型门 OR value>0）────────────────────────────
+
+
+def test_atk_type_gate():
+    """随从/武器/佣兵 ATK=0 也显示；法术 ATK=0 跳过（类型门独立于值）。"""
+    for ctype, expected in [
+        (CardType.MINION, True),
+        (CardType.WEAPON, True),
+        (CardType.MERCENARY, True),
+        (CardType.SPELL, False),
+    ]:
+        card = StubCard({GameTag.ATK: 0, GameTag.CARD_TYPE: ctype})
+        assert ("攻击力" in _labels(build_stats(card))) is expected, ctype
+
+
+def test_atk_positive_value_passes_gate():
+    """法术但 ATK > 0（临时增益类）→ 显示。"""
+    card = StubCard({GameTag.ATK: 2, GameTag.CARD_TYPE: CardType.SPELL})
+    assert "攻击力" in _labels(build_stats(card))
+
+
+def test_health_type_gate():
+    """英雄/随从/武器/地标/佣兵 HEALTH=0 也显示；法术 HEALTH=0 跳过。"""
+    for ctype, expected in [
+        (CardType.HERO, True),
+        (CardType.MINION, True),
+        (CardType.WEAPON, True),
+        (CardType.LOCATION, True),
+        (CardType.MERCENARY, True),
+        (CardType.SPELL, False),
+    ]:
+        card = StubCard({GameTag.HEALTH: 0, GameTag.CARD_TYPE: ctype})
+        assert ("生命值" in _labels(build_stats(card))) is expected, ctype
+
+
+def test_health_positive_value_passes_gate():
+    """法术但 HEALTH > 0（如临时生命类）→ 显示。"""
+    card = StubCard({GameTag.HEALTH: 2, GameTag.CARD_TYPE: CardType.SPELL})
+    assert "生命值" in _labels(build_stats(card))
+
+
+def test_armor_hero_zero_still_shown():
+    """spec：护甲条件 = 英雄 或 value > 0——英雄 0 甲也显示。"""
+    card = StubCard({GameTag.ARMOR: 0, GameTag.CARD_TYPE: CardType.HERO})
     stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "费用" not in labels
+    base = [s for s in stats if s["label"] == "护甲" and s.get("sublabel") is None]
+    assert len(base) == 1 and base[0]["value"] == 0
 
 
-# ── atk (攻击力) ──────────────────────────────────────────────────────────
+def test_armor_non_hero_positive():
+    card = StubCard({GameTag.ARMOR: 3, GameTag.CARD_TYPE: CardType.MINION})
+    base = [s for s in build_stats(card) if s["label"] == "护甲" and not s.get("sublabel")]
+    assert len(base) == 1 and base[0]["value"] == 3
 
 
-def test_atk_minion():
-    """Minion shows attack."""
-    card = StubCard({GameTag.ATK: 3, GameTag.CARD_TYPE: CardType.MINION})
-    stats = build_stats(card)
-    atk = next(s for s in stats if s["label"] == "攻击力")
-    assert atk["value"] == 3
-
-
-def test_atk_weapon():
-    """Weapon shows attack."""
-    card = StubCard({GameTag.ATK: 2, GameTag.CARD_TYPE: CardType.WEAPON})
-    stats = build_stats(card)
-    atk = next(s for s in stats if s["label"] == "攻击力")
-    assert atk["value"] == 2
-
-
-def test_atk_spell_zero():
-    """Spell with ATK=0 is skipped."""
-    card = StubCard({GameTag.ATK: 0, GameTag.CARD_TYPE: CardType.SPELL})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "攻击力" not in labels
-
-
-def test_atk_mercenary():
-    """Mercenary shows attack."""
-    card = StubCard({GameTag.ATK: 5, GameTag.CARD_TYPE: CardType.MERCENARY})
-    stats = build_stats(card)
-    atk = next(s for s in stats if s["label"] == "攻击力")
-    assert atk["value"] == 5
-
-
-# ── health (生命值) ───────────────────────────────────────────────────────
-
-
-def test_health_minion():
-    """Minion shows health."""
-    card = StubCard({GameTag.HEALTH: 4, GameTag.CARD_TYPE: CardType.MINION})
-    stats = build_stats(card)
-    hp = next(s for s in stats if s["label"] == "生命值")
-    assert hp["value"] == 4
-
-
-def test_health_hero():
-    """Hero shows health."""
-    card = StubCard({GameTag.HEALTH: 30, GameTag.CARD_TYPE: CardType.HERO})
-    stats = build_stats(card)
-    hp = next(s for s in stats if s["label"] == "生命值")
-    assert hp["value"] == 30
-
-
-def test_health_spell_zero():
-    """Spell with HEALTH=0 is skipped."""
-    card = StubCard({GameTag.HEALTH: 0, GameTag.CARD_TYPE: CardType.SPELL})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "生命值" not in labels
-
-
-def test_health_location():
-    """Location shows health (durability)."""
-    card = StubCard({GameTag.HEALTH: 3, GameTag.CARD_TYPE: CardType.LOCATION})
-    stats = build_stats(card)
-    hp = next(s for s in stats if s["label"] == "生命值")
-    assert hp["value"] == 3
-
-
-# ── armor (护甲) ──────────────────────────────────────────────────────────
-
-
-def test_armor_hero():
-    """Hero shows armor (even if 0)."""
-    card = StubCard({GameTag.ARMOR: 5, GameTag.CARD_TYPE: CardType.HERO})
-    stats = build_stats(card)
-    arm = next(s for s in stats if s["label"] == "护甲" and s.get("sublabel") is None)
-    assert arm["value"] == 5
-
-
-def test_armor_non_hero_zero():
-    """Non-hero with ARMOR=0 is skipped."""
+def test_armor_non_hero_zero_skipped():
     card = StubCard({GameTag.ARMOR: 0, GameTag.CARD_TYPE: CardType.MINION})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    # "护甲" may appear from bg_low_armor or bg_duos_armor, but not the base armor stat
-    base_armors = [s for s in stats if s["label"] == "护甲" and s.get("sublabel") is None]
-    assert len(base_armors) == 0
+    base = [s for s in build_stats(card) if s["label"] == "护甲" and not s.get("sublabel")]
+    assert base == []
 
 
-# ── tech_level (酒馆等级) ─────────────────────────────────────────────────
+# ── 值 > 0 门（符文/酒馆等级/BG 双护甲）────────────────────────────────
 
 
-def test_tech_level_has():
-    """Card with TECH_LEVEL > 0 shows the stat."""
-    card = StubCard({GameTag.TECH_LEVEL: 3})
-    stats = build_stats(card)
-    tl = next(s for s in stats if s["label"] == "酒馆等级")
-    assert tl["value"] == 3
+@pytest.mark.parametrize("tag,label", [
+    (GameTag.DK_BLOOD, "鲜血符文"),
+    (GameTag.DK_FROST, "冰霜符文"),
+    (GameTag.DK_UNHOLY, "邪恶符文"),
+    (GameTag.TECH_LEVEL, "酒馆等级"),
+    (GameTag.BG_LOW_ARMOR, "护甲"),
+    (GameTag.BG_DUOS_ARMOR, "护甲"),
+])
+def test_positive_value_rules(tag, label):
+    stats = build_stats(StubCard({tag: 2}))
+    assert any(s["label"] == label and s["value"] == 2 for s in stats)
 
 
-def test_tech_level_zero():
-    """Card without TECH_LEVEL → no stat."""
-    card = StubCard({})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "酒馆等级" not in labels
+@pytest.mark.parametrize("tag,label", [
+    (GameTag.DK_BLOOD, "鲜血符文"),
+    (GameTag.DK_FROST, "冰霜符文"),
+    (GameTag.DK_UNHOLY, "邪恶符文"),
+    (GameTag.TECH_LEVEL, "酒馆等级"),
+])
+def test_zero_value_rules_skipped(tag, label):
+    assert label not in _labels(build_stats(StubCard({tag: 0})))
 
 
-# ── runes (符文) ──────────────────────────────────────────────────────────
+@pytest.mark.parametrize("tag,sub", [
+    (GameTag.BG_LOW_ARMOR, "bg<6k分"),
+    (GameTag.BG_DUOS_ARMOR, "bg duos"),
+])
+def test_bg_armor_zero_skipped(tag, sub):
+    stats = build_stats(StubCard({tag: 0}))
+    assert sub not in {s.get("sublabel") for s in stats}
 
 
-def test_blood_rune():
-    card = StubCard({GameTag.DK_BLOOD: 2})
-    stats = build_stats(card)
-    rune = next(s for s in stats if s["label"] == "鲜血符文")
-    assert rune["value"] == 2
-
-
-def test_blood_rune_zero():
-    card = StubCard({GameTag.DK_BLOOD: 0})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "鲜血符文" not in labels
-
-
-def test_frost_rune():
-    card = StubCard({GameTag.DK_FROST: 1})
-    stats = build_stats(card)
-    rune = next(s for s in stats if s["label"] == "冰霜符文")
-    assert rune["value"] == 1
-
-
-def test_unholy_rune():
-    card = StubCard({GameTag.DK_UNHOLY: 3})
-    stats = build_stats(card)
-    rune = next(s for s in stats if s["label"] == "邪恶符文")
-    assert rune["value"] == 3
+def test_bg_armor_sublabels():
+    """BG 双护甲与基础护甲同名，靠 sublabel 区分。"""
+    stats = build_stats(StubCard({GameTag.BG_LOW_ARMOR: 10, GameTag.BG_DUOS_ARMOR: 8}))
+    subs = {s.get("sublabel"): s["value"] for s in stats if s["label"] == "护甲"}
+    assert subs == {"bg<6k分": 10, "bg duos": 8}
 
 
 def test_all_three_runes():
-    """Card with all three runes shows all three stats."""
-    card = StubCard({
-        GameTag.DK_BLOOD: 1,
-        GameTag.DK_FROST: 2,
-        GameTag.DK_UNHOLY: 1,
-    })
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "鲜血符文" in labels
-    assert "冰霜符文" in labels
-    assert "邪恶符文" in labels
+    card = StubCard({GameTag.DK_BLOOD: 1, GameTag.DK_FROST: 2, GameTag.DK_UNHOLY: 1})
+    labels = set(_labels(build_stats(card)))
+    assert {"鲜血符文", "冰霜符文", "邪恶符文"} <= labels
 
 
-# ── BG armor variants ─────────────────────────────────────────────────────
+# ── BG quest/reward 注册表切换 ────────────────────────────────────────────
 
 
-def test_bg_low_armor():
-    card = StubCard({GameTag.BG_LOW_ARMOR: 10})
-    stats = build_stats(card)
-    arm = next(s for s in stats if s["label"] == "护甲" and s.get("sublabel") == "bg<6k分")
-    assert arm["value"] == 10
+def test_quest_pool_switches_registry():
+    """BG_QUEST_POOL 存在 → 只走 quest 注册表（默认规则全部跳过）。"""
+    card = StubCard({GameTag.BG_QUEST_POOL: 1, GameTag.COST: 5, GameTag.ATK: 3})
+    assert "费用" not in _labels(build_stats(card))
+    assert "攻击力" not in _labels(build_stats(card))
 
 
-def test_bg_low_armor_zero():
-    card = StubCard({GameTag.BG_LOW_ARMOR: 0})
-    stats = build_stats(card)
-    low = [s for s in stats if s.get("sublabel") == "bg<6k分"]
-    assert len(low) == 0
-
-
-def test_bg_duos_armor():
-    card = StubCard({GameTag.BG_DUOS_ARMOR: 8})
-    stats = build_stats(card)
-    arm = next(s for s in stats if s["label"] == "护甲" and s.get("sublabel") == "bg duos")
-    assert arm["value"] == 8
-
-
-# ── BG quest/reward stats ─────────────────────────────────────────────────
-
-
-def test_bg_quest_pool_triggers_quest_rules():
-    """Card with BG_QUEST_POOL uses the quest registry."""
-    card = StubCard({GameTag.BG_QUEST_POOL: 1})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    # Quest pool should trigger quest rules, not default rules
-    assert "费用" not in labels  # default cost rule skipped
-
-
-def test_bg_reward_pool_triggers_quest_rules():
-    """Card with BG_REWARD_POOL uses the quest registry."""
-    card = StubCard({GameTag.BG_REWARD_POOL: 1})
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "费用" not in labels
+def test_reward_pool_switches_registry():
+    card = StubCard({GameTag.BG_REWARD_POOL: 1, GameTag.COST: 5})
+    assert "费用" not in _labels(build_stats(card))
 
 
 def test_quest_requirement():
-    """Card with BG_QUEST_POOL shows quest requirement stat."""
-    card = StubCard({
-        GameTag.BG_QUEST_POOL: 1,
-        GameTag.QUEST_PROGRESS_TOTAL: 100,
-    })
-    stats = build_stats(card)
-    req = next(s for s in stats if s["label"] == "基础要求")
+    card = StubCard({GameTag.BG_QUEST_POOL: 1, GameTag.QUEST_PROGRESS_TOTAL: 100})
+    req = next(s for s in build_stats(card) if s["label"] == "基础要求")
     assert req["value"] == 100
 
 
-def test_quest_base_coefficient_quest():
-    """Quest card uses BG_QUEST_BASE_COEFFICIENT."""
-    card = StubCard({
-        GameTag.BG_QUEST_POOL: 1,
-        GameTag.BG_QUEST_BASE_COEFFICIENT: 50,
-    })
-    stats = build_stats(card)
-    coeff = next(s for s in stats if s["label"] == "基础系数")
+def test_quest_base_coefficient_pools():
+    """quest 卡读 QUEST_BASE_COEFFICIENT，reward 卡读 REWARD_BASE_COEFFICIENT。"""
+    quest = StubCard({GameTag.BG_QUEST_POOL: 1, GameTag.BG_QUEST_BASE_COEFFICIENT: 50})
+    coeff = next(s for s in build_stats(quest) if s["label"] == "基础系数")
     assert coeff["value"] == 50
 
-
-def test_quest_base_coefficient_reward():
-    """Reward card uses BG_REWARD_BASE_COEFFICIENT."""
-    card = StubCard({
-        GameTag.BG_REWARD_POOL: 1,
-        GameTag.BG_REWARD_BASE_COEFFICIENT: 75,
-    })
-    stats = build_stats(card)
-    coeff = next(s for s in stats if s["label"] == "基础系数")
+    reward = StubCard({GameTag.BG_REWARD_POOL: 1, GameTag.BG_REWARD_BASE_COEFFICIENT: 75})
+    coeff = next(s for s in build_stats(reward) if s["label"] == "基础系数")
     assert coeff["value"] == 75
 
 
-def test_quest_reward_weight():
-    """Card with BG_QUEST_REWARD_WEIGHT shows weight stat."""
-    card = StubCard({
-        GameTag.BG_QUEST_POOL: 1,
-        GameTag.BG_QUEST_REWARD_WEIGHT: 10,
-    })
-    stats = build_stats(card)
-    weight = next(s for s in stats if s["label"] == "刷出权重")
+def test_quest_reward_weight_gate():
+    has = StubCard({GameTag.BG_QUEST_POOL: 1, GameTag.BG_QUEST_REWARD_WEIGHT: 10})
+    weight = next(s for s in build_stats(has) if s["label"] == "刷出权重")
     assert weight["value"] == 10
 
-
-def test_quest_reward_weight_zero():
-    """BG_QUEST_REWARD_WEIGHT=0 → no stat."""
-    card = StubCard({
-        GameTag.BG_QUEST_POOL: 1,
-        GameTag.BG_QUEST_REWARD_WEIGHT: 0,
-    })
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "刷出权重" not in labels
+    zero = StubCard({GameTag.BG_QUEST_POOL: 1, GameTag.BG_QUEST_REWARD_WEIGHT: 0})
+    assert "刷出权重" not in _labels(build_stats(zero))
 
 
-def test_quest_tribe_coefficient():
-    """Tribe ban coefficients appear for non-zero values."""
+def test_quest_tribe_coefficients():
     card = StubCard({
         GameTag.BG_QUEST_POOL: 1,
         GameTag.BG_QUEST_NO_UNDEAD: 5,
         GameTag.BG_QUEST_NO_DRAGON: 3,
+        GameTag.BG_QUEST_NO_BEAST: 0,
     })
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
+    labels = _labels(build_stats(card))
     assert "ban亡灵系数" in labels
     assert "ban龙系数" in labels
-
-
-def test_quest_tribe_coefficient_zero():
-    """Zero tribe ban coefficient is skipped."""
-    card = StubCard({
-        GameTag.BG_QUEST_POOL: 1,
-        GameTag.BG_QUEST_NO_UNDEAD: 0,
-    })
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "ban亡灵系数" not in labels
+    assert "ban野兽系数" not in labels  # 0 值跳过
 
 
 def test_default_rules_normal_card():
-    """Card without BG quest/reward gets default rules."""
     card = StubCard({
-        GameTag.COST: 3,
-        GameTag.ATK: 2,
-        GameTag.HEALTH: 4,
+        GameTag.COST: 3, GameTag.ATK: 2, GameTag.HEALTH: 4,
         GameTag.CARD_TYPE: CardType.MINION,
     })
-    stats = build_stats(card)
-    labels = [s["label"] for s in stats]
-    assert "费用" in labels
-    assert "攻击力" in labels
-    assert "生命值" in labels
-    # No quest-only stats
+    labels = _labels(build_stats(card))
+    assert {"费用", "攻击力", "生命值"} <= set(labels)
     assert "基础要求" not in labels

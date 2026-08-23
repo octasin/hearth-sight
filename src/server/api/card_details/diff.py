@@ -1,8 +1,9 @@
 """CardDiff — structured comparison of two CardRecord instances.
 
-Each diff section is a @cached_property.  Only differences are returned;
-unchanged fields are omitted.  The *locale* parameter controls which locale
-is compared for locale_text / card_text fields (default ``"zhCN"``).
+Each diff section is a @cached_property.  All entries are returned;
+unchanged ones are marked ``changed=False``.  The *locale* parameter
+controls which locale is compared for locale_text / card_text fields
+(default ``"zhCN"``).
 """
 
 from functools import cached_property
