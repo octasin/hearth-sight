@@ -1,41 +1,33 @@
-"""Tests for card_race pipeline — step_extract_sort_order."""
+"""意图源: docs/specs/pipeline/card_race/spec.md（m_isRaceTagId 过滤/SortRaceList 抽取规则与失败降级/写入验证）。"""
 
-import logging
-from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.infra.logging import ErrorTracker
-from src.pipeline.card_race.main import step_extract_sort_order
+from src.infra.dbf import dbf
+from src.pipeline.card_race.main import (
+    step_check_version,
+    step_extract_sort_order,
+    step_load_dbf,
+    step_write,
+    step_write_meta,
+)
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Fixtures
-# ═══════════════════════════════════════════════════════════════════════════
-
-@pytest.fixture
-def tracker():
-    logger = logging.getLogger("test")
-    logger.addHandler(logging.NullHandler())
-    return ErrorTracker(logger)
+def _conn():
+    return MagicMock()
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Shared mock file content builders
-# ═══════════════════════════════════════════════════════════════════════════
+def _cursor(conn):
+    return conn.cursor.return_value.__enter__.return_value
 
-# Real game values (2026-07-14), used in all tests for realism.
-# Order from SortRaceList: UNDEAD=11, ELEMENTAL=18, MECHANICAL=17, DEMON=15,
-# MURLOC=14, QUILBOAR=43, NAGA=92, BEAST=20, DRAGON=24, DRAENEI=2,
-# TOTEM=21, PIRATE=23
 
+# 真实游戏值（2026-07-14，SortRaceList 顺序与 TAG_RACE 枚举）
 _SORT_ARRAY_ENUMS = [
     "UNDEAD", "ELEMENTAL", "MECHANICAL", "DEMON", "MURLOC", "QUILBOAR",
     "NAGA", "BEAST", "DRAGON", "DRAENEI", "TOTEM", "PIRATE",
 ]
-
-_TAG_RACE_VALUES = {  # enum name → race_id
+_TAG_RACE_VALUES = {
     "INVALID": 0, "BLOODELF": 1, "DRAENEI": 2, "DWARF": 3, "GNOME": 4,
     "GOBLIN": 5, "HUMAN": 6, "NIGHTELF": 7, "OGRE": 8, "ORC": 9,
     "TAUREN": 10, "UNDEAD": 11, "WORGEN": 12, "TROLL": 13, "MURLOC": 14,
@@ -43,31 +35,21 @@ _TAG_RACE_VALUES = {  # enum name → race_id
     "BEAST": 20, "TOTEM": 21, "NERUBIAN": 22, "PIRATE": 23, "DRAGON": 24,
     "ALL": 26, "QUILBOAR": 43, "NAGA": 92,
 }
-
-_EXPECTED_SORT_ORDER = {  # race_id: sort_order
-    11: 0, 18: 1, 17: 2, 15: 3, 14: 4, 43: 5, 92: 6,
-    20: 7, 24: 8, 2: 9, 21: 10, 23: 11,
-}
+_EXPECTED_SORT_ORDER = {11: 0, 18: 1, 17: 2, 15: 3, 14: 4, 43: 5, 92: 6,
+                        20: 7, 24: 8, 2: 9, 21: 10, 23: 11}
 
 
 def _build_entity_base(arrays=None):
-    """Build EntityBase.cs mock with SortRaceList containing given arrays.
-
-    ``arrays`` is a list of strings, each a complete TAG_RACE[] assignment.
-    Default: one standard 12-element array.
-    """
     if arrays is None:
         enum_list = ",\n            ".join(f"TAG_RACE.{n}" for n in _SORT_ARRAY_ENUMS)
         arrays = [f"TAG_RACE[] order = new TAG_RACE[12]\n        {{\n            {enum_list}\n        }};"]
-
-    array_code = "\n        ".join(arrays)
     return f"""public class EntityBase
 {{
     public static List<TAG_RACE> SortRaceList(List<TAG_RACE> list)
     {{
         if (list.Count > 1)
         {{
-            {array_code}
+            {"\n        ".join(arrays)}
             list.Sort((TAG_RACE r1, TAG_RACE r2) => Array.IndexOf(order, r1).CompareTo(Array.IndexOf(order, r2)));
         }}
         return list;
@@ -77,101 +59,104 @@ def _build_entity_base(arrays=None):
 
 
 def _build_tag_race(values=None):
-    """Build TAG_RACE.cs enum from a dict of {name: race_id}.
-
-    Default: all known values from _TAG_RACE_VALUES.
-    """
-    if values is None:
-        values = _TAG_RACE_VALUES
+    values = values or _TAG_RACE_VALUES
     pairs = ",\n    ".join(f"{n} = {v}" for n, v in sorted(values.items(), key=lambda x: x[1]))
-    return f"""public enum TAG_RACE
-{{
-    {pairs}
-}}
-"""
+    return f"public enum TAG_RACE\n{{\n    {pairs}\n}}\n"
 
 
-def _setup(tmp_path, entity_content=None, tag_race_content=None,
-           include_entity=True, include_tag=True):
-    """Create mock full_cs dir and return the Path."""
+def _full_cs(tmp_path, entity=None, tag_race=None):
     full_cs = tmp_path / "full_cs"
-    full_cs.mkdir()
-    if include_entity and entity_content is not None:
-        (full_cs / "EntityBase.cs").write_text(entity_content, encoding="utf-8")
-    if include_tag and tag_race_content is not None:
-        (full_cs / "TAG_RACE.cs").write_text(tag_race_content, encoding="utf-8")
+    full_cs.mkdir(exist_ok=True)  # 同测试内多次换文件重萃取
+    if entity is not None:
+        (full_cs / "EntityBase.cs").write_text(entity, encoding="utf-8")
+    if tag_race is not None:
+        (full_cs / "TAG_RACE.cs").write_text(tag_race, encoding="utf-8")
     return full_cs
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Tests
-# ═══════════════════════════════════════════════════════════════════════════
-
-class TestHappyPath:
-    """Normal case: both files exist, all 12 names resolve."""
-
-    def test_returns_complete_sort_order_map(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, _build_entity_base(), _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == _EXPECTED_SORT_ORDER
-        assert tracker.error_count == 0
-
-    def test_no_error_message(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, _build_entity_base(), _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 0
+def _extract(tmp_path, tracker, entity=None, tag_race=None):
+    full_cs = _full_cs(tmp_path, entity, tag_race)
+    with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
+        return step_extract_sort_order(tracker)
 
 
-class TestEntityBaseMissing:
-    """EntityBase.cs does not exist — run full_cs pipeline first."""
-
-    def test_returns_empty_dict(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, include_entity=False)
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-
-    def test_reports_error(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, include_entity=False)
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 1
-
-    def test_no_crash_with_missing_tag_race_too(self, tracker, tmp_path):
-        """Both files missing → error on EntityBase, never reaches TAG_RACE check."""
-        full_cs = _setup(tmp_path, include_entity=False, include_tag=False)
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-        assert tracker.error_count == 1
+# --- step_check_version（spec 步骤 1） ---
 
 
-class TestNoRegexMatch:
-    """EntityBase.cs exists but the array pattern doesn't match — format changed."""
+def test_check_version_first_run_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = None
+    assert step_check_version(conn, "v1", "abc", tracker) is False
 
-    def test_returns_empty_dict(self, tracker, tmp_path):
-        entity = _build_entity_base()
-        # Corrupt the array declaration: remove the new TAG_RACE[N] part
-        entity = entity.replace("new TAG_RACE[12]", "  ")
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
 
-    def test_reports_error(self, tracker, tmp_path):
-        entity = _build_entity_base()
-        entity = entity.replace("TAG_RACE[] order", "var order")
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 1
+def test_check_version_match_returns_true(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v1", "abc", tracker) is True
 
-    def test_using_list_instead_of_array(self, tracker, tmp_path):
-        """List<TAG_RACE> + .Add() pattern → no match (BattlegroundsMinionGallery format)."""
-        entity = """
-public class EntityBase {
+
+def test_check_version_name_mismatch_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v2", "abc", tracker) is False
+
+
+def test_check_version_hash_mismatch_returns_false(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = ("v1", "abc")
+    assert step_check_version(conn, "v1", "xyz", tracker) is False
+
+
+# --- step_load_dbf（spec 步骤 2：m_isRaceTagId=0 跳过；dbf 失败 fatal） ---
+
+
+def test_load_dbf_filters_is_race_tag_zero(tracker):
+    records = [
+        {"m_ID": 1, "m_isRaceTagId": 185},
+        {"m_ID": 2, "m_isRaceTagId": 0},
+        {"m_ID": 3},  # 缺字段视同 0（TAG_NOT_SET）
+    ]
+    with patch.object(dbf, "read_records", return_value=records):
+        assert step_load_dbf(tracker) == [{"m_ID": 1, "m_isRaceTagId": 185}]
+
+
+def test_load_dbf_fatal_on_error(tracker):
+    with patch.object(dbf, "read_records", return_value=dbf._err("asset missing")):
+        with pytest.raises(SystemExit):
+            step_load_dbf(tracker)
+
+
+# --- step_extract_sort_order（spec 步骤 3：抽取规则与失败降级） ---
+
+
+def test_extract_complete_sort_order_map(tracker, tmp_path):
+    result = _extract(tmp_path, tracker, _build_entity_base(), _build_tag_race())
+    assert result == _EXPECTED_SORT_ORDER
+    assert tracker.error_count == 0
+
+
+def test_extract_entity_base_missing_degrades(tracker, tmp_path):
+    result = _extract(tmp_path, tracker, entity=None, tag_race=_build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
+
+
+def test_extract_both_files_missing_single_error(tracker, tmp_path):
+    result = _extract(tmp_path, tracker)
+    assert result == {}
+    assert tracker.error_count == 1  # EntityBase 先失败，不到 TAG_RACE 检查
+
+
+def test_extract_no_array_match_degrades(tracker, tmp_path):
+    entity = _build_entity_base().replace("new TAG_RACE[12]", "  ")
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
+
+
+def test_extract_list_pattern_does_not_match(tracker, tmp_path):
+    """List<TAG_RACE>.Add() 形态（BattlegroundsMinionGallery）不得误配。"""
+    entity = """public class EntityBase {
     public static void Foo() {
         List<TAG_RACE> order = new List<TAG_RACE>();
         order.Add(TAG_RACE.UNDEAD);
@@ -179,180 +164,82 @@ public class EntityBase {
     }
 }
 """
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-        assert tracker.error_count == 1
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
 
-    def test_namespace_prefix_unexpectedly_works(self, tracker, tmp_path):
-        """TAG_RACE\\.(\\w+) matches inside Hearthstone.TAG_RACE.XXX by accident.
 
-        The regex does not anchor at word boundary, so it finds 'TAG_RACE.UNDEAD'
-        within 'Hearthstone.TAG_RACE.UNDEAD'. This is tolerable since namespace
-        prefix is unlikely in ilspycmd output, but worth documenting.
-        """
-        entity = """public class EntityBase {
+def test_extract_implicit_array_type_no_match(tracker, tmp_path):
+    entity = """public class EntityBase {
     public static void Foo() {
-        TAG_RACE[] order = new TAG_RACE[3] {
-            Hearthstone.TAG_RACE.UNDEAD,
-            Hearthstone.TAG_RACE.BEAST,
-            Hearthstone.TAG_RACE.DRAGON
-        };
+        TAG_RACE[] order = new[] { TAG_RACE.UNDEAD, TAG_RACE.BEAST };
     }
 }
 """
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        # Names are extracted correctly despite the namespace prefix
-        assert result == {11: 0, 20: 1, 24: 2}
-        assert tracker.error_count == 0
-
-    def test_implicit_type_new_array(self, tracker, tmp_path):
-        """new[] { ... } instead of new TAG_RACE[N] { ... }."""
-        entity = """public class EntityBase {
-    public static void Foo() {
-        TAG_RACE[] order = new[] {
-            TAG_RACE.UNDEAD,
-            TAG_RACE.BEAST,
-        };
-    }
-}
-"""
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-        assert tracker.error_count == 1
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
 
 
-class TestEmptyArrayBody:
-    """Regex matches but no TAG_RACE.XXX inside the braces."""
-
-    def test_returns_empty_dict(self, tracker, tmp_path):
-        entity = """public class EntityBase {
-    public static void Foo() {
-        TAG_RACE[] order = new TAG_RACE[0] { };
-    }
-}
-"""
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-
-    def test_reports_error(self, tracker, tmp_path):
-        entity = """public class EntityBase {
-    public static void Foo() {
-        TAG_RACE[] order = new TAG_RACE[0] { };
-    }
-}
-"""
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 1
+def test_extract_empty_array_body_degrades(tracker, tmp_path):
+    entity = "public class E { void F() { TAG_RACE[] o = new TAG_RACE[0] { }; } }"
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
 
 
-class TestTagRaceCSMissing:
-    """TAG_RACE.cs does not exist — cannot map enum names to race_id."""
-
-    def test_returns_empty_dict(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, _build_entity_base(), include_tag=False)
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-
-    def test_reports_error(self, tracker, tmp_path):
-        full_cs = _setup(tmp_path, _build_entity_base(), include_tag=False)
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 1
+def test_extract_tag_race_cs_missing_degrades(tracker, tmp_path):
+    result = _extract(tmp_path, tracker, _build_entity_base(), tag_race=None)
+    assert result == {}
+    assert tracker.error_count == 1
 
 
-class TestPartialEnumMatch:
-    """Some names from the order array are not found in TAG_RACE.cs."""
-
-    def test_skips_unknown_names(self, tracker, tmp_path):
-        """Unknown names are excluded from result; known ones still included."""
-        # Inject an unknown enum name into the order array
-        modified_enums = list(_SORT_ARRAY_ENUMS)
-        modified_enums.insert(3, "NO_SUCH_RACE")  # insert at position 3
-        enum_list = ",\n            ".join(f"TAG_RACE.{n}" for n in modified_enums)
-        entity = _build_entity_base([
-            f"TAG_RACE[] order = new TAG_RACE[{len(modified_enums)}]\n        {{\n            {enum_list}\n        }};",
-        ])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        # The known 12 should all be present at their (shifted) positions
-        assert result[11] == 0   # UNDEAD still at 0
-        # NO_SUCH_RACE at idx=3 shifted everything after
-        assert result[15] == 4   # DEMON shifted from 3 → 4
-        assert result[14] == 5   # MURLOC shifted from 4 → 5
-        assert 14 in result
-        assert len(result) == 12  # 13 names, 12 known
-
-    def test_all_unknown_names_returns_empty(self, tracker, tmp_path):
-        """Every name in the array is absent from TAG_RACE.cs → empty result, no crash."""
-        entity = _build_entity_base([
-            "TAG_RACE[] order = new TAG_RACE[2] { TAG_RACE.GHOST, TAG_RACE.ALIEN };",
-        ])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
+def test_extract_skips_unknown_enum_names(tracker, tmp_path):
+    modified = list(_SORT_ARRAY_ENUMS)
+    modified.insert(3, "NO_SUCH_RACE")
+    entity = _build_entity_base([
+        f"TAG_RACE[] order = new TAG_RACE[{len(modified)}] {{ "
+        + ", ".join(f"TAG_RACE.{n}" for n in modified) + " };",
+    ])
+    full_cs = _full_cs(tmp_path, entity, _build_tag_race())
+    with patch("src.pipeline.card_race.main.FULL_CS", full_cs), \
+         patch.object(tracker, "warn") as warn_mock:
+        result = step_extract_sort_order(tracker)
+    assert result[11] == 0
+    assert result[15] == 4  # 未知名占据 idx=3，后续顺移
+    assert len(result) == 12
+    warn_mock.assert_called_once()  # spec warn 级：抽取名在 TAG_RACE.cs 找不到
 
 
-class TestMultipleRegexMatches:
-    """Multiple TAG_RACE[] = new TAG_RACE[N] { ... } patterns → error, no guessing."""
-
-    def test_two_matches_returns_empty(self, tracker, tmp_path):
-        first = "TAG_RACE[] order = new TAG_RACE[3] { TAG_RACE.UNDEAD, TAG_RACE.ELEMENTAL, TAG_RACE.MECHANICAL };"
-        second = "TAG_RACE[] backup = new TAG_RACE[3] { TAG_RACE.BEAST, TAG_RACE.DRAGON, TAG_RACE.PIRATE };"
-        entity = _build_entity_base([first, second])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-
-    def test_two_matches_reports_error(self, tracker, tmp_path):
-        first = "TAG_RACE[] a = new TAG_RACE[1] { TAG_RACE.UNDEAD };"
-        second = "TAG_RACE[] b = new TAG_RACE[1] { TAG_RACE.BEAST };"
-        entity = _build_entity_base([first, second])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            step_extract_sort_order(tracker)
-        assert tracker.error_count == 1
-
-    def test_three_matches_returns_empty(self, tracker, tmp_path):
-        a1 = "TAG_RACE[] a = new TAG_RACE[1] { TAG_RACE.UNDEAD };"
-        a2 = "TAG_RACE[] b = new TAG_RACE[1] { TAG_RACE.BEAST };"
-        a3 = "TAG_RACE[] c = new TAG_RACE[1] { TAG_RACE.DRAGON };"
-        entity = _build_entity_base([a1, a2, a3])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {}
-
-    def test_single_match_still_works(self, tracker, tmp_path):
-        """Exactly one match → proceeds normally. Regression guard."""
-        entity = _build_entity_base([
-            "TAG_RACE[] order = new TAG_RACE[3] { TAG_RACE.BEAST, TAG_RACE.DRAGON, TAG_RACE.PIRATE };",
-        ])
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {20: 0, 24: 1, 23: 2}
-        assert tracker.error_count == 0
+def test_extract_all_names_unknown_returns_empty(tracker, tmp_path):
+    entity = _build_entity_base([
+        "TAG_RACE[] order = new TAG_RACE[2] { TAG_RACE.GHOST, TAG_RACE.ALIEN };",
+    ])
+    assert _extract(tmp_path, tracker, entity, _build_tag_race()) == {}
 
 
-class TestWhitespaceVariations:
-    """The regex must tolerate realistic whitespace differences in C# code."""
+def test_extract_multiple_matches_refuses_to_guess(tracker, tmp_path):
+    """多处匹配 → error 全降级（spec：唯一出现系人工确认，硬防御不猜，2026-07-14 定案）。"""
+    entity = _build_entity_base([
+        "TAG_RACE[] a = new TAG_RACE[1] { TAG_RACE.UNDEAD };",
+        "TAG_RACE[] b = new TAG_RACE[1] { TAG_RACE.BEAST };",
+    ])
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {}
+    assert tracker.error_count == 1
 
-    def test_extra_spaces(self, tracker, tmp_path):
-        entity = """public class EntityBase {
+
+def test_extract_single_match_regression(tracker, tmp_path):
+    entity = _build_entity_base([
+        "TAG_RACE[] order = new TAG_RACE[3] { TAG_RACE.BEAST, TAG_RACE.DRAGON, TAG_RACE.PIRATE };",
+    ])
+    result = _extract(tmp_path, tracker, entity, _build_tag_race())
+    assert result == {20: 0, 24: 1, 23: 2}
+    assert tracker.error_count == 0
+
+
+def test_extract_whitespace_variations(tracker, tmp_path):
+    entity = """public class EntityBase {
     static void F() {
         TAG_RACE[]    order   =   new   TAG_RACE[2]   {
             TAG_RACE.UNDEAD,
@@ -361,48 +248,57 @@ class TestWhitespaceVariations:
     }
 }
 """
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {11: 0, 20: 1}
+    assert _extract(tmp_path, tracker, entity, _build_tag_race()) == {11: 0, 20: 1}
 
-    def test_all_on_one_line(self, tracker, tmp_path):
-        entity = """public class EntityBase {
-    static void F() {
-        TAG_RACE[] order = new TAG_RACE[3] { TAG_RACE.DEMON, TAG_RACE.MURLOC, TAG_RACE.PIRATE };
-    }
-}
-"""
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {15: 0, 14: 1, 23: 2}
+    entity_one_line = "class E { void F() { TAG_RACE[] o = new TAG_RACE[3] { TAG_RACE.DEMON, TAG_RACE.MURLOC, TAG_RACE.PIRATE }; } }"
+    assert _extract(tmp_path, tracker, entity_one_line, _build_tag_race()) == {15: 0, 14: 1, 23: 2}
 
-    def test_tabs_instead_of_spaces(self, tracker, tmp_path):
-        entity = """public class EntityBase {
-\tstatic void F() {
-\t\tTAG_RACE[]\torder\t=\tnew\tTAG_RACE[1]\t{\tTAG_RACE.DRAGON\t};
-\t}
-}
-"""
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        assert result == {24: 0}
+    entity_tabs = "class E {\n\tvoid F() {\n\t\tTAG_RACE[]\torder\t=\tnew\tTAG_RACE[1]\t{\tTAG_RACE.DRAGON\t};\n\t}\n}"
+    assert _extract(tmp_path, tracker, entity_tabs, _build_tag_race()) == {24: 0}
 
 
-class TestDroppedExtraEnums:
-    """TAG_RACE has values not in SortRaceList — they simply don't appear."""
+# --- step_write（spec 步骤 4：DDL + INSERT，sort_order 缺省 -1；步骤 6 验证） ---
 
-    def test_extra_enum_values_not_in_array(self, tracker, tmp_path):
-        """Only names in the array get sort_order; extra enums are ignored."""
-        entity = _build_entity_base()  # 12 standard races
-        # TAG_RACE.cs includes extra values like BLOODELF, DWARF, etc.
-        full_cs = _setup(tmp_path, entity, _build_tag_race())
-        with patch("src.pipeline.card_race.main.FULL_CS", full_cs):
-            result = step_extract_sort_order(tracker)
-        # Result only contains the 12 races from the array
-        assert len(result) == 12
-        # Extra enums like BLOODELF=1 are NOT in result
-        assert 1 not in result
-        assert 3 not in result  # DWARF
+
+def test_write_defaults_missing_sort_order_to_minus_one(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = (2,)  # COUNT(*) 验证
+    records = [{"m_ID": 11, "m_isRaceTagId": 185}, {"m_ID": 24, "m_isRaceTagId": 186}]
+
+    with patch("src.pipeline.card_race.main.execute_values") as mock_ev:
+        step_write(conn, records, {11: 0}, tracker)
+
+    rows = mock_ev.call_args[0][2]
+    assert rows == [(11, 185, 0), (24, 186, -1)]  # 未抽取到的 race 降级 -1
+    ddl = [c[0][0] for c in _cursor(conn).execute.call_args_list][0]
+    assert "CREATE TABLE" in ddl
+    conn.commit.assert_called_once()
+
+
+def test_write_fatal_when_table_empty_after_write(tracker):
+    conn = _conn()
+    _cursor(conn).fetchone.return_value = (0,)
+    with patch("src.pipeline.card_race.main.execute_values"):
+        with pytest.raises(SystemExit):
+            step_write(conn, [{"m_ID": 11, "m_isRaceTagId": 185}], {11: 0}, tracker)
+
+
+def test_write_rolls_back_and_reraises_on_db_error(tracker):
+    conn = _conn()
+    with patch("src.pipeline.card_race.main.execute_values", side_effect=Exception("db error")):
+        with pytest.raises(Exception, match="db error"):
+            step_write(conn, [{"m_ID": 11, "m_isRaceTagId": 185}], {}, tracker)
+    conn.rollback.assert_called_once()
+
+
+# --- step_write_meta（spec 步骤 5） ---
+
+
+def test_write_meta_upserts_pipeline_meta(tracker):
+    conn = _conn()
+    step_write_meta(conn, "v1", "abc", tracker)
+    sql, params = _cursor(conn).execute.call_args[0]
+    assert "INSERT INTO pipeline_meta" in sql
+    assert "ON CONFLICT (table_name) DO UPDATE" in sql
+    assert params[:3] == ("card_race", "v1", "abc")
+    conn.commit.assert_called_once()

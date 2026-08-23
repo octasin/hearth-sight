@@ -1,4 +1,5 @@
-import logging
+"""意图源: docs/specs/pipeline/full_cs/spec.md（版本比对跳步/DLL 定位/删旧重建反编译/校验/版本文件）。"""
+
 import shutil
 import subprocess
 from pathlib import Path
@@ -6,30 +7,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.infra.logging import ErrorTracker
+from src.infra.core_hash import core_hash
 from src.infra.paths import paths
 from src.infra.product_db import product_db
-from src.infra.core_hash import core_hash
+import src.pipeline.full_cs.main as main_module
 from src.pipeline.full_cs.main import (
-    run,
     check_unchanged,
-    step_get_dll,
+    run,
     step_decompile,
+    step_get_dll,
     step_verify,
     step_write_version,
 )
-import src.pipeline.full_cs.main as main_module
-
-
-class _Fatal(Exception):
-    """Raised by tracker.fatal() mock instead of sys.exit()."""
-
-
-@pytest.fixture
-def tracker():
-    t = ErrorTracker(logging.getLogger("test"))
-    t.fatal = lambda *a, **kw: (_ for _ in ()).throw(_Fatal(*a, **kw))
-    return t
 
 
 @pytest.fixture
@@ -38,250 +27,214 @@ def project_root(tmp_path):
         yield tmp_path
 
 
-# ── check_unchanged ─────────────────────────────────────────────────────────
-
-class TestCheckUnchanged:
-    def test_version_matches_returns_true(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
-
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value="abc"),
-        ):
-            assert check_unchanged(tracker) is True
-
-    def test_file_not_exists_returns_false(self, project_root, tracker):
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value="abc"),
-        ):
-            assert check_unchanged(tracker) is False
-
-    def test_content_mismatch_returns_false(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: old\ncore_hash: old\n", encoding="utf-8")
-
-        with (
-            patch.object(product_db, "read_version_str", return_value="new"),
-            patch.object(core_hash, "compute", return_value="new"),
-        ):
-            assert check_unchanged(tracker) is False
-
-    def test_version_str_error_returns_false(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
-
-        with patch.object(product_db, "read_version_str",
-                          return_value=product_db._err("fail")):
-            assert check_unchanged(tracker) is False
-
-    def test_core_hash_error_returns_false(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
-
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value=core_hash._err("fail")),
-        ):
-            assert check_unchanged(tracker) is False
-
-    def test_version_file_unreadable_returns_false(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
-
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value="abc"),
-            patch.object(Path, "read_text", side_effect=OSError("permission denied")),
-        ):
-            assert check_unchanged(tracker) is False
+def _full_cs_dir(project_root):
+    d = project_root / "artifacts" / "full_cs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
-# ── step_get_dll ────────────────────────────────────────────────────────────
-
-class TestGetDll:
-    def test_game_path_error_calls_fatal(self, tracker):
-        with patch.object(paths, "game",
-                          return_value=paths._err("no game")):
-            with pytest.raises(_Fatal):
-                step_get_dll(tracker)
-
-    def test_dll_not_found_calls_fatal(self, tmp_path, tracker):
-        with patch.object(paths, "game", return_value=tmp_path):
-            with pytest.raises(_Fatal):
-                step_get_dll(tracker)
-
-    def test_dll_exists_returns_path(self, tmp_path, tracker):
-        managed = tmp_path / "Hearthstone_Data" / "Managed"
-        managed.mkdir(parents=True)
-        dll = managed / "Assembly-CSharp.dll"
-        dll.write_text("fake")
-
-        with patch.object(paths, "game", return_value=tmp_path):
-            result = step_get_dll(tracker)
-
-        assert result == dll
+# --- check_unchanged（spec 步骤 0：版本完全匹配才跳步） ---
 
 
-# ── step_decompile ──────────────────────────────────────────────────────────
+def test_check_unchanged_match_returns_true(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value="abc"):
+        assert check_unchanged(tracker) is True
 
-class TestDecompile:
-    @pytest.fixture(autouse=True)
-    def _mock_root(self, project_root):
-        pass
 
-    def test_ilspycmd_not_found_calls_fatal(self, tracker):
-        with patch.object(shutil, "which", return_value=None):
-            with pytest.raises(_Fatal):
-                step_decompile(Path("/fake/dll.dll"), tracker)
+def test_check_unchanged_no_version_file_returns_false(project_root, tracker):
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value="abc"):
+        assert check_unchanged(tracker) is False
 
-    def test_normal_decompile_removes_old_and_calls_ilspycmd(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "old_file.cs").write_text("// old")
 
-        with (
-            patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"),
-            patch.object(
-                subprocess, "run",
-                return_value=MagicMock(returncode=0, stderr=""),
-            ) as mock_run,
-        ):
-            result = step_decompile(Path("/fake/dll.dll"), tracker)
+def test_check_unchanged_content_mismatch_returns_false(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "version").write_text("version_name: old\ncore_hash: old\n", encoding="utf-8")
+    with patch.object(product_db, "read_version_str", return_value="new"), \
+         patch.object(core_hash, "compute", return_value="new"):
+        assert check_unchanged(tracker) is False
 
-        assert not (d / "old_file.cs").exists()
-        mock_run.assert_called_once()
-        args = mock_run.call_args[0][0]
-        assert "-p" in args
-        assert "-o" in args
-        assert result == d
 
-    def test_ilspycmd_nonzero_exit_calls_fatal(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
+def test_check_unchanged_version_error_returns_false(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
+    with patch.object(product_db, "read_version_str", return_value=product_db._err("fail")):
+        assert check_unchanged(tracker) is False
 
-        with (
-            patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"),
-            patch.object(
-                subprocess, "run",
-                return_value=MagicMock(returncode=1, stderr="boom"),
-            ),
-        ):
-            with pytest.raises(_Fatal):
-                step_decompile(Path("/fake/dll.dll"), tracker)
 
-    def test_output_dir_does_not_exist_skips_removal(self, project_root, tracker):
-        with (
-            patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"),
-            patch.object(
-                subprocess, "run",
-                return_value=MagicMock(returncode=0, stderr=""),
-            ),
-        ):
+def test_check_unchanged_hash_error_returns_false(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value=core_hash._err("fail")):
+        assert check_unchanged(tracker) is False
+
+
+def test_check_unchanged_unreadable_version_file_returns_false(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    # version 路径是目录 → read_text 抛 OSError → 视为需重反编译
+    (d / "version").mkdir()
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value="abc"):
+        assert check_unchanged(tracker) is False
+
+
+# --- step_get_dll（spec 步骤 1：路径失败/DLL 缺失 → fatal） ---
+
+
+def test_get_dll_fatal_on_game_path_error(tracker):
+    with patch.object(paths, "game", return_value=paths._err("no game")):
+        with pytest.raises(SystemExit):
+            step_get_dll(tracker)
+
+
+def test_get_dll_fatal_when_dll_missing(tmp_path, tracker):
+    with patch.object(paths, "game", return_value=str(tmp_path)):
+        with pytest.raises(SystemExit):
+            step_get_dll(tracker)
+
+
+def test_get_dll_returns_dll_path(tmp_path, tracker):
+    managed = tmp_path / "Hearthstone_Data" / "Managed"
+    managed.mkdir(parents=True)
+    dll = managed / "Assembly-CSharp.dll"
+    dll.write_text("fake")
+    with patch.object(paths, "game", return_value=str(tmp_path)):
+        assert step_get_dll(tracker) == dll
+
+
+# --- step_decompile（spec 步骤 2：删旧重建，ilspycmd 不可用/失败 → fatal） ---
+
+
+def test_decompile_fatal_when_ilspycmd_missing(project_root, tracker):
+    with patch.object(shutil, "which", return_value=None):
+        with pytest.raises(SystemExit):
             step_decompile(Path("/fake/dll.dll"), tracker)
 
 
-# ── step_verify ─────────────────────────────────────────────────────────────
+def test_decompile_removes_old_and_invokes_ilspycmd(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "old_file.cs").write_text("// old")
 
-class TestVerify:
-    @pytest.fixture(autouse=True)
-    def _mock_root(self, project_root):
-        pass
+    with patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"), \
+         patch.object(subprocess, "run",
+                      return_value=MagicMock(returncode=0, stderr="")) as mock_run:
+        result = step_decompile(Path("/fake/dll.dll"), tracker)
 
-    def test_cs_files_exist_passes(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "a.cs").write_text("// a")
-        (d / "b.cs").write_text("// b")
-        (d / "c.cs").write_text("// c")
+    assert not (d / "old_file.cs").exists()  # 删旧重建，无残留
+    args = mock_run.call_args[0][0]
+    assert "ilspycmd" in args and "-p" in args and "-o" in args
+    assert result == d
 
+
+def test_decompile_fatal_on_nonzero_exit(project_root, tracker):
+    _full_cs_dir(project_root)
+    with patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"), \
+         patch.object(subprocess, "run",
+                      return_value=MagicMock(returncode=1, stderr="boom")):
+        with pytest.raises(SystemExit):
+            step_decompile(Path("/fake/dll.dll"), tracker)
+
+
+def test_decompile_no_existing_output_dir_ok(project_root, tracker):
+    with patch.object(shutil, "which", return_value="/usr/bin/ilspycmd"), \
+         patch.object(subprocess, "run",
+                      return_value=MagicMock(returncode=0, stderr="")):
+        step_decompile(Path("/fake/dll.dll"), tracker)
+
+
+# --- step_verify（spec 步骤 3：非空校验，嵌套 .cs 有效） ---
+
+
+def test_verify_cs_files_pass(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "a.cs").write_text("// a")
+    step_verify(tracker)
+
+
+def test_verify_fatal_when_no_cs_files(project_root, tracker):
+    _full_cs_dir(project_root)
+    with pytest.raises(SystemExit):
         step_verify(tracker)
 
-    def test_no_cs_files_calls_fatal(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
 
-        with pytest.raises(_Fatal):
-            step_verify(tracker)
-
-    def test_nested_cs_files_are_found(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        sub = d / "sub"
-        sub.mkdir(parents=True)
-        (sub / "nested.cs").write_text("// nested")
-
-        step_verify(tracker)
+def test_verify_finds_nested_cs_files(project_root, tracker):
+    sub = _full_cs_dir(project_root) / "sub"
+    sub.mkdir()
+    (sub / "nested.cs").write_text("// nested")
+    step_verify(tracker)
 
 
-# ── step_write_version ──────────────────────────────────────────────────────
-
-class TestWriteVersion:
-    @pytest.fixture(autouse=True)
-    def _mock_root(self, project_root):
-        pass
-
-    def test_writes_version_file(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value="abc"),
-        ):
-            step_write_version(tracker)
-
-        content = (project_root / "artifacts" / "full_cs" / "version").read_text("utf-8")
-        assert content == "version_name: 1.0\ncore_hash: abc\n"
-
-    def test_version_str_error_logs_and_skips_write(self, project_root, tracker):
-        with patch.object(product_db, "read_version_str",
-                          return_value=product_db._err("fail")):
-            step_write_version(tracker)
-
-        assert tracker.error_count == 1
-        assert not (project_root / "artifacts" / "full_cs" / "version").exists()
-
-    def test_core_hash_error_logs_and_skips_write(self, project_root, tracker):
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value=core_hash._err("fail")),
-        ):
-            step_write_version(tracker)
-
-        assert tracker.error_count == 1
-        assert not (project_root / "artifacts" / "full_cs" / "version").exists()
+# --- step_write_version（spec 步骤 4：格式 version_name+core_hash；infra 失败 → error 不写） ---
 
 
-# ── main ────────────────────────────────────────────────────────────────────
+def test_write_version_writes_exact_format(project_root, tracker):
+    _full_cs_dir(project_root)
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value="abc"):
+        step_write_version(tracker)
+    content = (project_root / "artifacts" / "full_cs" / "version").read_text("utf-8")
+    assert content == "version_name: 1.0\ncore_hash: abc\n"
 
-class TestMain:
-    def test_skips_when_unchanged(self, project_root, tracker):
-        d = project_root / "artifacts" / "full_cs"
-        d.mkdir(parents=True)
-        (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
 
-        with (
-            patch.object(product_db, "read_version_str", return_value="1.0"),
-            patch.object(core_hash, "compute", return_value="abc"),
-            patch.object(main_module, "step_get_dll") as mock_dll,
-            patch.object(main_module, "step_decompile") as mock_decompile,
-            patch.object(main_module, "step_verify") as mock_verify,
-            patch.object(main_module, "step_write_version") as mock_write,
-            patch.object(main_module, "ErrorTracker", return_value=tracker),
-            patch.object(main_module, "setup_logger", return_value=logging.getLogger("test")),
-        ):
-            try:
-                run()
-            except SystemExit:
-                pass
+def test_write_version_error_skips_write(project_root, tracker):
+    _full_cs_dir(project_root)
+    with patch.object(product_db, "read_version_str", return_value=product_db._err("fail")):
+        step_write_version(tracker)
+    assert tracker.error_count == 1
+    assert not (project_root / "artifacts" / "full_cs" / "version").exists()
 
-        mock_dll.assert_not_called()
-        mock_decompile.assert_not_called()
-        mock_verify.assert_not_called()
-        mock_write.assert_not_called()
+
+def test_write_version_hash_error_skips_write(project_root, tracker):
+    _full_cs_dir(project_root)
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value=core_hash._err("fail")):
+        step_write_version(tracker)
+    assert tracker.error_count == 1
+    assert not (project_root / "artifacts" / "full_cs" / "version").exists()
+
+
+# --- run()（spec 处理流程：匹配跳步 / 不匹配全链执行） ---
+
+
+def _patched_run(tracker):
+    return (
+        patch.object(main_module, "step_get_dll"),
+        patch.object(main_module, "step_decompile"),
+        patch.object(main_module, "step_verify"),
+        patch.object(main_module, "step_write_version"),
+        patch.object(main_module, "ErrorTracker", return_value=tracker),
+        patch.object(main_module, "setup_logger", return_value=tracker.logger),
+    )
+
+
+def test_run_skips_all_steps_when_unchanged(project_root, tracker):
+    d = _full_cs_dir(project_root)
+    (d / "version").write_text("version_name: 1.0\ncore_hash: abc\n", encoding="utf-8")
+    p_dll, p_dec, p_ver, p_wv, p_et, p_sl = _patched_run(tracker)
+    with patch.object(product_db, "read_version_str", return_value="1.0"), \
+         patch.object(core_hash, "compute", return_value="abc"), \
+         p_dll as m_dll, p_dec as m_dec, p_ver as m_ver, p_wv as m_wv, p_et, p_sl:
+        with pytest.raises(SystemExit) as exc:
+            run()
+    assert exc.value.code == 0
+    m_dll.assert_not_called()
+    m_dec.assert_not_called()
+    m_ver.assert_not_called()
+    m_wv.assert_not_called()
+
+
+def test_run_executes_full_chain_when_changed(project_root, tracker):
+    p_dll, p_dec, p_ver, p_wv, p_et, p_sl = _patched_run(tracker)
+    with patch.object(main_module, "check_unchanged", return_value=False), \
+         p_dll as m_dll, p_dec as m_dec, p_ver as m_ver, p_wv as m_wv, p_et, p_sl:
+        with pytest.raises(SystemExit) as exc:
+            run()
+    assert exc.value.code == 0
+    m_dll.assert_called_once()
+    m_dec.assert_called_once()
+    m_ver.assert_called_once()
+    m_wv.assert_called_once()
