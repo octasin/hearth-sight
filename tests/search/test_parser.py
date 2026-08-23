@@ -308,6 +308,35 @@ def test_composite():
 # ── Scope ──────────────────────────────────────────────────────────────
 
 
+def test_scope_numeric_or_and():
+    """判例：`「1|2 >5」` → OR 跨 group 两分支；`「1|2&<5」` → AND 同 group
+    两条 condition（scope 的 & 展开为独立 condition，非单 condition 内层
+    atom 组——condition.md 判例表示已按实现修正）。"""
+    groups, diag = parse([['费用:「1|2 >5」']])
+    assert diag["applied"] == 1
+    assert len(groups) == 2
+    assert groups[0][0]["values"] == (({"op": "in", "negated": False, "values": [1, 2]},),)
+    assert groups[1][0]["values"] == (({"op": "gt", "negated": False, "value": 5},),)
+
+    groups2, _ = parse([['费用:「1|2&<5」']])
+    assert len(groups2) == 1
+    assert len(groups2[0]) == 2  # 同 group 两条 condition = AND
+    assert groups2[0][0]["values"] == (({"op": "in", "negated": False, "values": [1, 2]},),)
+    assert groups2[0][1]["values"] == (({"op": "lt", "negated": False, "value": 5},),)
+
+
+def test_scope_label_fullwidth_negation_combo():
+    """判例：`「！牧师 ！法师&！战士」` → 全角 ！ 在 scope 内逐 atom 取反；
+    空格 OR 跨 group、& 同 group 两条 condition。"""
+    groups, diag = parse([['职业:「！牧师 ！法师&！战士」']])
+    assert diag["applied"] == 1
+    assert len(groups) == 2
+    assert groups[0][0]["values"] == (({"negated": True, "labels": ["牧师"]},),)
+    assert len(groups[1]) == 2
+    assert groups[1][0]["values"] == (({"negated": True, "labels": ["法师"]},),)
+    assert groups[1][1]["values"] == (({"negated": True, "labels": ["战士"]},),)
+
+
 def test_scope_simple():
     groups, diag = parse([['种族:「鱼人 野兽」']])
     assert diag["applied"] == 1
@@ -491,6 +520,21 @@ def test_number_value_mixed_ops():
 
 def test_number_value_invalid_empty():
     assert parse_number_value("") is None
+
+
+# ── condition.md 判例表补遗（收官复核识别的组合形式缺口）───────────────
+
+
+def test_number_value_negated_multi_merged():
+    """判例：`!1|2|3` → 单 atom，! 作用于整个合并数组（非每值独立）。"""
+    atoms = parse_number_value("!1|2|3")
+    assert atoms == [{"op": "in", "negated": True, "values": [1, 2, 3]}]
+
+
+def test_number_value_negated_multi_with_null():
+    """判例：`!1|null` → 合并取反含 null。"""
+    atoms = parse_number_value("!1|null")
+    assert atoms == [{"op": "in", "negated": True, "values": [1, None]}]
 
 
 def test_number_value_invalid_text():

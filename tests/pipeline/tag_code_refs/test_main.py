@@ -1,5 +1,6 @@
 """意图源: docs/specs/pipeline/tag_code_refs/spec.md（Pass1 状态机检测规则表/Pass2 清洗与 scope 索引/2f 合并写入）。"""
 
+import tomllib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -207,6 +208,11 @@ def test_build_scopes_expression_bodied_member():
     assert (s.depth_before, s.start_line, s.end_line) == (-1, 1, 1)
 
 
+def test_build_scopes_plain_line_without_arrow_or_brace_no_scope():
+    """反向（spec 2c）：无括号、无 => 的普通行不产生 scope。"""
+    assert _build_scopes([], ["int x = 5;\n", "var y = a + b;\n"]) == []
+
+
 def test_build_scopes_unclosed_brace_dropped():
     assert _build_scopes([(2, True)], ["void Foo()\n", "{\n", "    // no close\n"]) == []
     assert _build_scopes([], []) == []
@@ -328,13 +334,13 @@ _GAME_TAG_CS = (
 )
 
 
-def _run_pipeline(tmp_path, fresh=False, full_cs=True, enum_result=None):
+def _run_pipeline(tmp_path, fresh=False, full_cs=True, enum_result=None, foo_cs=None):
     import logging as _logging
 
     full_cs_dir = tmp_path / "full_cs"
     if full_cs:
         full_cs_dir.mkdir()
-        (full_cs_dir / "Foo.cs").write_text(_FOO_CS, encoding="utf-8")
+        (full_cs_dir / "Foo.cs").write_text(foo_cs or _FOO_CS, encoding="utf-8")
         (full_cs_dir / "GAME_TAG.cs").write_text(_GAME_TAG_CS, encoding="utf-8")
     out = tmp_path / "tag_code_refs.toml"
 
@@ -382,6 +388,44 @@ def test_run_integration_merge_and_enum_first_section(tmp_path):
     assert bbb[1]["lines"] == [10]
     assert set(bbb[1]) == {"file", "lines", "snippet_start", "snippet_end", "title"}
     assert bbb[1]["snippet_start"] <= 10 <= bbb[1]["snippet_end"]
+
+
+def _gap_cs(gap):
+    """两个 AAA 引用间隔 gap 行的 Foo.cs（引用行号差 = gap + 1）。"""
+    filler = "".join(f"        var f{i} = 0;\n" for i in range(gap))
+    return (
+        "namespace Ns\n"
+        "{\n"
+        "    public class Foo\n"
+        "    {\n"
+        "        public void Work()\n"
+        "        {\n"
+        "            var a = GAME_TAG.AAA;\n"
+        + filler +
+        "            var b = GAME_TAG.AAA;\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+    )
+
+
+def test_run_merge_boundary_distance_two_merges(tmp_path):
+    """spec 2f 边界含侧：命中行号差恰 2 → 合并为一条 section。"""
+    out, _ = _run_pipeline(tmp_path, foo_cs=_gap_cs(1))
+    sections = tomllib.loads(out.read_text(encoding="utf-8"))["1"]["sections"]
+    foo = [s for s in sections if s["file"] == "Foo.cs"]
+    assert len(foo) == 1
+    assert foo[0]["lines"] == [7, 9]  # 行号差 2 ≤ 2 → 合并
+
+
+def test_run_merge_boundary_distance_three_splits(tmp_path):
+    """spec 2f 边界外：命中行号差 3 → 各自独立 section。"""
+    out, _ = _run_pipeline(tmp_path, foo_cs=_gap_cs(2))
+    sections = tomllib.loads(out.read_text(encoding="utf-8"))["1"]["sections"]
+    foo = [s for s in sections if s["file"] == "Foo.cs"]
+    assert len(foo) == 2
+    assert foo[0]["lines"] == [7]
+    assert foo[1]["lines"] == [10]  # 行号差 3 > 2 → 不合并
 
 
 def test_run_fresh_skips_rebuild(tmp_path):

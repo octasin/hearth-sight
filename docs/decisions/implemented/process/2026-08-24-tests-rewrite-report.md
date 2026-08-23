@@ -77,5 +77,11 @@ pg 生命周期、registry_guard 接线、text_diff 引擎、scripts 三件。
   台账删除，永久档案 = git 提交 ef54802（legacy 全集）与本报告。
 - test_compute.py 与 compute.py 的死代码裁决仍挂起（裁决卡在 todo/），换入暂停
   状态随裁决推进。
-- 观察级欠账（复核在案未修，低优先）：card_text 门禁先于幂等跳步的顺序无防线、
-  tag_code_refs 两处删除边界断言、card_text m_textInHand error 语义分歧。
+- 观察级欠账收口（2026-08-24 追记）：tag_code_refs 两处边界已补测（合并间距
+  差 2 含侧/差 3 外侧 + 非 => 行无 scope 反向）；m_textInHand"分歧"系登记错误
+  ——批 3 时 spec 已改防御分支措辞、代码 isinstance 分支与测试（test_card_text
+  "防御分支"条）俱在，实为已闭环；唯 card_text 门禁先于幂等跳步的顺序盲区
+  注记化（test_card_text.py 头部"已知盲区"，待下次变更补集成测试）。
+  另：收官后补 condition.md 判例表四组合形式测试时发现 scope `&` 的判例表示
+  与实现不符（实现 = 同 group 多 condition，判例写单 condition 内层 atom 组；
+  AND 语义等价）——spec 判例已按实现勘正并加展开规则注记。

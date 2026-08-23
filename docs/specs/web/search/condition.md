@@ -242,8 +242,13 @@ NumberAtom = {"op": "in",       "negated": bool, "values": [int | None, ...]}
 | `!null` | `(({in, true, [None]},),)` |
 | `1\|null` | `(({in, false, [1, None]},),)` |
 | `!1\|null` | `(({in, true, [1, None]},),)` |
-| `「1\|2 >5」` | `(({in, false, [1,2]},), ({gt, false, 5},))` |
-| `「1\|2&<5」` | `(({in, false, [1,2]}, {lt, false, 5}),)` |
+| `「1\|2 >5」` | 两个 OR 分支（跨 group 展开）：`(({in, false, [1,2]},),)` ‖ `(({gt, false, 5},),)` |
+| `「1\|2&<5」` | 同 group 两条 condition（AND）：`(({in, false, [1,2]},),)` + `(({lt, false, 5},),)` |
+
+> scope 展开规则（2026-08-24 按实现勘正表示，语义不变）：`「」` 内**空格 =
+> 跨 group OR**（每个子单元独立成组）；**`&` = 同 group 多条 condition**（每个
+> 子单元独立成 condition，各 condition 的 values 恒为单 atom 组）。此前判例把
+> `&` 写成单 condition 内层 atom 组——实现从不产出该形态。
 
 ### LabelAtom
 
@@ -263,7 +268,7 @@ LabelAtom = {"negated": bool, "labels": [str, ...]}
 | `!法师` | `(({true, ["法师"]},),)` |
 | `法师\|牧师` | `(({false, ["法师","牧师"]},),)` |
 | `!法师\|牧师` | `(({true, ["法师","牧师"]},),)` |
-| `「！牧师 ！法师&！战士」` | `(({true, ["牧师"]},), ({true, ["法师"]}, {true, ["战士"]},))` |
+| `「！牧师 ！法师&！战士」` | 空格 OR 跨 group：`(({true, ["牧师"]},),)` ‖ 同 group 两条（AND）：`(({true, ["法师"]},),)` + `(({true, ["战士"]},),)` |
 
 ### StringAtom
 

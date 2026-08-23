@@ -1,4 +1,8 @@
-"""意图源: docs/specs/pipeline/card_text/spec.md（四列处理差异表/渲染降级/幂等 force/端口新鲜度 fail-closed 门禁/修复原则）。"""
+"""意图源: docs/specs/pipeline/card_text/spec.md（四列处理差异表/渲染降级/幂等 force/端口新鲜度 fail-closed 门禁/修复原则）。
+
+已知盲区（战役报告 2026-08-24 登记）：freshness 门禁先于幂等跳步的执行顺序
+无防线——run() 的协作对象全 mock，顺序不可见；防重排需集成级测试（真 freshness
++ mock PG），待下次 card_text 变更时顺手补。"""
 
 import logging
 from collections import namedtuple
