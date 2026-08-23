@@ -164,7 +164,7 @@ ON card_asset_data USING gin (((m_name)."enUS") gin_trgm_ops);
 2. 按 `m_cardId` 分组，每条记录取 `m_eventTimingEvent`（事件 ID）和 `m_cardSetId`（系列 ID）
 3. 用 EventMap 将 `m_eventTimingEvent` 转为事件名并过滤
 4. 去重优先级：`always` 优先，次选第一个 `post_*`
-5. 通过 `_ensure_card_set` 写入 `card_set` 表（`set_id` 即 `m_cardSetId` 的值）
+5. `card_set` 分区与数据写入见步骤 9
 
 CARD_SET_TIMING 缺失或全部出错不影响 `card_set` 写入——set_id 为 NULL 即可。
 
@@ -187,11 +187,13 @@ execute_values(cur, sql, value_tuples)
 
 > 不再拼接 SQL 字符串——参数化写入由 `execute_values` 处理转义。`locale_text` 值使用 `tuple(locale_dict.get(loc, "") for loc in LOCALES)` 构造，psycopg2 自动映射到复合类型。
 
-写入在同事务内 commit。失败 → rollback + raise。
+写入在独立事务内 commit（`card_asset_data` 一表一事务，见步骤 9）。失败 → rollback + raise。
 
 ### 9. set_id 写入
 
-`set_id` 不写入 `card_asset_data` 表，而是通过独立的 `card_set` 表管理（`_ensure_card_set`）。`card_set` 表记录每个 `(version_id, m_id, set_id)` 关系，与 `card_asset_data` 分离存储。
+`set_id` 不写入 `card_asset_data` 表，而是通过独立的 `card_set` 表管理。`card_set` 表记录每个 `(version_id, m_id, set_id)` 关系，与 `card_asset_data` 分离存储。
+
+**两表两事务**（decision 2026-08-23-card-set-two-transactions）：`card_asset_data` 提交后，`card_set`（含分区 DDL）在**第二个事务**中提交。一致性不靠事务原子性，靠**提交后计数对账**：两表同版本实存行数各自等于构造行数（1:1 构造），不等 → error（退出码 2 暴露，不炸管线——两 commit 间的崩溃窗口由步骤 10 的幂等自愈重导兜底）。`_ensure_card_set` 仅负责父表 DDL。
 
 ### 10. 完整性校验扩展
 

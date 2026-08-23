@@ -94,7 +94,7 @@ SELECT * FROM card_text WHERE version_id = %s;
 SELECT * FROM card_set WHERE version_id = %s;
 ```
 
-构建 `{m_id: set_id}` dict。零行 → fatal。
+构建 `{m_id: set_id}` dict。零行 → warn（全部 set_id=null 继续）——set 数据可降级可修复（上游 card_asset_data 幂等检查重跑自愈、backups 可后补），非硬前置。
 
 ### 9. 构建 JSONB
 
@@ -134,8 +134,9 @@ ON CONFLICT DO NOTHING
 
 | 级别 | 场景 |
 |------|------|
-| **fatal** | version 表无数据 / card_asset_data 无同版本数据 / card_set 无同版本数据 / card_tag 无同版本数据 / card_text 无同版本数据 / PG 连接失败 |
+| **fatal** | version 表无数据 / card_asset_data 无同版本数据 / card_tag 无同版本数据 / card_text 无同版本数据 / PG 连接失败 |
 | **error** | 行构建异常（record skipped） |
+| **warn** | card_set 零行（全部 set_id=null 继续） |
 
 ---
 
@@ -144,7 +145,8 @@ ON CONFLICT DO NOTHING
 - **首次运行（分区不存在）**：步骤 4 创建分区，然后写入
 - **版本更新**：新 version_id → 步骤 4 创建新分区 → 写入
 - **重复运行**：步骤 3 检测到已有数据 → 跳过
-- **部分表有数据**：四个前置表任一为零行 → fatal。快照要求四表数据完整
+- **部分表有数据**：card_asset_data / card_tag / card_text 任一为零行 → fatal。**card_set 特例：零行 → warn + 全部 set_id=null 继续**（set_id 是可后补字段——v319 曾从 backups dbf 修复；上游 card_asset_data 幂等检查发现 card_set 空会自愈重导）
+- **card_set 全 NULL set_id**：CARD_SET_TIMING 解析未覆盖（历史实发 v41/45/47），快照照常带 null 归档——断裂信号查询见 notes/game-assumptions.md
 - **card_text 某卡无数据**：该卡的 `text` 键为 null（正常现象，极少数 builder type 无匹配渲染器）
 - **card_set 含非法 m_id**：只快照 card_asset_data 中存在的合法 m_id 的 card_set 行，不存在的 m_id 忽略
 

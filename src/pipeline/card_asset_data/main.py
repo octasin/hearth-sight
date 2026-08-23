@@ -491,33 +491,49 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
 
     tracker.info(f"Writing {len(asset_tuples)} card_asset_data rows + {len(set_tuples)} card_set rows...")
 
+    # 两表两事务：一致性由提交后计数对账保证，不由事务原子性保证
+    # （decision 2026-08-23-card-set-two-transactions）
     try:
         with conn.cursor() as cur:
-            # Ensure both partitions exist
             cur.execute(
                 f"CREATE TABLE IF NOT EXISTS card_asset_data_v{version_id} "
                 f"PARTITION OF card_asset_data FOR VALUES IN ({version_id})"
             )
+            sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
+            execute_values(cur, sql, asset_tuples)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    try:
+        with conn.cursor() as cur:
             cur.execute(
                 f"CREATE TABLE IF NOT EXISTS card_set_v{version_id} "
                 f"PARTITION OF card_set FOR VALUES IN ({version_id})"
             )
-
-            # Insert card_asset_data
-            sql = f"INSERT INTO card_asset_data ({', '.join(columns)}) VALUES %s"
-            execute_values(cur, sql, asset_tuples)
-
-            # Insert card_set
             execute_values(
                 cur,
                 "INSERT INTO card_set (version_id, dbf_id, set_id) VALUES %s",
                 set_tuples,
             )
-
         conn.commit()
     except Exception:
         conn.rollback()
         raise
+
+    # 提交后对账：两表实存行数应各自等于构造行数（1:1 构造，传递即两表相等）。
+    # 不等走 error——尾部 summary 以退出码 2 暴露，不炸管线（幂等自愈层重跑兜底）
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM card_asset_data WHERE version_id = %s", (version_id,))
+        cad_count = cur.fetchone()[0]
+        cur.execute("SELECT count(*) FROM card_set WHERE version_id = %s", (version_id,))
+        set_count = cur.fetchone()[0]
+    if (cad_count, set_count) != (len(asset_tuples), len(set_tuples)):
+        tracker.error(
+            f"post-write count mismatch v{version_id}: card_asset_data {cad_count} "
+            f"(built {len(asset_tuples)}), card_set {set_count} (built {len(set_tuples)})"
+        )
 
     tracker.info(f"Wrote {len(asset_tuples)} asset rows + {len(set_tuples)} set rows")
 

@@ -1,7 +1,8 @@
 """意图源: docs/specs/pipeline/card_snapshot/spec.md（四表读取/fatal 场景/JSONB 构造规则/幂等写入）。
 
-已知 spec↔code 分歧：spec 步骤 8 称 card_set 零行 fatal，代码实为 warn + set_id=null
-（step_read_set）；本文件按代码现状断言，分歧待裁决（见战役台账）。
+card_set 零行为 warn 非 fatal——spec 已按裁决对齐代码（decision
+2026-08-23-card-set-two-transactions / 2026-08-23-assumption-register，
+断裂信号与等级见 notes/game-assumptions.md A1）。
 """
 
 import json
