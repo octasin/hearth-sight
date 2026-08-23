@@ -187,6 +187,8 @@ execute_values(cur, sql, value_tuples)
 
 > 不再拼接 SQL 字符串——参数化写入由 `execute_values` 处理转义。`locale_text` 值使用 `tuple(locale_dict.get(loc, "") for loc in LOCALES)` 构造，psycopg2 自动映射到复合类型。
 
+**入口归一**（decision 2026-08-23-cad-intake-normalization，用户裁决）：dbf 记录缺字段（取值 None）按列类型归一为空值——text→`""`、int→`0`、locale_text→全空 14 空串。替换计数按列入 error（尾部 summary 以退出码 2 露头，不阻断——外部假设断裂信号，notes/game-assumptions.md A4）。`m_cardTextBuilderType = 0` 是 default_0 builder 的真实语义、`m_textInHand` 全空是无文本卡的正常态——归一后 PG 层不再区分"缺失"与"空值"。v1–318 历史存量 NULL 不回溯不重写。
+
 写入在独立事务内 commit（`card_asset_data` 一表一事务，见步骤 9）。失败 → rollback + raise。
 
 ### 9. set_id 写入

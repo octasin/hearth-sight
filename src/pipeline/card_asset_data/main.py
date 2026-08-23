@@ -468,8 +468,13 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
     tracker.info(f"card_asset_data has {len(columns)} columns (set_id excluded)")
 
     # Build card_asset_data value tuples
+    # 入口归一（decision 2026-08-23-cad-intake-normalization）：dbf 记录缺字段（取值
+    # None）按列类型归一为空值——text→""、int→0、locale_text→全空。替换计数入
+    # error（summary 露头不阻断，外部假设断裂信号见 notes/game-assumptions.md A4）；
+    # v1–318 历史存量 NULL 不回溯。
     asset_tuples = []
     set_tuples = []
+    substituted: dict[str, int] = {}
     for m_id, data in cards:
         row = []
         for col in columns:
@@ -477,9 +482,11 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
                 row.append(version_id)
             else:
                 val = get_dbf_value(data, col)
+                udt = _col_type(conn, col)
                 if val is None:
-                    row.append(None)
-                elif _col_type(conn, col) == "locale_text" and isinstance(val, dict):
+                    substituted[col] = substituted.get(col, 0) + 1
+                    row.append(_empty_default(udt))
+                elif udt == "locale_text" and isinstance(val, dict):
                     row.append(tuple(val.get(loc, "") for loc in LOCALES))
                 else:
                     row.append(val)
@@ -488,6 +495,9 @@ def step_write(conn, version_id, cards, set_map, LocaleText, tracker):
         # card_set row
         sid = set_map.get(data.get("m_ID", m_id))
         set_tuples.append((version_id, m_id, sid))
+
+    for col, n in sorted(substituted.items()):
+        tracker.error(f"dbf 记录缺字段 {col} ×{n} —— 已按空值归一")
 
     tracker.info(f"Writing {len(asset_tuples)} card_asset_data rows + {len(set_tuples)} card_set rows...")
 
@@ -551,6 +561,17 @@ def get_dbf_value(data, pg_col):
 def normalize_pg_type(udt_name):
     """Map PG udt_name to our canonical type names."""
     return {"int4": "integer", "int8": "integer", "float8": "text"}.get(udt_name, udt_name.lower())
+
+
+def _empty_default(udt):
+    """入口归一的空值：text→""、int→0、locale_text→全空 14 空串；未知类型保守 None。"""
+    if udt == "locale_text":
+        return tuple("" for _ in LOCALES)
+    if udt in ("int2", "int4", "int8"):
+        return 0
+    if udt in ("text", "varchar"):
+        return ""
+    return None
 
 
 def _col_type(conn, col):

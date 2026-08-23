@@ -104,7 +104,7 @@
 
 ### 2e. 确定片段范围
 
-从 `sig_start` 到 `end_line` 确定行范围。上限 200 行，超限时以命中行为中心截取。**不存储代码内容**——只记录行号范围（`snippet_start` / `snippet_end`），消费者按需从 `artifacts/full_cs/<file>` 读取。
+从 `sig_start` 到 `end_line` 确定行范围（无上限截断——2026-08-23 裁决对齐代码，原"上限 200 行"声明无实现）。**不存储代码内容**——只记录行号范围（`snippet_start` / `snippet_end`），消费者按需从 `artifacts/full_cs/<file>` 读取。
 
 ### 2f. 合并 & 写入 TOML
 

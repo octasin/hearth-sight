@@ -349,3 +349,24 @@ def test_write_card_set_error_rolls_back_second_transaction_only(tracker):
 
     assert conn.commit.call_count == 1  # 第一事务已提交
     conn.rollback.assert_called_once()
+
+
+# --- 入口归一（decision 2026-08-23-cad-intake-normalization） ---
+
+
+def test_write_normalizes_missing_fields_by_type(tracker):
+    """dbf 记录缺字段：text→""、int→0、locale_text→全空；按列计入 error。"""
+    conn = _conn()
+    cur = conn.cursor.return_value.__enter__.return_value
+    cur.fetchall.return_value = [("m_textinhand", 5), ("m_cardtextbuildertype", 6), ("m_noteminiguid", 7)]
+    cur.fetchone.side_effect = [(1,), (1,)]  # 提交后计数对账
+
+    col_types = {"m_textinhand": "locale_text", "m_cardtextbuildertype": "int4", "m_noteminiguid": "text"}
+    with patch("src.pipeline.card_asset_data.main.execute_values") as mock_ev, \
+         patch("src.pipeline.card_asset_data.main._col_type", side_effect=lambda c, col: col_types[col]):
+        step_write(conn, 7, [(7, {"m_ID": 7})], {}, None, tracker)  # 记录缺全部三字段
+
+    # 第一段 INSERT（card_asset_data）的行：version_id + 三列按类型归一
+    cad_rows = mock_ev.call_args_list[0].args[2]
+    assert cad_rows == [(7, ("",) * 14, 0, "")]
+    assert tracker.error_count == 3  # 每列一条替换计数（summary 露头不阻断）

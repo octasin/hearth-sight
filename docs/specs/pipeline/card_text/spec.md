@@ -144,7 +144,7 @@ DRG_068 `被 冻结` 多余空格，用户裁决 2026-08-22 定原则；同日�
 | 级别 | 场景 |
 |------|------|
 | **fatal** | version 表无数据 / card_asset_data 无同版本数据 / 必要列缺失 / PG 连接失败 |
-| **error** | 单卡单 locale 渲染失败（降级用原文） / 卡牌缺少 `CARD` 或 `m_textInHand` |
+| **error** | 单卡单 locale 渲染失败（降级用原文） / 卡牌缺 `CARD` 或 `m_textInHand` 非 dict（上游入口归一后 NULL 不复存在——见 card_asset_data spec 步骤 8，此处为防御分支） |
 
 所有 error 降级后管道继续，结束时累计 error 数 > 0 则 exit code ≠ 0。
 
