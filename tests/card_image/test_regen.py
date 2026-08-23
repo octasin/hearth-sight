@@ -1,10 +1,11 @@
-"""Tests for card_image regeneration queue operations and helpers.
+"""card_image regen——修复队列与 regenerate 全链路。
 
-Strategy: ``read_queue`` / ``clear_queue`` / ``delete_queue`` operate on
-``QUEUE_PATH`` which resolves to ``artifacts/card_images/regeneration_queue.toml``.
-An autouse fixture patches ``QUEUE_PATH`` to a ``tmp_path`` file so tests never
-touch the real artifacts directory.  ``_get_current_version`` takes a mock
-connection and tracker, following the same pattern used in existing card_image tests.
+意图源: docs/specs/pipeline/card_image/spec.md（regeneration_queue 生命周期/
+运行摘要 runs/<version>_<run>.toml、scope=regen、core_hash 一致性 fatal——
+游戏更新而 version 管线未跑的防呆）+ docs/specs/infra/card_image.md
+（evidence_dir 取证目录）。autouse fixture 钉 QUEUE_PATH 到 tmp；
+legacy 覆盖好，core_hash_mismatch 的 fatal lambda hack 弃（真 fatal 即
+sys.exit，同判例）。
 """
 
 import tomllib
@@ -258,7 +259,6 @@ class TestRegenerateRunSummary:
         conn.cursor.return_value.__enter__.return_value = cur
 
         tracker = ErrorTracker(_logging.getLogger("test"))
-        tracker.fatal = lambda *a, **kw: (_ for _ in ()).throw(SystemExit(2))
 
         game_root = tmp_path / "game"
         dll = game_root / "Hearthstone_Data" / "Managed" / "Assembly-CSharp.dll"

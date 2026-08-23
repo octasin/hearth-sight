@@ -1,4 +1,9 @@
-"""apply_sql_functions 辅助函数单测（PG 交互部分靠活库 dry-run 验证，不入测试）。"""
+"""apply_sql_functions——函数名解析辅助。
+
+意图源: scripts/apply_sql_functions.py 模块 docstring（sql/functions/ 部署源
+幂等应用；比较定义一致性判例见 docs/notes/pg-pitfalls.md）。PG 交互部分靠
+活库 dry-run 验证，不入测试。
+"""
 
 import sys
 from pathlib import Path

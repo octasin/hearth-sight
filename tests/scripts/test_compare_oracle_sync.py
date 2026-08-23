@@ -1,8 +1,14 @@
-"""compare_oracle 源同步门禁单测：builders 全集哈希 / real 子集索引（含同名歧义与
-完整性清单）/ 失配即拒——旧源审计 = 假安心的机械保证。"""
+"""compare_oracle——源同步门禁。
+
+意图源: docs/specs/tools/card_text_oracle/spec.md + decision
+2026-08-21-card-text-oracle-promote。builders 全集哈希 / real 子集索引（含
+同名歧义与完整性清单）/ 失配即拒——旧源审计 = 假安心的机械保证。
+legacy 覆盖好；monkeypatch → patch（风格规则）。
+"""
 
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -27,17 +33,18 @@ def _write(p: Path, text: str):
     p.write_text(text, encoding="utf-8")
 
 
-def test_sync_ok(tmp_path, monkeypatch):
+def test_sync_ok(tmp_path):
     """全同步最小树：清单缩到场内文件 → 零问题。"""
+    import scripts.compare_oracle as _co
     b, r, cs, full = _tool_tree(tmp_path)
     _write(b / "A.cs", "x")
     _write(cs / "A.cs", "x")
     for name in ("TextUtils.cs", "GameStrings.cs"):
         _write(r / name, "y")
         _write(full / name, "y")
-    monkeypatch.setattr("scripts.compare_oracle.EXPECTED_REAL",
-                        {"TextUtils.cs", "GameStrings.cs"})
-    assert check_source_sync(tmp_path) == []
+    with patch.object(_co, "EXPECTED_REAL",
+                      {"TextUtils.cs", "GameStrings.cs"}):
+        assert check_source_sync(tmp_path) == []
 
 
 def test_builder_hash_mismatch_flagged(tmp_path):

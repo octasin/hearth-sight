@@ -1,4 +1,11 @@
-"""Tests for search parser — string[][] → Groups[Condition]."""
+"""search parser——string[][] → Groups[Condition] 解析。
+
+意图源: docs/specs/web/search/condition.md（Condition 数据结构 + NumberAtom/
+LabelAtom/StringAtom 判例表逐条对应）+ spec.md §模块划分。legacy 覆盖极高
+（条件类型全集/scope 展开/取反传播/错误处理/hop 语法含引号保护）——原样
+保留；字段名与标签值经 conftest 受控 registry 套件钉死（原依赖真
+tag_registry 三写者活数据，改文案即漂移）；hop_names fixture 并入套件。
+"""
 
 import pytest
 from src.server.search.condition import LabelAtom, NumberAtom, StringAtom
@@ -601,7 +608,6 @@ def test_boolean_value_empty():
 # ── Hop syntax: -> / <- ─────────────────────────────────────────────────
 
 
-@pytest.mark.usefixtures("hop_names")
 def test_forward_hop():
     groups, diag = parse([["英雄技能牌->费用：2"]])
     assert diag["applied"] == 1
@@ -611,7 +617,6 @@ def test_forward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "forward"}]
 
 
-@pytest.mark.usefixtures("hop_names")
 def test_backward_hop():
     groups, diag = parse([["英雄技能牌<-费用：2"]])
     assert diag["applied"] == 1
@@ -621,7 +626,6 @@ def test_backward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "backward"}]
 
 
-@pytest.mark.usefixtures("hop_names")
 def test_hop_chained():
     groups, diag = parse([["英雄技能牌<-升级技能牌<-生命值：30"]])
     assert diag["applied"] == 1

@@ -1,4 +1,9 @@
-"""render_blacklist 加载语义——dbf_id 之外的字段（evidence 等）透明忽略。"""
+"""render_blacklist 加载语义。
+
+意图源: docs/specs/pipeline/card_image/spec.md（渲染黑名单：崩溃卡修复
+前的止损）+ render.py load_blacklist docstring——dbf_id 之外的字段
+（evidence/note 等）透明忽略。
+"""
 
 from src.card_image.render import load_blacklist
 

@@ -27,5 +27,5 @@ test_compute.py 换入暂停至复用落地，存量 legacy 测试继续跑。
 ## 关联
 
 src/infra/compute.py:14-181；tests/infra/test_compute.py；
-docs/_import/legacy-tests/LEDGER.md（infra 节登记）；
+战役蒸馏报告 decision 2026-08-24-tests-rewrite-report（病理 8'测死代码'）；
 todo/2026-08-22-race-pool-fields-redesign.md（潜在复用方）

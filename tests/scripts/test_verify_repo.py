@@ -1,4 +1,10 @@
-"""verify_repo 引用完整性单测：活卡引用可解析 + 活文档引用可解析（断链病灶族门禁）。"""
+"""verify_repo——引用完整性门禁。
+
+意图源: scripts/verify_repo.py 模块自述（活卡引用可解析 + 活文档引用可
+解析 + 过时嫌疑报告——断链病灶族门禁；区域地图锚定目录白名单）。legacy
+覆盖好（CJK 前缀/尾点/子串/归档区豁免/notes-decisions 豁免/运行期产物
+豁免/无 git 优雅跳过）原样保留。
+"""
 
 import sys
 from pathlib import Path

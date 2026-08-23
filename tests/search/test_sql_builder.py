@@ -1,4 +1,14 @@
-"""Unit tests for sql_builder pure functions — no database needed."""
+"""sql_builder——结构化条件 → 参数化 SQL。
+
+意图源: docs/specs/web/search/sql_builder.md + condition.md（空 groups → 无
+过滤、values 外 OR 内 AND、NumberAtom 取反对偶翻转、null 语义）。legacy 纯
+函数层覆盖极高（含 2026-08-22 keywords 真值表判例回归）原样保留；monkeypatch
+×3 改 patch.object（风格规则）；**顶层 build_where 编排（version_id 锚定/
+AND-OR 组装/dispatch/join 收集——condition.md 明文行为）legacy 零覆盖，本版
+补齐**。registry/tag_enum 经 conftest 受控套件。
+"""
+
+from unittest.mock import patch
 
 import pytest
 
@@ -387,27 +397,93 @@ class TestKeywordCondition:
         atom = {"labels": ["嘲讽"], "negated": False}
         return {"type": t, "values": ((atom,),)}
 
-    def test_keywords_reads_value_column(self, monkeypatch):
+    @staticmethod
+    def _tag_name_lookup():
         from src.server.search.sql_builder import _special as sp
-        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
-        sql, _ = sp._build_special_keywords(self._cond("special.keywords"), Params(), Ref())
+        return patch.object(sp, "_find_tags_by_name", lambda labels: [190])
+
+    def test_keywords_reads_value_column(self):
+        from src.server.search.sql_builder import _special as sp
+        with self._tag_name_lookup():
+            sql, _ = sp._build_special_keywords(self._cond("special.keywords"), Params(), Ref())
         assert "value > 0" in sql
         assert "is_power_keyword" not in sql
         assert "ref_value" not in sql
 
-    def test_ref_keywords_reads_ref_value_column(self, monkeypatch):
+    def test_ref_keywords_reads_ref_value_column(self):
         from src.server.search.sql_builder import _special as sp
-        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
-        sql, _ = sp._build_special_ref_keywords(self._cond("special.ref_keywords"), Params(), Ref())
+        with self._tag_name_lookup():
+            sql, _ = sp._build_special_ref_keywords(self._cond("special.ref_keywords"), Params(), Ref())
         assert "ref_value > 0" in sql
         assert "is_reference" not in sql
         assert ".value" not in sql  # 不读 value——纯引用行 (r=1,pk=0) value=0
 
-    def test_negation_wraps_condition(self, monkeypatch):
+    def test_negation_wraps_condition(self):
         from src.server.search.sql_builder import _special as sp
-        monkeypatch.setattr(sp, "_find_tags_by_name", lambda labels: [190])
         cond = {"type": "special.keywords",
                 "values": (({"labels": ["嘲讽"], "negated": True},),)}
-        sql, _ = sp._build_special_keywords(cond, Params(), Ref())
+        with self._tag_name_lookup():
+            sql, _ = sp._build_special_keywords(cond, Params(), Ref())
         assert sql.startswith("NOT (")
         assert "value > 0" in sql
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# 顶层 build_where 编排（legacy 零覆盖——condition.md 明文：空 groups 无
+# 过滤、外层 OR 内层 AND、version_id 锚定；label→数值翻译在 builder 侧）
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class TestBuildWhere:
+    def test_empty_groups_only_version_anchor(self):
+        from src.server.search.sql_builder import build_where
+        where, joins, params = build_where([], 320)
+        assert where == "cr.version_id = %(version_id)s"
+        assert joins == []
+        assert params == {"version_id": 320}
+
+    def test_and_group_wraps_conditions(self):
+        from src.server.search.sql_builder import build_where
+        groups = [[
+            {"type": "card_asset.number", "db_column": "m_ID",
+             "values": (({"op": "in", "negated": False, "values": [528]},),)},
+            {"type": "card_asset.number", "db_column": "m_ID",
+             "values": (({"op": "gt", "negated": False, "value": 100},),)},
+        ]]
+        where, _, params = build_where(groups, 320)
+        assert where.startswith("(cr.version_id = %(version_id)s AND (")
+        assert where.endswith("))")
+        assert where.count("m_ID") == 2
+        assert set(params) == {"version_id", "p_1", "p_2"}
+        assert params["p_1"] == 528 and params["p_2"] == 100
+
+    def test_or_groups_two_branches(self):
+        from src.server.search.sql_builder import build_where
+        groups = [
+            [{"type": "card_asset.number", "db_column": "m_ID",
+              "values": (({"op": "in", "negated": False, "values": [1]},),)}],
+            [{"type": "card_asset.number", "db_column": "m_ID",
+              "values": (({"op": "in", "negated": False, "values": [2]},),)}],
+        ]
+        where, _, params = build_where(groups, 320)
+        # 外层 OR：(version_id AND (branch1 OR branch2))
+        assert " OR " in where
+        assert params["p_1"] == 1 and params["p_2"] == 2
+
+    def test_tag_number_exists_subquery(self):
+        from src.server.search.sql_builder import build_where
+        groups = [[{"type": "tag.number", "tag_id": 48,
+                    "values": (({"op": "gt", "negated": False, "value": 5},),)}]]
+        where, joins, params = build_where(groups, 320)
+        assert "EXISTS (SELECT 1 FROM card_tag t48" in where
+        assert "t48.tag_id = 48" in where
+        assert params["p_1"] == 5
+
+    def test_tag_enum_translates_labels_via_tag_enum(self):
+        """condition.md：标签名→数值翻译由 SQL builder 完成（受控 te：传说→5）。"""
+        from src.server.search.sql_builder import build_where
+        groups = [[{"type": "tag.enum", "tag_id": 203,
+                    "values": (({"negated": False, "labels": ["传说"]},),)}]]
+        where, _, params = build_where(groups, 320)
+        assert "t203.value IN (%(p_1)s)" in where
+        assert params["p_1"] == 5
