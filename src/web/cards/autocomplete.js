@@ -39,11 +39,13 @@
 
     if (colonIdx < 0) {
       // 无冒号 → 字段名位置
-      // 剥掉 hop 残留的 -
+      // 剥掉 hop 残留的 - 与反跳 ^ 前缀（链前缀中 > 是词边界，不进词）
       var fieldText = word;
       var fieldStart = start;
       if (fieldText.startsWith('-')) { fieldText = fieldText.slice(1); fieldStart += 1; }
       if (fieldText.endsWith('-')) { fieldText = fieldText.slice(0, -1); }
+      var first = fieldText.charAt(0);
+      if (first === '^' || first === '\uff3e') { fieldText = fieldText.slice(1); fieldStart += 1; }
       return {
         kind: 'field',
         text: fieldText,

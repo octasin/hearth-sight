@@ -143,14 +143,17 @@ def _composite_index() -> dict[str, dict]:
 # ── standard / wild ─────────────────────────────────────────────────────
 
 
-def _set_exists(value: bool, column: str, params: Params) -> tuple[str, set[str]]:
-    """standard/wild 共有逻辑：标准/狂 set_id 的 EXISTS / NOT EXISTS。"""
+def _set_exists(value: bool, column: str, params: Params, ref: Ref) -> tuple[str, set[str]]:
+    """standard/wild 共有逻辑：标准/狂 set_id 的 EXISTS / NOT EXISTS。
+
+    经 ref 关联目标卡（默认 cr，跳转链内为链尾指向的卡）。
+    """
     sets = [d["set_id"] for d in _sr.all() if d.get(column)]
     ps = [params.bind(s) for s in sets]
     exists = (
         f"EXISTS (SELECT 1 FROM card_set cs "
-        f"WHERE cr.version_id = cs.version_id "
-        f"AND cr.m_id = cs.dbf_id "
+        f"WHERE {ref.alias}.version_id = cs.version_id "
+        f"AND {ref.alias}.{ref.column} = cs.dbf_id "
         f"AND cs.set_id IN ({', '.join(f'%({p})s' for p in ps)})"
         f")"
     )
@@ -456,9 +459,9 @@ def _banned_pool_match(labels: list[str], params: Params, ref: Ref) -> str | Non
 
 @register("special.set")
 def _build_special_set(
-    cond: SpecialSetCondition, params: Params, _ref: Ref,
+    cond: SpecialSetCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """系列匹配。set 名 → set_id → card_set EXISTS。"""
+    """系列匹配。set 名 → set_id → card_set EXISTS（经 ref 关联目标卡）。"""
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
@@ -476,8 +479,8 @@ def _build_special_set(
                 ps = [params.bind(s) for s in set_ids]
                 exists = (
                     f"EXISTS (SELECT 1 FROM card_set cs "
-                    f"WHERE cr.version_id = cs.version_id "
-                    f"AND cr.m_id = cs.dbf_id "
+                    f"WHERE {ref.alias}.version_id = cs.version_id "
+                    f"AND {ref.alias}.{ref.column} = cs.dbf_id "
                     f"AND cs.set_id IN ({', '.join(f'%({p})s' for p in ps)})"
                     f")"
                 )
@@ -490,33 +493,38 @@ def _build_special_set(
 
 @register("special.standard")
 def _build_special_standard(
-    cond: SpecialStandardCondition, params: Params, _ref: Ref,
+    cond: SpecialStandardCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
     """标模式卡牌。"""
-    return _set_exists(cond["value"], "is_standard", params)
+    return _set_exists(cond["value"], "is_standard", params, ref)
 
 
 @register("special.wild")
 def _build_special_wild(
-    cond: SpecialWildCondition, params: Params, _ref: Ref,
+    cond: SpecialWildCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
     """狂模式卡牌。"""
-    return _set_exists(cond["value"], "is_wild", params)
+    return _set_exists(cond["value"], "is_wild", params, ref)
 
 
 @register("special.plain_text")
 def _build_special_plain_text(
-    cond: SpecialPlainTextCondition, params: Params, _ref: Ref,
+    cond: SpecialPlainTextCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """描述文本匹配。同 card_asset.locale_string，读 ct.plain_text。需要 JOIN card_text。"""
+    """描述文本匹配。同 card_asset.locale_string，读 plain_text。
+
+    默认 ref 走顶层 LEFT JOIN card_text ct；跳转链内包 EXISTS
+    在目标卡的 card_text 行上求值。
+    """
     locale = cond.get("locale")
     locales = ["zhCN", "enUS"] if locale is None else [_locale_col(locale)]
+    text_ref = "ct" if ref.is_default else "ctp"
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
         for atom in atom_group:
             parts = [
-                _string_match(atom["format"], atom["value"], f"(ct.plain_text ->> '{loc}')", params)
+                _string_match(atom["format"], atom["value"], f"({text_ref}.plain_text ->> '{loc}')", params)
                 for loc in locales
             ]
             locale_sql = _join_or(parts)
@@ -524,4 +532,12 @@ def _build_special_plain_text(
                 locale_sql = f"NOT ({locale_sql})"
             group_sqls.append(locale_sql)
         atom_sqls.append(_join_and(group_sqls))
-    return _join_or(atom_sqls), {"card_text"}
+    if ref.is_default:
+        return _join_or(atom_sqls), {"card_text"}
+    wrapped = (
+        f"EXISTS (SELECT 1 FROM card_text ctp "
+        f"WHERE ctp.version_id = {ref.alias}.version_id "
+        f"AND ctp.dbf_id = {ref.alias}.{ref.column} "
+        f"AND {_join_or(atom_sqls)})"
+    )
+    return wrapped, set()

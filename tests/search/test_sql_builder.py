@@ -487,3 +487,97 @@ class TestBuildWhere:
         where, _, params = build_where(groups, 320)
         assert "t203.value IN (%(p_1)s)" in where
         assert params["p_1"] == 5
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# resolve 跳转链 EXISTS 形状 —— 2026-08-25 复合左值收口配套（legacy 零覆盖）。
+# 正跳 = 条件挂 t.value 指向的卡；反跳 = 条件挂 t.dbf_id 的持引用卡；
+# asset / card_text / card_set 系终端在链内包 EXISTS 重查目标卡行；
+# 多段链内层 ON 引用外层别名（纵向关联），左段边贴当前卡为最外层。
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class TestResolve:
+    def _where(self, cond):
+        from src.server.search.sql_builder import build_where
+        where, joins, params = build_where([[cond]], 320)
+        return where, joins, params
+
+    def test_forward_tag_terminal(self):
+        where, _, params = self._where({
+            "type": "tag.number", "tag_id": 48,
+            "values": (({"op": "gt", "negated": False, "value": 5},),),
+            "resolve": [{"tag_id": 380, "direction": "forward"}]})
+        # 外层：当前卡持 tag380；内层：t48 挂到 t380.value 指向的卡
+        assert "EXISTS (SELECT 1 FROM card_tag t380" in where
+        assert "cr.m_id = t380.dbf_id" in where
+        assert "t380.tag_id = 380" in where
+        assert "t380.value = t48.dbf_id" in where
+        assert params["p_1"] == 5
+
+    def test_backward_tag_terminal(self):
+        where, _, _ = self._where({
+            "type": "tag.number", "tag_id": 48,
+            "values": (({"op": "in", "negated": False, "values": [2]},),),
+            "resolve": [{"tag_id": 380, "direction": "backward"}]})
+        # 反跳：t380.value 指回当前卡；条件挂持引用的卡（t380.dbf_id）
+        assert "t380.value = cr.m_id" in where
+        assert "t380.dbf_id = t48.dbf_id" in where
+
+    def test_forward_asset_terminal_rejoins_target_row(self):
+        where, joins, _ = self._where({
+            "type": "card_asset.locale_string", "db_column": "m_name",
+            "values": (({"negated": False, "format": "substring", "value": "火球"},),),
+            "resolve": [{"tag_id": 380, "direction": "forward"}]})
+        # asset 列在目标卡行上求值：EXISTS 重查 card_asset_data
+        assert "EXISTS (SELECT 1 FROM card_asset_data ha" in where
+        assert "ha.m_id = t380.value" in where
+        assert "ha.m_name" in where
+        assert joins == []
+
+    def test_plain_text_terminal_in_chain_wraps_card_text(self):
+        where, joins, _ = self._where({
+            "type": "special.plain_text",
+            "values": (({"negated": False, "format": "substring", "value": "战吼"},),),
+            "resolve": [{"tag_id": 380, "direction": "backward"}]})
+        # 链内不走顶层 LEFT JOIN，改 EXISTS 目标卡的 card_text 行
+        assert "EXISTS (SELECT 1 FROM card_text ctp" in where
+        assert "ctp.dbf_id = t380.dbf_id" in where
+        assert joins == []
+
+    def test_chain_inner_on_references_outer_alias(self):
+        """两段链：内层 EXISTS 的 ON 引用外层别名（纵向关联），
+        修复前内/外 ON 引用错向产生 missing FROM-clause entry。"""
+        where, _, _ = self._where({
+            "type": "tag.number", "tag_id": 45,
+            "values": (({"op": "in", "negated": False, "values": [30]},),),
+            "resolve": [
+                {"tag_id": 380, "direction": "forward"},
+                {"tag_id": 1086, "direction": "backward"},
+            ]})
+        # 左段边贴当前卡（最外层）
+        assert "cr.m_id = t380.dbf_id" in where
+        # 第二段（反跳）在第一段到达的位置上反查
+        assert "t1086.value = t380.value" in where
+        # 终端条件挂链尾
+        assert "t1086.dbf_id = t45.dbf_id" in where
+        # 内层 EXISTS 嵌在外层 EXISTS 内
+        i_outer = where.index("card_tag t380")
+        i_inner = where.index("card_tag t1086")
+        assert i_outer < i_inner
+
+    def test_set_terminal_in_chain_targets_ref(self):
+        """set 终端经 ref 关联目标卡的 card_set 行。"""
+        from types import SimpleNamespace
+        from unittest.mock import patch as _patch
+        sr = SimpleNamespace()
+        sr.all = lambda: [{"set_id": 1234, "is_standard": True}]
+        sr.find_by_name = lambda name, locale=None: 1234
+        cond = {
+            "type": "special.set",
+            "values": (({"negated": False, "labels": ["经典"]},),),
+            "resolve": [{"tag_id": 380, "direction": "forward"}]}
+        with _patch("src.server.search.sql_builder._special._sr", sr):
+            where, _, _ = self._where(cond)
+        assert "EXISTS (SELECT 1 FROM card_set cs" in where
+        assert "t380.value = cs.dbf_id" in where

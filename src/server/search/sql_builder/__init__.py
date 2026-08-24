@@ -80,6 +80,11 @@ class Ref:
         self.alias = alias
         self.column = column
 
+    @property
+    def is_default(self) -> bool:
+        """是否指向主表当前卡（cr.m_id）——非默认即处于跳转链内。"""
+        return self.alias == "cr" and self.column == "m_id"
+
     def join_on(self, other_alias: str, other_column: str = "dbf_id") -> str:
         return f"{self.alias}.{self.column} = {other_alias}.{other_column}"
 
@@ -175,25 +180,28 @@ def _build_condition(
 
     sql, joins = _lookup(cond)(cond, params, inner_ref)
 
-    # 从内往外逐层包 EXISTS
-    outer_ref = ref
-    for step in reversed(resolve):
+    # 逐层包 EXISTS：resolve[0]（最左段边）贴当前卡为最外层，向内逐层。
+    # 每段边的 ON 连到"上一段走完所处的位置"（parent ref）——内层子查询
+    # 纵向引用外层别名合法，反序引用（外层连内层别名）是作用域错误。
+    parent_refs = [ref]
+    for step in resolve[:-1]:
+        parent_refs.append(Ref(
+            f"t{step['tag_id']}",
+            "value" if step["direction"] == "forward" else "dbf_id",
+        ))
+    for step, parent in zip(reversed(resolve), reversed(parent_refs)):
         tag_id = step["tag_id"]
-        direction = step["direction"]
         alias = f"t{tag_id}"
+        if step["direction"] == "forward":
+            on = parent.join_on(alias, "dbf_id")
+        else:
+            on = f"{alias}.value = {parent.alias}.{parent.column}"
         wrapper = (
             f"EXISTS (SELECT 1 FROM card_tag {alias} "
             f"WHERE cr.version_id = {alias}.version_id"
+            f" AND {on}"
+            f" AND {alias}.tag_id = {tag_id} AND {sql})"
         )
-        if direction == "forward":
-            wrapper += f" AND {outer_ref.join_on(alias, 'dbf_id')}"
-            outer_ref = Ref(alias, "value")
-        else:
-            wrapper += (
-                f" AND {alias}.value = {outer_ref.alias}.{outer_ref.column}"
-            )
-            outer_ref = Ref(alias, "dbf_id")
-        wrapper += f" AND {alias}.tag_id = {tag_id} AND {sql})"
         sql = wrapper
 
     return sql, joins

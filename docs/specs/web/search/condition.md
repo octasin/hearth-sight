@@ -49,22 +49,29 @@ values: tuple[tuple[atom, ...], ...]
 - `forward`：沿 tag 值指向的 dbf_id 跳转
 - `backward`：查哪些卡的 tag 值指向当前卡
 - 每个 `tag_id` 的 registry type 必须是 `card_id`
-- 列表顺序 = 语法中的 `->` / `<-` 链顺序
+- 列表顺序 = 语法中的跳转链顺序（最左段边最贴近当前卡）
+
+语法为复合左值（2026-08-25 收口，本意模型 + `^` 反向标记）：
 
 ```
-英雄技能牌->费用:>5
-→ {"type": "tag.number", "tag_id": 48,
-   "values": ((">5",),),
-   "resolve": [{"tag_id": 1898, "direction": "forward"}]}
+[^]边->[^]边->…->字段:值
 ```
 
-> 语法和细节待定。**记法债务**（用户 2026-08-22 口述入档）：①`->`/`<-` 仅取
-> 对称形式，箭头方向直觉与 forward/backward（沿 tag 值跳出 / 反查指向者）
-> 的语义对应并不精确——当时未找到更好表示的妥协；②**本意模型是
-> `「card_id->某属性」:「具体内容」`**——跳转链与属性共同构成左值、冒号
-> 右侧只能是该属性类型的值表达；实现做成了嵌套单元递归（箭头右侧可为
-> 任意完整单元），表达力与本意有漂移。两处均为以前留下的坑，将来改语法
-> 时按本意模型收口。
+- 边只认 card_id 型 tag；`^` / `＾` 前缀 = 反跳（backward），缺省正跳
+- 终端字段走完整 lookup 链（tag / card_asset / composite / special）
+- 箭头右侧必须是 `字段:值` 形态——fulltext / 嵌套单元显式拒绝，
+  链上违规（未知 tag、非 card_id 型边）同样显式拒绝并带原因上浮 warning
+
+```
+英雄技能->费用:>5
+^英雄技能->费用:>5
+→ {"type": "tag.number", "tag_id": 48, "values": …,
+   "resolve": [{"tag_id": 1898, "direction": "forward" | "backward"}]}
+```
+
+历史记法与全部否决项（镜像箭头 `<-`、箭头右侧任意单元递归、装饰形
+`@>`/`#>`、`被` 词法前缀等）见 decision
+`implemented/feature/2026-08-25-hop-syntax-lhs-model.md`。
 
 ---
 

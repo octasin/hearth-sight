@@ -55,18 +55,16 @@ def _find_colon(text: str) -> int:
     return -1
 
 
-# ── Hop 语法: <- / -> ──────────────────────────────────────────────────
+# ── Hop 语法: -> （方向由边名上的 ^ 前缀表达，箭头恒指读序方向）─────────
 
 
-def _find_arrow(text: str) -> tuple[int, str] | None:
-    """找到顶层 `->` 或 `<-` 的位置与方向。跳过引号和「」内部。"""
+def _find_arrow(text: str) -> int | None:
+    """找到顶层 `->` 的位置。跳过引号和「」内部。"""
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
         if ch == '-' and i + 1 < n and text[i + 1] == '>':
-            return (i, "forward")
-        if ch == '<' and i + 1 < n and text[i + 1] == '-':
-            return (i, "backward")
+            return i
         if ch in _QUOTE_PAIRS:
             close = _QUOTE_PAIRS[ch]
             i += 1

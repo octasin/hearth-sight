@@ -85,6 +85,14 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
             errored = False
             try:
                 cond = _parse_unit(raw)
+            except ValueError as exc:
+                # 显式拒绝（hop 链违规等）带原因上抛，前端可展示
+                errored = True
+                cond = None
+                warnings.append({
+                    "group_idx": gi, "unit_idx": ui,
+                    "reason": str(exc) or "解析失败",
+                })
             except Exception:
                 import logging
                 logging.getLogger("hearthstone.search").exception(
@@ -129,25 +137,10 @@ def parse(or_groups: list[list[str]]) -> tuple[Groups, dict]:
 
 def _parse_unit(raw: str) -> _Unit | None:
     """单条原始字符串 → Condition。无法解析返回 None。"""
-    # 0. hop 跳转: tag->条件（正跳）或 tag<-条件（反跳）
-    #    箭头两边都是 左=tag名 右=条件，方向决定 resolve direction
-    arrow = _find_arrow(raw)
-    if arrow is not None:
-        pos, direction = arrow
-        tag_name = raw[:pos].strip()
-        rest = raw[pos + 2:].strip()
-
-        if not tag_name or not rest:
-            return None
-        tag_id = _resolve_tag_for_hop(tag_name)
-        if tag_id is None:
-            raise ValueError(f"跳转标签未找到: {tag_name}")
-        inner = _parse_unit(rest)
-        if inner is None or isinstance(inner, _ScopeMarker):
-            return None
-        existing = inner.get("resolve", [])
-        inner["resolve"] = [{"tag_id": tag_id, "direction": direction}] + existing
-        return inner
+    # 0. hop 跳转链: [^]边->…->字段:值 —— 链与终端属性共同构成左值（本意模型）
+    arrow_pos = _find_arrow(raw)
+    if arrow_pos is not None:
+        return _parse_hop_unit(raw)
 
     # 1. 普通 field:value / fulltext
     colon_at = _find_colon(raw)
@@ -175,6 +168,64 @@ def _parse_unit(raw: str) -> _Unit | None:
         return _build_scope(field_name, rest, scope_idx, locale)
 
     return _build_field(field_name, rest, locale)
+
+
+# ── Hop 跳转链 ─────────────────────────────────────────────────────────
+
+
+def _parse_hop_unit(raw: str) -> _Unit | None:
+    """解析跳转链单元 `[^]边->…->字段:值`（2026-08-25 收口，本意模型）。
+
+    链上每段边是 card_id 型 tag，`^`/`＾` 前缀 = 反跳；终端必须是
+    `字段:值` 形态——fulltext / 嵌套单元显式拒绝。链上违规 raise ValueError，
+    结构性不合法返回 None。
+    """
+    resolve_steps: list[dict] = []
+    text = raw
+    while True:
+        pos = _find_arrow(text)
+        if pos is None:
+            break
+        tag_name = text[:pos].strip()
+        text = text[pos + 2:].strip()
+        step = _parse_hop_step(tag_name)
+        if step is None or not text:
+            return None
+        resolve_steps.append(step)
+
+    if _find_colon(text) < 0:
+        raise ValueError(f"跳转右侧必须是 字段:值 形态: {text}")
+    terminal = _parse_unit(text)
+    if terminal is None:
+        return None
+    if isinstance(terminal, _ScopeMarker):
+        # 「」值域终端：resolve 挂到展开前的每个内层条件上
+        for group in terminal.inner:
+            for cond in group:
+                cond["resolve"] = resolve_steps
+        return terminal
+    terminal["resolve"] = resolve_steps
+    return terminal
+
+
+def _parse_hop_step(tag_name: str) -> dict | None:
+    """单个跳转边 `[^]tag名` → {tag_id, direction}。
+
+    结构性不合法（空名）返回 None；未知 tag / 非 card_id 型 raise ValueError。
+    """
+    direction = "forward"
+    if tag_name.startswith(("^", "\uff3e")):
+        direction = "backward"
+        tag_name = tag_name[1:].strip()
+    if not tag_name:
+        return None
+    tag_id = _resolve_tag_for_hop(tag_name)
+    if tag_id is None:
+        raise ValueError(f"跳转标签未找到: {tag_name}")
+    tag_type = _tr.data["tags"].get(str(tag_id), {}).get("type")
+    if tag_type != "card_id":
+        raise ValueError(f"跳转标签必须是 card_id 型: {tag_name}")
+    return {"tag_id": tag_id, "direction": direction}
 
 
 # ── Scope ─────────────────────────────────────────────────────────────

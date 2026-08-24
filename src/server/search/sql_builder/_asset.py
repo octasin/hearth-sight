@@ -43,10 +43,13 @@ def _build_fulltext(
 
 @register("card_asset.number")
 def _build_card_asset_number(
-    cond: CardAssetNumberCondition, params: Params, _ref: Ref,
+    cond: CardAssetNumberCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """直读 card_asset_data 列的数值比较。"""
-    col = f"cr.{cond['db_column']}"
+    """直读 card_asset_data 列的数值比较。
+
+    跳转链内（非默认 ref）包 EXISTS 在目标卡行上重查 card_asset_data。
+    """
+    col = f"{_col_prefix(ref)}.{cond['db_column']}"
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls = [
@@ -54,15 +57,15 @@ def _build_card_asset_number(
             for atom in atom_group
         ]
         atom_sqls.append(_join_and(group_sqls))
-    return _join_or(atom_sqls), set()
+    return _wrap_ref(ref, _join_or(atom_sqls)), set()
 
 
 @register("card_asset.string")
 def _build_card_asset_string(
-    cond: CardAssetStringCondition, params: Params, _ref: Ref,
+    cond: CardAssetStringCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """直读 card_asset_data 列的字符串匹配。"""
-    col = f"cr.{cond['db_column']}"
+    """直读 card_asset_data 列的字符串匹配。跳转链内同上包 EXISTS。"""
+    col = f"{_col_prefix(ref)}.{cond['db_column']}"
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls = [
@@ -70,17 +73,17 @@ def _build_card_asset_string(
             for atom in atom_group
         ]
         atom_sqls.append(_join_and(group_sqls))
-    return _join_or(atom_sqls), set()
+    return _wrap_ref(ref, _join_or(atom_sqls)), set()
 
 
 @register("card_asset.locale_string")
 def _build_card_asset_locale_string(
-    cond: CardAssetLocaleStringCondition, params: Params, _ref: Ref,
+    cond: CardAssetLocaleStringCondition, params: Params, ref: Ref,
 ) -> tuple[str, set[str]]:
-    """直读 card_asset_data locale_string 列的字符串匹配。"""
+    """直读 card_asset_data locale_string 列的字符串匹配。跳转链内同上包 EXISTS。"""
     locale = cond.get("locale")
     locales = ["zhCN", "enUS"] if locale is None else [_locale_col(locale)]
-    col_prefix = f"cr.{cond['db_column']}"
+    col_prefix = f"{_col_prefix(ref)}.{cond['db_column']}"
     atom_sqls: list[str] = []
     for atom_group in cond["values"]:
         group_sqls: list[str] = []
@@ -94,4 +97,21 @@ def _build_card_asset_locale_string(
                 locale_sql = f"NOT ({locale_sql})"
             group_sqls.append(locale_sql)
         atom_sqls.append(_join_and(group_sqls))
-    return _join_or(atom_sqls), set()
+    return _wrap_ref(ref, _join_or(atom_sqls)), set()
+
+
+def _col_prefix(ref: Ref) -> str:
+    """asset 谓词的列引用前缀：默认主表 cr，跳转链内子查询别名 ha。"""
+    return "cr" if ref.is_default else "ha"
+
+
+def _wrap_ref(ref: Ref, predicate: str) -> str:
+    """默认 ref 直用谓词；跳转链内包 EXISTS 按 ref 指到的目标卡重查。"""
+    if ref.is_default:
+        return predicate
+    return (
+        f"EXISTS (SELECT 1 FROM card_asset_data ha "
+        f"WHERE ha.version_id = {ref.alias}.version_id "
+        f"AND ha.m_id = {ref.alias}.{ref.column} "
+        f"AND {predicate})"
+    )

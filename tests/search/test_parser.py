@@ -649,7 +649,7 @@ def test_boolean_value_empty():
     assert _parse_boolean_value("") is None
 
 
-# ── Hop syntax: -> / <- ─────────────────────────────────────────────────
+# ── Hop syntax: [^]边->…->字段:值（本意模型复合左值，2026-08-25 收口）───
 
 
 def test_forward_hop():
@@ -661,8 +661,8 @@ def test_forward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "forward"}]
 
 
-def test_backward_hop():
-    groups, diag = parse([["英雄技能牌<-费用：2"]])
+def test_backward_hop_caret():
+    groups, diag = parse([["^英雄技能牌->费用：2"]])
     assert diag["applied"] == 1
     c = groups[0][0]
     assert c["type"] == "tag.number"
@@ -670,8 +670,14 @@ def test_backward_hop():
     assert c["resolve"] == [{"tag_id": 380, "direction": "backward"}]
 
 
-def test_hop_chained():
-    groups, diag = parse([["英雄技能牌<-升级技能牌<-生命值：30"]])
+def test_backward_hop_caret_fullwidth():
+    groups, diag = parse([["＾英雄技能牌->费用：2"]])
+    assert diag["applied"] == 1
+    assert groups[0][0]["resolve"] == [{"tag_id": 380, "direction": "backward"}]
+
+
+def test_hop_chained_caret():
+    groups, diag = parse([["^英雄技能牌->^升级技能牌->生命值：30"]])
     assert diag["applied"] == 1
     c = groups[0][0]
     assert c["type"] == "tag.number"
@@ -682,13 +688,62 @@ def test_hop_chained():
     ]
 
 
-def test_hop_backward_no_condition_is_illegal():
-    groups, diag = parse([["<-英雄技能牌"]])
+def test_hop_chain_mixed_direction():
+    groups, diag = parse([["英雄技能牌->^升级技能牌->生命值：30"]])
+    assert diag["applied"] == 1
+    assert groups[0][0]["resolve"] == [
+        {"tag_id": 380, "direction": "forward"},
+        {"tag_id": 1086, "direction": "backward"},
+    ]
+
+
+def test_hop_asset_terminal():
+    groups, diag = parse([["英雄技能牌->名称：火球"]])
+    assert diag["applied"] == 1
+    c = groups[0][0]
+    assert c["type"] == "card_asset.locale_string"
+    assert c["db_column"] == "m_name"
+    assert c["resolve"] == [{"tag_id": 380, "direction": "forward"}]
+
+
+def test_hop_scope_terminal():
+    groups, diag = parse([["英雄技能牌->职业：「法师 牧师」"]])
+    assert diag["applied"] == 1
+    # 「」值域展开 → 两个 OR group，各条件带同一条 resolve
+    assert len(groups) == 2
+    for g in groups:
+        assert g[0]["resolve"] == [{"tag_id": 380, "direction": "forward"}]
+
+
+def test_hop_fulltext_terminal_rejected():
+    groups, diag = parse([["英雄技能牌->火球"]])
+    assert diag["rejected"] == 1
+
+
+def test_hop_bare_arrow_illegal():
+    groups, diag = parse([["->费用：2"]])
+    assert diag["rejected"] == 1
+
+
+def test_hop_caret_only_edge_illegal():
+    groups, diag = parse([["^->费用：2"]])
     assert diag["rejected"] == 1
 
 
 def test_hop_unknown_tag():
     groups, diag = parse([["不存在标签->费用：2"]])
+    assert diag["rejected"] == 1
+
+
+def test_hop_edge_must_be_card_id():
+    # 边必须是 card_id 型 tag；费用是 scalar 型
+    groups, diag = parse([["费用->稀有度：传说"]])
+    assert diag["rejected"] == 1
+
+
+def test_hop_legacy_backarrow_rejected():
+    # <- 镜像箭头已废弃（2026-08-25），不再按 hop 解析——降级为未知字段
+    groups, diag = parse([["英雄技能牌<-费用：2"]])
     assert diag["rejected"] == 1
 
 
