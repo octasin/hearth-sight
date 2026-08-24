@@ -335,6 +335,26 @@ def check_lab_structure(root: Path) -> list[str]:
     lab = root / "lab"
     if not lab.is_dir():
         return errors
+    # 归档包扩展名↔魔数一致性（判例：2026-08-24 手敲 tar 误命名 .zip 事故）
+    archived = lab / "archived"
+    if archived.is_dir():
+        for entry in sorted(archived.iterdir()):
+            if entry.name.startswith(".") or entry.is_dir():
+                continue
+            if entry.name.endswith((".tar.gz", ".tgz")):
+                magic, label = b"\x1f\x8b", ".tar.gz"
+            elif entry.name.endswith(".zip"):
+                magic, label = b"PK", ".zip"
+            else:
+                errors.append(f"lab/archived/{entry.name}: 归档只允许 .zip/.tar.gz"
+                              f"——用 scripts/archive_lab.py 归档")
+                continue
+            with open(entry, "rb") as f:
+                head = f.read(len(magic))
+            if head != magic:
+                errors.append(f"lab/archived/{entry.name}: 扩展名与魔数不符"
+                              f"（head={head!r} ≠ {magic!r}）——重归档：解包后用"
+                              f" scripts/archive_lab.py")
     for entry in lab.iterdir():
         if entry.name in {"AGENTS.md", "archived"}:
             continue

@@ -11,7 +11,10 @@ lab/
 │   ├── NOTES.md                  # 必须存在：目的 / 假设 / 过程 / 结论 / 去留决定
 │   ├── scripts/                  # 实验代码，自含
 │   └── output/                   # 实验私有产出，不共享（禁止写到 lab 根或项目其他区域）
-└── archived/                     # 冻结压缩包（YYYY-MM-DD-<topic>.zip），不进校验
+└── archived/                     # 冻结压缩包（YYYY-MM-DD-<topic>.zip）：
+                                  #   归档一律用 `scripts/archive_lab.py`
+                                  #   （打包→校验→删源一个动作，勿手敲压缩命令）；
+                                  #   包内容不进校验，扩展名↔魔数一致性进 verify_repo
 ```
 
 ## 生命周期：默认删除，保留是例外
@@ -20,7 +23,7 @@ lab/
 
 - **promote** — 结论提进 `docs/notes/`（外部发现）或 `docs/decisions/`（取舍）；
   代码值得留 → `scripts/`（独立工具）或 `src/`（被管线/服务引用）。**然后删除实验目录**。
-- **archive** — 确有复看价值 → 压缩进 `archived/`，删除原目录。
+- **archive** — 确有复看价值 → `uv run python scripts/archive_lab.py <实验目录>`（校验不过自动保源）；
 - **discard** — 直接删除。
 
 ## 依赖与环境（三层，不配就是对的）
