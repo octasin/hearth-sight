@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.server.infra.bacon_subset_race import bacon_subset_race
 from src.server.infra.composite_registry import composite_registry as _cr
 from src.server.infra.set_registry import set_registry as _sr
 from src.server.infra.tag_enum import tag_enum as _te
@@ -16,6 +17,8 @@ from src.server.search.condition import (
     SpecialSetCondition,
     SpecialStandardCondition,
     SpecialWildCondition,
+    SpecialBaconRacePoolCondition,
+    SpecialBannedBaconRacePoolCondition,
 )
 from src.server.search.sql_builder import (
     Params,
@@ -343,6 +346,109 @@ def _find_race_bool_tag(race_enum_value: int) -> int | None:
         if tag.get("race_id") == race_enum_value:
             return int(tid_str)
     return None
+
+
+# ── bacon_race_pool / banned_bacon_race_pool ────────────────────────────
+
+
+_BANNED_RACE_TAG_IDS = (2703, 3131, 3132, 3133)
+
+
+@register("special.bacon_race_pool")
+def _build_special_bacon_race_pool(
+    cond: SpecialBaconRacePoolCondition, params: Params, ref: Ref,
+) -> tuple[str, set[str]]:
+    """酒馆·种族绑定匹配：种族名 → race_id → bacon_subset_race 反查 subset tag。
+
+    标签 "中立" = 无任何绑定 tag（NOT EXISTS，对偶 composite 时代的 fallback 语义）。
+    subset tag 集合表驱动（bacon_subset_race），不硬编码——新种族上线自动生效。
+    """
+    atom_sqls: list[str] = []
+    for atom_group in cond["values"]:
+        group_sqls: list[str] = []
+        for atom in atom_group:
+            labels = atom["labels"]
+            negated = atom["negated"]
+            cond_sql = _bacon_pool_match(labels, params, ref)
+            if cond_sql is None:
+                cond_sql = "FALSE"
+            if negated:
+                cond_sql = f"NOT ({cond_sql})"
+            group_sqls.append(cond_sql)
+        atom_sqls.append(_join_and(group_sqls))
+    return _join_or(atom_sqls), set()
+
+
+def _bacon_pool_match(labels: list[str], params: Params, ref: Ref) -> str | None:
+    """种族绑定标签组 → SQL：绑定任一命中种族 OR（含"中立"时）无绑定。"""
+    sqls: list[str] = []
+    race_labels = [l for l in labels if l != "中立"]
+    if "中立" in labels:
+        subset_ids = bacon_subset_race.tag_ids()
+        if subset_ids:
+            ps = [params.bind(t) for t in subset_ids]
+            not_exists = (
+                f"NOT EXISTS (SELECT 1 FROM card_tag tpool "
+                f"WHERE cr.version_id = tpool.version_id "
+                f"AND {ref.join_on('tpool')} "
+                f"AND tpool.tag_id IN ({', '.join(f'%({p})s' for p in ps)})"
+                f" AND tpool.value > 0)"
+            )
+            sqls.append(not_exists)
+    for label in race_labels:
+        vals = _te.get_value("s_raceNamesBattlegrounds", label)
+        if not vals:
+            continue
+        p_race = params.bind(vals[0])
+        sqls.append(
+            f"EXISTS (SELECT 1 FROM card_tag tpool "
+            f"JOIN bacon_subset_race bsr ON bsr.subset_tag_id = tpool.tag_id "
+            f"WHERE cr.version_id = tpool.version_id "
+            f"AND {ref.join_on('tpool')} "
+            f"AND bsr.race_id = %({p_race})s "
+            f"AND tpool.value > 0)"
+        )
+    return _join_or(sqls) if sqls else None
+
+
+@register("special.banned_bacon_race_pool")
+def _build_special_banned_bacon_race_pool(
+    cond: SpecialBannedBaconRacePoolCondition, params: Params, ref: Ref,
+) -> tuple[str, set[str]]:
+    """酒馆·禁用种族匹配：种族名 → race_id → 4 个槽位 tag 的值。"""
+    atom_sqls: list[str] = []
+    for atom_group in cond["values"]:
+        group_sqls: list[str] = []
+        for atom in atom_group:
+            labels = atom["labels"]
+            negated = atom["negated"]
+            cond_sql = _banned_pool_match(labels, params, ref)
+            if cond_sql is None:
+                cond_sql = "FALSE"
+            if negated:
+                cond_sql = f"NOT ({cond_sql})"
+            group_sqls.append(cond_sql)
+        atom_sqls.append(_join_and(group_sqls))
+    return _join_or(atom_sqls), set()
+
+
+def _banned_pool_match(labels: list[str], params: Params, ref: Ref) -> str | None:
+    """禁用种族标签组 → SQL：任一槽位 tag 值命中 race_id。"""
+    sqls: list[str] = []
+    for label in labels:
+        vals = _te.get_value("s_raceNamesBattlegrounds", label)
+        if not vals:
+            continue
+        p_race = params.bind(vals[0])
+        ps_tags = [params.bind(t) for t in _BANNED_RACE_TAG_IDS]
+        sqls.append(
+            f"EXISTS (SELECT 1 FROM card_tag tban "
+            f"WHERE cr.version_id = tban.version_id "
+            f"AND {ref.join_on('tban')} "
+            f"AND tban.tag_id IN ({', '.join(f'%({p})s' for p in ps_tags)}) "
+            f"AND tban.value = %({p_race})s)"
+        )
+    return _join_or(sqls) if sqls else None
 
 
 # ── set ─────────────────────────────────────────────────────────────────

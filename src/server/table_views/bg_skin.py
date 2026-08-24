@@ -13,7 +13,6 @@ PARENT_TAG_IDS = [
     GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
     # 种族池 boolean（顺序必须与 PG 函数 CONCAT 顺序一致）
     2347, 1688, 1595, 1593, 1592, 1845, 2272, 1594, 1591, 2630, 1596, 3436,
-    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
     GameTag.ARMOR, GameTag.BG_LOW_ARMOR, GameTag.BG_DUOS_ARMOR,           # 护甲值
     GameTag.HERO_POWER, GameTag.BG_HERO_COST, GameTag.BG_SKIN_PARENT,           # 技能卡引用
 ]
@@ -122,16 +121,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         else:
             race_pool = '<span class="rc rc-中立">中立</span>'
 
-        # 禁用种族
-        banned: list[tuple[str, int, int]] = []
-        for tid in common.BANNED_TAG_IDS:
-            bv = pt.get(tid, 0) or 0
-            if bv > 0:
-                bl = common.enum_label("s_raceNames", bv)
-                if bl:
-                    banned.append((bl, common.race_sort_order(bv), bv))
-        banned.sort(key=lambda x: (x[1], x[2]))
-        banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # 护甲
         armor = pt.get(GameTag.ARMOR, 0) or 0
@@ -168,7 +157,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "名称": nm[0] or "",
             "分类": cat,
             "种族池": race_pool,
-            "禁用种族": banned_races,
             "护甲[>6k]": armor,
             "护甲[<6k]": low_armor,
             "护甲[duos]": duos_armor,

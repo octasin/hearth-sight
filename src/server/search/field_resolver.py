@@ -145,7 +145,7 @@ def resolve_from_stable(spec: dict) -> _FieldResolved | None:
     spec 格式:
       { source = "tag", id = 48 }
       { source = "card_asset", column = "m_Cost" }
-      { source = "composite", label = "酒馆·种族绑定" }
+      { source = "composite", label = "酒馆·时空扭曲·类型" }
       { source = "special", key = "set" }
     """
     source = spec.get("source", "")

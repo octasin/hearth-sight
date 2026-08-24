@@ -12,8 +12,8 @@ if TYPE_CHECKING:
     from ..record import CardRecord
 
 
-def _build_entries(card: CardRecord, composite_key: str) -> list[dict[str, Any]]:
-    c = card.composite[composite_key]
+def _build_entries(card: CardRecord, special_key: str) -> list[dict[str, Any]]:
+    c = card.special[special_key]
     if c is None or not c["value"]:
         return []
     entries: list[dict[str, Any]] = []
@@ -26,6 +26,6 @@ def _build_entries(card: CardRecord, composite_key: str) -> list[dict[str, Any]]
 
 
 def build_bg_races(card: CardRecord) -> dict[str, Any]:
-    bound = _build_entries(card, "酒馆·种族绑定")
-    banned = _build_entries(card, "酒馆·禁用种族")
+    bound = _build_entries(card, "bacon_race_pool")
+    banned = _build_entries(card, "banned_bacon_race_pool")
     return {"bound": bound, "banned": banned}

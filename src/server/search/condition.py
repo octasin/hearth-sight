@@ -156,6 +156,18 @@ class SpecialPlainTextCondition(TypedDict):
     resolve: NotRequired[list[dict[str, Any]]]
 
 
+class SpecialBaconRacePoolCondition(TypedDict):
+    type: Literal["special.bacon_race_pool"]
+    values: tuple[tuple[LabelAtom, ...], ...]
+    resolve: NotRequired[list[dict[str, Any]]]
+
+
+class SpecialBannedBaconRacePoolCondition(TypedDict):
+    type: Literal["special.banned_bacon_race_pool"]
+    values: tuple[tuple[LabelAtom, ...], ...]
+    resolve: NotRequired[list[dict[str, Any]]]
+
+
 # ── 顶层 ─────────────────────────────────────────────────────────────
 
 
@@ -177,6 +189,8 @@ Condition: TypeAlias = (
         | SpecialStandardCondition
         | SpecialWildCondition
         | SpecialPlainTextCondition
+        | SpecialBaconRacePoolCondition
+        | SpecialBannedBaconRacePoolCondition
 )
 
 Groups: TypeAlias = list[list[Condition]]

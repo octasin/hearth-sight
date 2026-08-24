@@ -43,7 +43,7 @@ def _startup() -> None:
     conn = connect()
     try:
         register_types(conn)
-        # Python table view builders 缓存（替代 PG card_view_* 函数）
+        # Python table view builders 缓存（card_view_* PG 函数已删，2026-08-25）
         from src.server.table_views import load_caches as load_tv_caches
         load_tv_caches(conn.cursor())
     finally:

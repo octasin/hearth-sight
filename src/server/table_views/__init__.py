@@ -1,9 +1,11 @@
-"""table_views — Python 替代 PG card_view_* 函数。
+"""table_views — 卡片列表表格视图的行数据构建器。
 
 Server 启动时调用 load_caches() 初始化共享缓存。
-search.py 表格模式调用 build(view_name, cur, dbf_ids, vid) 获取行数据。
+search.py 表格模式 / compare 表格格式调用 build(view_name, cur, dbf_ids, vid)。
 
-fallback: 未实现的 view 返回 None，调用方自动降级为 PG 函数调用。
+未实现的 view 返回 None——调用方显式处理（table_search 报错，compare 视为空）。
+card_view_* PG 函数已删除（2026-08-25）：15/15 视图 Python 覆盖后 fallback
+永不触发，属死代码（判例同 tests 战役），git 考古可复原。
 """
 
 from typing import Any

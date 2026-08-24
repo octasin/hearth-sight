@@ -11,7 +11,6 @@ TAG_IDS = [
     GameTag.BG_TIMEWARP_WEIGHT,                        # 刷出权重
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
 ]
 
 def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
@@ -73,22 +72,8 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         minion_type_str = common.chip_race(race_label) if race_label else ""
 
         # ── 种族池 ──
-        pool_chips = []
-        for tid, label in common.BOUND_LABELS.items():
-            if t.get(tid, 0):
-                pool_chips.append(common.chip_race(label))
-        race_pool = "".join(pool_chips) if pool_chips else '<span class="rc rc-中立">中立</span>'
+        race_pool = common.build_race_pool(t)
 
-        # ── 禁用种族 ──
-        banned: list[tuple[str, int, int]] = []
-        for tid in common.BANNED_TAG_IDS:
-            bv = t.get(tid, 0) or 0
-            if bv > 0:
-                bl = common.enum_label("s_raceNames", bv)
-                if bl:
-                    banned.append((bl, common.race_sort_order(bv), bv))
-        banned.sort(key=lambda x: (x[1], x[2]))
-        banned_str = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # ── 刷出权重: 4479 ──
         weight = t.get(4479)
@@ -104,7 +89,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "卡牌类型": card_type_str,
             "随从类型": minion_type_str,
             "种族池": race_pool,
-            "禁用种族": banned_str,
             "刷出权重": weight,
             "描述": texts.get(dbf) or "",
         })

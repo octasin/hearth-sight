@@ -19,8 +19,7 @@ BAN_COLS = [
 ]
 
 TAG_IDS = (
-    list(common.BOUND_LABELS.keys())
-    + common.BANNED_TAG_IDS
+    common.pool_race_tag_ids()
     + [GameTag.BG_QUEST_TRIBE_COEFFICIENT, GameTag.BG_REWARD_COEFFICIENT, GameTag.QUEST_PROGRESS_TOTAL, GameTag.BG_QUEST_BASE_COEFFICIENT]        # 最小值, 最大值, 基础值, 系数
     + [t for _, t in BAN_COLS]       # ban 系数
 )
@@ -40,22 +39,8 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         nm = names.get(dbf, ("", ""))
 
         # 种族池
-        pool_chips = []
-        for tid, label in common.BOUND_LABELS.items():
-            if t.get(tid, 0):
-                pool_chips.append(common.chip_race(label))
-        race_pool = "".join(pool_chips) if pool_chips else '<span class="rc rc-中立">中立</span>'
+        race_pool = common.build_race_pool(t)
 
-        # 禁用种族
-        banned: list[tuple[str, int, int]] = []
-        for tid in common.BANNED_TAG_IDS:
-            bv = t.get(tid, 0) or 0
-            if bv > 0:
-                bl = common.enum_label("s_raceNames", bv)
-                if bl:
-                    banned.append((bl, common.race_sort_order(bv), bv))
-        banned.sort(key=lambda x: (x[1], x[2]))
-        banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # ban 系数
         ban_values = {}
@@ -68,7 +53,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "guid": nm[1] or "",
             "名称": nm[0] or "",
             "种族池": race_pool,
-            "禁用种族": banned_races,
             "最小值": t.get(2674),        # 无 tag 留空
             "最大值": t.get(2795),        # 无 tag 留空
             "基础值": t.get(GameTag.QUEST_PROGRESS_TOTAL, 0) or 0,

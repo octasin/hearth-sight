@@ -29,11 +29,6 @@ label = "种族池"
 width = "80px"
 html = true
 
-[columns."禁用种族"]
-label = "禁用种族"
-width = "90px"
-html = true
-
 [columns."星级"]
 label = "星级"
 width = "48px"

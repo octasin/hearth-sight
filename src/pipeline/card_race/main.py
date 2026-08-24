@@ -23,6 +23,14 @@ DDL_CARD_RACE = """
     )
 """
 
+DDL_BACON_SUBSET_RACE = """
+    DROP TABLE IF EXISTS bacon_subset_race;
+    CREATE TABLE bacon_subset_race (
+        subset_tag_id INTEGER PRIMARY KEY,
+        race_id       INTEGER NOT NULL
+    )
+"""
+
 FULL_CS = Path("artifacts/full_cs")
 
 
@@ -39,7 +47,9 @@ def run():
         return
     records = step_load_dbf(tracker)
     sort_order_map = step_extract_sort_order(tracker)
+    subset_map = step_extract_subset_map(tracker)
     step_write(conn, records, sort_order_map, tracker)
+    step_write_bacon_subset(conn, subset_map, tracker)
     step_write_meta(conn, version_name, core_hash, tracker)
 
     conn.close()
@@ -79,9 +89,10 @@ def step_get_version(conn, tracker):
 # ── Step 2b: version check ────────────────────────────────────────────────────
 
 def step_check_version(conn, version_name, core_hash, tracker):
-    """Check if card_race is already up to date. Returns True to skip."""
-    if pipeline_meta_is_fresh(conn, "card_race", version_name, core_hash):
-        tracker.info(f"card_race already up to date ({version_name} / {core_hash})")
+    """Check if card_race + bacon_subset_race are up to date. Returns True to skip."""
+    if (pipeline_meta_is_fresh(conn, "card_race", version_name, core_hash)
+            and pipeline_meta_is_fresh(conn, "bacon_subset_race", version_name, core_hash)):
+        tracker.info(f"card_race + bacon_subset_race already up to date ({version_name} / {core_hash})")
         return True
     tracker.info(f"card_race: will refresh ({version_name} / {core_hash})")
     return False
@@ -160,6 +171,70 @@ def step_extract_sort_order(tracker):
     return sort_order_map
 
 
+# ── Step 3b: extract BACON_SUBSET → race mapping from full_cs ───────────────
+
+_DICT_BLOCK_RE = re.compile(
+    r"Dictionary<GAME_TAG,\s*TAG_RACE>\s*\w+\s*=\s*new\s+Dictionary<GAME_TAG,\s*TAG_RACE>\s*\{(.+?)\};",
+    re.DOTALL,
+)
+_PAIR_RE = re.compile(r"GAME_TAG\.(\w+),\s*TAG_RACE\.(\w+)")
+
+
+def _load_enum_names(path: Path, tracker) -> dict[str, int]:
+    """C# enum 文件 → {name: value}。"""
+    text = path.read_text(encoding="utf-8")
+    return {m.group(1): int(m.group(2))
+            for m in re.finditer(r"^\t(\w+)\s*=\s*(\d+),", text, re.M)}
+
+
+def step_extract_subset_map(tracker) -> dict[int, int]:
+    """Extract s_raceSubsetToRaceTable (EntityBase.cs) → {subset_tag_id: race_id}.
+
+    守卫：字典块恰 1 个；每对名字必须解析；GAME_TAG 中 BACON_SUBSET_* 全覆盖
+    （孤儿 warning = 新种族半上线窗口，如 DRAENEI 先进枚举未进字典）。
+    语义依据：docs/specs/schema/pg/bacon_subset_race.md。
+    """
+    tracker.info("Extracting BACON_SUBSET→race mapping from EntityBase.cs...")
+    entity_base = FULL_CS / "EntityBase.cs"
+    if not entity_base.exists():
+        tracker.error(f"{entity_base} not found — run full_cs pipeline first. "
+                      f"bacon_subset_race will be empty")
+        return {}
+
+    blocks = _DICT_BLOCK_RE.findall(entity_base.read_text(encoding="utf-8"))
+    if len(blocks) != 1:
+        tracker.error(f"Expected exactly 1 Dictionary<GAME_TAG, TAG_RACE> block, "
+                      f"got {len(blocks)} — bacon_subset_race will be empty")
+        return {}
+    pairs = _PAIR_RE.findall(blocks[0])
+    if not pairs:
+        tracker.error("Subset dictionary block found but no pairs parsed — "
+                      "bacon_subset_race will be empty")
+        return {}
+
+    game_tag = _load_enum_names(FULL_CS / "GAME_TAG.cs", tracker)
+    tag_race = _load_enum_names(FULL_CS / "TAG_RACE.cs", tracker)
+
+    mapping: dict[int, int] = {}
+    for gname, rname in pairs:
+        if gname not in game_tag or rname not in tag_race:
+            tracker.error(f"Subset pair {gname}->{rname} not resolvable in "
+                          f"GAME_TAG.cs/TAG_RACE.cs — bacon_subset_race will be empty")
+            return {}
+        mapping[game_tag[gname]] = tag_race[rname]
+
+    orphans = sorted(v for k, v in game_tag.items()
+                     if k.startswith("BACON_SUBSET_") and v not in mapping)
+    if orphans:
+        tracker.warn(f"BACON_SUBSET_* in GAME_TAG.cs but not in dictionary "
+                     f"(half-shipped race?): {orphans}")
+
+    tracker.info(f"Extracted {len(mapping)} subset→race pairs")
+    return mapping
+
+
+
+
 # ── Step 4: TRUNCATE + INSERT ────────────────────────────────────────────────
 
 def step_write(conn, records, sort_order_map, tracker):
@@ -192,9 +267,36 @@ def step_write(conn, records, sort_order_map, tracker):
     tracker.info(f"Written {count} rows to card_race")
 
 
+def step_write_bacon_subset(conn, subset_map, tracker):
+    """DROP + CREATE + INSERT bacon_subset_race（spec: bacon_subset_race.md）。"""
+    tracker.info("Writing bacon_subset_race table...")
+    rows = sorted(subset_map.items())
+    try:
+        with conn.cursor() as cur:
+            cur.execute(DDL_BACON_SUBSET_RACE)
+            if rows:
+                execute_values(cur,
+                    "INSERT INTO bacon_subset_race (subset_tag_id, race_id) VALUES %s",
+                    rows)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM bacon_subset_race")
+        count = cur.fetchone()[0]
+
+    if count == 0:
+        tracker.warn("bacon_subset_race is empty after write — extraction failed? "
+                     "(search ordering falls back to no-op)")
+    tracker.info(f"Written {count} rows to bacon_subset_race")
+
+
 # ── Step 5: write pipeline_meta ──────────────────────────────────────────────
 
 def step_write_meta(conn, version_name, core_hash, tracker):
     tracker.info("Writing pipeline_meta...")
     upsert_pipeline_meta(conn, "card_race", version_name, core_hash)
-    tracker.info("pipeline_meta updated for card_race")
+    upsert_pipeline_meta(conn, "bacon_subset_race", version_name, core_hash)
+    tracker.info("pipeline_meta updated for card_race + bacon_subset_race")

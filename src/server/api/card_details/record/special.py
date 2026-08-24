@@ -167,3 +167,43 @@ def _resolve_wild(card: CardRecord) -> bool:
     if si is None:
         return False
     return bool(si.get("is_wild"))
+
+
+@special_field("bacon_race_pool")
+def _resolve_bacon_race_pool(card: CardRecord) -> list[str]:
+    """酒馆·种族绑定 — BACON_SUBSET_* tag 经 bacon_subset_race 归一为种族，
+    按 card_race.sort_order 游戏序（客户端 GetRacesForTrinket 同路径）。
+    无绑定 → 中立。标签用 s_raceNamesBattlegrounds（26=融合怪，非 s_raceNames 的"全部"）。"""
+    from src.server.infra.bacon_subset_race import bacon_subset_race
+
+    hits: list[tuple[int, int]] = []  # [(sort_order, race_id)]
+    for tid, race_id, sort_order in bacon_subset_race.entries():
+        if card.get_tag(tid) > 0:
+            hits.append((sort_order, race_id))
+    if not hits:
+        return ["中立"]
+    hits.sort()
+    labels = tag_enum.labels("s_raceNamesBattlegrounds")
+    return [labels.get(rid, {}).get("zhCN", "") for _, rid in hits]
+
+
+@special_field("banned_bacon_race_pool")
+def _resolve_banned_bacon_race_pool(card: CardRecord) -> list[str]:
+    """酒馆·禁用种族 — 4 槽位 tag 值即 race_id，按游戏序。"""
+    from src.server.infra.bacon_subset_race import bacon_subset_race  # noqa: F401 — 排序源同表族
+    from src.server.infra.card_race import card_race
+
+    order: dict[int, int] = {}
+    for race_id, _, sort_order in card_race.entries():
+        order.setdefault(race_id, sort_order if sort_order >= 0 else 999)
+
+    hits: list[tuple[int, int]] = []
+    for tid in (2703, 3131, 3132, 3133):
+        v = card.get_tag(tid)
+        if v > 0:
+            hits.append((order.get(v, 999), v))
+    if not hits:
+        return []
+    hits.sort()
+    labels = tag_enum.labels("s_raceNamesBattlegrounds")
+    return [labels.get(rid, {}).get("zhCN", "") for _, rid in hits]

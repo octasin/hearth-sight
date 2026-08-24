@@ -47,7 +47,7 @@ def first_seen(card: CardRecord) -> dict[str, Any] | None:
 
 @info_field
 def bg_races(card: CardRecord) -> dict[str, Any] | None:
-    c = card.composite["酒馆·种族绑定"]
+    c = card.special["bacon_race_pool"]
     if c is None or not c["value"]:
         return None
     return {"label": c["label"], "value": c["value"]}
@@ -55,7 +55,7 @@ def bg_races(card: CardRecord) -> dict[str, Any] | None:
 
 @info_field
 def bg_banned_races(card: CardRecord) -> dict[str, Any] | None:
-    c = card.composite["酒馆·禁用种族"]
+    c = card.special["banned_bacon_race_pool"]
     if c is None or not c["value"]:
         return None
     return {"label": c["label"], "value": c["value"]}

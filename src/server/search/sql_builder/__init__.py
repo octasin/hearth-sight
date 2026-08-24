@@ -445,6 +445,47 @@ def _order_expr(
             f"{cr_alias}.race_id {direction}"
         ), joins
 
+    # ── 酒馆·种族绑定 — 游戏序（sort_order 数组，中立=空数组排最前）──
+    if ct == "special.bacon_race_pool":
+        lat = "lat_pool"
+        joins = [
+            f"LEFT JOIN LATERAL ("
+            f"SELECT array_agg(COALESCE(cr_p.sort_order, 999) "
+            f"ORDER BY COALESCE(cr_p.sort_order, 999), cr_p.race_id) AS ord_arr, "
+            f"array_agg(cr_p.race_id "
+            f"ORDER BY COALESCE(cr_p.sort_order, 999), cr_p.race_id) AS id_arr "
+            f"FROM card_tag ct_p "
+            f"JOIN bacon_subset_race bsr_p ON bsr_p.subset_tag_id = ct_p.tag_id "
+            f"LEFT JOIN card_race cr_p ON cr_p.race_id = bsr_p.race_id "
+            f"WHERE ct_p.version_id = cr.version_id AND ct_p.dbf_id = cr.m_id "
+            f"AND ct_p.value > 0"
+            f") {lat} ON true",
+        ]
+        return (
+            f"COALESCE({lat}.ord_arr, ARRAY[]::int[]) {direction}, "
+            f"COALESCE({lat}.id_arr, ARRAY[]::int[]) {direction}"
+        ), joins
+
+    # ── 酒馆·禁用种族 — 游戏序（值即 race_id；无禁用=空数组排最前）──
+    if ct == "special.banned_bacon_race_pool":
+        lat = "lat_ban"
+        joins = [
+            f"LEFT JOIN LATERAL ("
+            f"SELECT array_agg(COALESCE(cr_b.sort_order, 999) "
+            f"ORDER BY COALESCE(cr_b.sort_order, 999), cr_b.race_id) AS ord_arr, "
+            f"array_agg(cr_b.race_id "
+            f"ORDER BY COALESCE(cr_b.sort_order, 999), cr_b.race_id) AS id_arr "
+            f"FROM card_tag ct_b "
+            f"LEFT JOIN card_race cr_b ON cr_b.race_id = ct_b.value "
+            f"WHERE ct_b.version_id = cr.version_id AND ct_b.dbf_id = cr.m_id "
+            f"AND ct_b.tag_id IN (2703, 3131, 3132, 3133) AND ct_b.value > 0"
+            f") {lat} ON true",
+        ]
+        return (
+            f"COALESCE({lat}.ord_arr, ARRAY[]::int[]) {direction}, "
+            f"COALESCE({lat}.id_arr, ARRAY[]::int[]) {direction}"
+        ), joins
+
     # fallback — 不应到达
     return f"cr.m_id {direction}", []
 

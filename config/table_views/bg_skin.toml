@@ -24,11 +24,6 @@ label = "种族池"
 width = "80px"
 html = true
 
-[columns."禁用种族"]
-label = "禁用种族"
-width = "90px"
-html = true
-
 [columns."护甲[>6k]"]
 label = "护甲[>6k]"
 width = "56px"

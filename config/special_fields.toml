@@ -41,3 +41,13 @@ label = "描述"
 type = "locale_string"
 aliases = []
 
+[fields.bacon_race_pool]
+label = "酒馆·种族绑定"
+type = "enum_set"
+aliases = ["种族绑定", "酒馆种族绑定"]
+
+[fields.banned_bacon_race_pool]
+label = "酒馆·禁用种族"
+type = "enum_set"
+aliases = ["禁用种族", "酒馆禁用种族"]
+

@@ -108,7 +108,8 @@ def execute_table_search(
     finally:
         conn.close()
 
-    # 查表格数据：优先 Python builder，fallback PG function
+    # 查表格数据：Python builder（card_view_* PG 函数已删——2026-08-25 死代码清理，
+    # 15/15 视图 Python 覆盖后 fallback 永不触发，双实现漂移风险随种族池改造实证）
     rows: list[dict] = []
     extra_columns: list[dict] = []
     if dbf_ids:
@@ -119,20 +120,12 @@ def execute_table_search(
             _set_statement_timeout(conn)
             cur = conn.cursor()
             result = build_table_view(table_view_name, cur, dbf_ids, version_id)
-            if result is not None:
-                if isinstance(result, tuple):
-                    rows, extra_columns = result
-                else:
-                    rows, extra_columns = result, []
+            if result is None:
+                raise ValueError(f"table view 未实现: {table_view_name}")
+            if isinstance(result, tuple):
+                rows, extra_columns = result
             else:
-                # fallback: 调用 PG table function
-                table_sql = f"SELECT * FROM {table_view_name}(%(v_id)s, %(ids)s)"
-                cur.execute(table_sql, {"v_id": version_id, "ids": dbf_ids})
-                columns = [desc[0] for desc in cur.description]
-                fetched = [dict(zip(columns, row)) for row in cur.fetchall()]
-                id_order = {dbf_id: i for i, dbf_id in enumerate(dbf_ids)}
-                fetched.sort(key=lambda r: id_order.get(r.get("dbf_id"), 999999))
-                rows = fetched
+                rows, extra_columns = result, []
         finally:
             conn.close()
 

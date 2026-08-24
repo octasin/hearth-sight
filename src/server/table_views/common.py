@@ -15,6 +15,7 @@ from src.server.infra.game_tag import GameTag
 _enum_labels: dict[str, dict[int, str]] = {}
 _race_info: dict[int, dict] = {}        # race_id → {tag_id, sort_order}
 _second_race_tag_ids: list[int] = []    # card_race 中 tag_id ≠ 200 的
+_pool_entries: list[tuple[int, int, int]] = []  # [(subset_tag_id, race_id, sort_order)] 游戏序
 _cached: bool = False
 
 
@@ -33,6 +34,16 @@ def load_caches(cur) -> None:
     _second_race_tag_ids.extend(
         v["tag_id"] for v in _race_info.values() if v["tag_id"] != 200
     )
+
+    # bacon_subset_race（BACON_SUBSET_* → race_id，带 card_race sort_order）
+    cur.execute("""
+        SELECT bsr.subset_tag_id, bsr.race_id, COALESCE(cr.sort_order, 999)
+        FROM bacon_subset_race bsr
+        LEFT JOIN card_race cr ON cr.race_id = bsr.race_id
+        ORDER BY COALESCE(cr.sort_order, 999), bsr.race_id
+    """)
+    _pool_entries.clear()
+    _pool_entries.extend((int(r[0]), int(r[1]), int(r[2])) for r in cur.fetchall())
 
     # tag_enum
     cur.execute("""SELECT variant, value, label ->> 'zhCN'
@@ -158,24 +169,7 @@ def chip_spell_school(label: str) -> str:
     return f'<span class="ss-chip ss-{label}">{label}</span>' if label else ""
 
 
-# ── 种族池固定顺序（与 PG CONCAT 硬编码顺序一致） ──
-
-BOUND_LABELS_ORDER: list[tuple[int, str]] = [
-    (2347, "亡灵"),
-    (1688, "元素"),
-    (1595, "机械"),
-    (1593, "恶魔"),
-    (1592, "鱼人"),
-    (1845, "野猪人"),
-    (2272, "纳迦"),
-    (1594, "野兽"),
-    (1591, "龙"),
-    (2630, "图腾"),
-    (1596, "海盗"),
-    (3436, "融合怪"),
-]
-
-BOUND_LABELS: dict[int, str] = dict(BOUND_LABELS_ORDER)
+# ── 种族池（bacon_subset_race 表驱动，游戏序；德莱尼式新种族自动跟进） ──
 
 BANNED_TAG_IDS: list[int] = [
     GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2,
@@ -183,7 +177,20 @@ BANNED_TAG_IDS: list[int] = [
 ]
 
 
+def pool_race_tag_ids() -> list[int]:
+    """全部种族绑定 subset tag id（游戏序）。"""
+    return [tid for tid, _, _ in _pool_entries]
+
+
 def build_race_pool(tags: dict[int, int]) -> str:
-    """按 PG 固定顺序构建种族池 HTML。空则返回中立。"""
-    chips = [chip_race(label) for tid, label in BOUND_LABELS_ORDER if tags.get(tid, 0)]
+    """按游戏序构建种族池 HTML。空则返回中立。
+
+    标签用 s_raceNamesBattlegrounds（race_id 26 显示"融合怪"）。
+    """
+    chips = [
+        chip_race(enum_label("s_raceNamesBattlegrounds", race_id))
+        for tid, race_id, _ in _pool_entries
+        if tags.get(tid, 0)
+        and enum_label("s_raceNamesBattlegrounds", race_id)
+    ]
     return "".join(chips) if chips else '<span class="rc rc-中立">中立</span>'

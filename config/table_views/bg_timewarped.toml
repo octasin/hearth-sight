@@ -48,11 +48,6 @@ label = "种族池"
 width = "80px"
 html = true
 
-[columns."禁用种族"]
-label = "禁用种族"
-width = "90px"
-html = true
-
 [columns."刷出权重"]
 label = "刷出权重"
 width = "64px"

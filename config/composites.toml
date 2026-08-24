@@ -1,33 +1,6 @@
 [tag_types]
-2703 = "enum"
-3131 = "enum"
-3132 = "enum"
-3133 = "enum"
-1591 = "boolean"
-1592 = "boolean"
-1593 = "boolean"
-1594 = "boolean"
-1595 = "boolean"
-1596 = "boolean"
-1688 = "boolean"
-1845 = "boolean"
-2272 = "boolean"
-2347 = "boolean"
-2630 = "boolean"
-3436 = "boolean"
 4466 = "boolean"
 4467 = "boolean"
-
-[[fields]]
-label = "酒馆·禁用种族"
-type = "enum_set"
-enum_ref = "s_raceNames"
-sources = [
-    { source = "tag", id = 2703 },
-    { source = "tag", id = 3131 },
-    { source = "tag", id = 3132 },
-    { source = "tag", id = 3133 },
-]
 
 [[fields]]
 label = "酒馆·时空扭曲·类型"
@@ -35,23 +8,4 @@ type = "label_set"
 sources = [
     { source = "tag", id = 4466, name = "小型" },
     { source = "tag", id = 4467, name = "大型" },
-]
-
-[[fields]]
-label = "酒馆·种族绑定"
-type = "label_set"
-fallback = "中立"
-sources = [
-    { source = "tag", id = 1591, name = "龙" },
-    { source = "tag", id = 1592, name = "鱼人" },
-    { source = "tag", id = 1593, name = "恶魔" },
-    { source = "tag", id = 1594, name = "野兽" },
-    { source = "tag", id = 1595, name = "机械" },
-    { source = "tag", id = 1596, name = "海盗" },
-    { source = "tag", id = 1688, name = "元素" },
-    { source = "tag", id = 1845, name = "野猪人" },
-    { source = "tag", id = 2272, name = "纳迦" },
-    { source = "tag", id = 2347, name = "亡灵" },
-    { source = "tag", id = 2630, name = "图腾" },
-    { source = "tag", id = 3436, name = "融合怪" },
 ]

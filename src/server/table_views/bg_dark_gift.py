@@ -9,8 +9,7 @@ from src.server.infra.game_tag import GameTag
 
 # 种族池 + 禁用种族 + 分类 + 黑暗之赐最小/最大回合数
 _TAG_IDS = (
-    list(common.BOUND_LABELS.keys())
-    + common.BANNED_TAG_IDS
+    common.pool_race_tag_ids()
     + [GameTag.CARD_TYPE, 4853, 4854, 4856]
 )
 
@@ -51,16 +50,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> tuple[list[dict], list[dict]]:
         min_turn = t.get(4853)
         max_turn = t.get(4854)  # None = 无上限
 
-        # 禁用种族
-        banned: list[tuple[str, int, int]] = []
-        for tid in common.BANNED_TAG_IDS:
-            bv = t.get(tid, 0) or 0
-            if bv > 0:
-                bl = common.enum_label("s_raceNames", bv)
-                if bl:
-                    banned.append((bl, common.race_sort_order(bv), bv))
-        banned.sort(key=lambda x: (x[1], x[2]))
-        banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         row_data = {
             "dbf_id": dbf,
@@ -68,7 +57,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> tuple[list[dict], list[dict]]:
             "名字": nm[0] or "",
             "分类": common.chip_ct(common.enum_label("s_cardType", t.get(GameTag.CARD_TYPE))),
             "种族池": common.build_race_pool(t),
-            "禁用种族": banned_races or "",
             "刷出权重": t.get(4856) or "",
             "描述": texts.get(dbf) or "",
         }

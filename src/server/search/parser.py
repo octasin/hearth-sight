@@ -28,6 +28,8 @@ from src.server.search.condition import (
     SpecialSetCondition,
     SpecialStandardCondition,
     SpecialWildCondition,
+    SpecialBaconRacePoolCondition,
+    SpecialBannedBaconRacePoolCondition,
     StringAtom,
     TagBitfieldCondition,
     TagBooleanCondition,
@@ -277,6 +279,7 @@ def _build_condition(
     # label 类型 (enum / bitfield / special.classes / special.race / etc.)
     if ct in ("tag.enum", "tag.bitfield", "special.classes", "special.race",
               "special.keywords", "special.ref_keywords", "special.set",
+              "special.bacon_race_pool", "special.banned_bacon_race_pool",
               "composite.label"):
         atoms = _parse_label_value(raw_value)
         if atoms is None:
@@ -342,6 +345,10 @@ def _build_special_label(
         return SpecialRefKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
     if ct == "special.set":
         return SpecialSetCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.bacon_race_pool":
+        return SpecialBaconRacePoolCondition(type=ct, values=values)  # type: ignore[typeddict-item]
+    if ct == "special.banned_bacon_race_pool":
+        return SpecialBannedBaconRacePoolCondition(type=ct, values=values)  # type: ignore[typeddict-item]
     # fallback
     return SpecialKeywordsCondition(type=ct, values=values)  # type: ignore[typeddict-item]
 
@@ -434,6 +441,8 @@ _NEGATE_DISPATCH: dict[str, Any] = {
     "special.keywords": _negate_label_vals,
     "special.ref_keywords": _negate_label_vals,
     "special.set": _negate_label_vals,
+    "special.bacon_race_pool": _negate_label_vals,
+    "special.banned_bacon_race_pool": _negate_label_vals,
     "composite.label": _negate_label_vals,
     "card_asset.string": _negate_string_vals,
     "card_asset.locale_string": _negate_string_vals,
@@ -476,6 +485,9 @@ def _validate_labels(conditions: Groups) -> tuple[Groups, list[dict]]:
                     invalid: list[str] = []
                     for label in labels:
                         if _te.get_value(variant, label):
+                            valid.append(label)
+                        elif ct == "special.bacon_race_pool" and label == "中立":
+                            # 中立 = 无绑定 tag（NOT EXISTS 语义），不在种族枚举内，白名单放行
                             valid.append(label)
                         else:
                             invalid.append(label)
@@ -521,6 +533,8 @@ def _get_variant_for_cond(cond: Condition) -> str | None:
         return "s_classNames"
     if ct == "special.race":
         return "s_raceNames"
+    if ct in ("special.bacon_race_pool", "special.banned_bacon_race_pool"):
+        return "s_raceNamesBattlegrounds"
 
     # special.keywords / special.ref_keywords / special.set
     # 的标签来自非 tag_enum 数据源，暂不验证

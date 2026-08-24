@@ -53,7 +53,7 @@ render = "triple"
 table_view = "card_view_bg_minions"
 table_config = "bg_minions"
 order_by = [
-    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "special", key = "bacon_race_pool" }, desc = false },
     { field = { source = "tag", id = 1440 }, desc = false },
 ]
 
@@ -68,7 +68,7 @@ label = "法术"
 table_view = "card_view_bg_spells"
 table_config = "bg_spells"
 order_by = [
-    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "special", key = "bacon_race_pool" }, desc = false },
     { field = { source = "tag", id = 1440 }, desc = false },
 ]
 
@@ -84,8 +84,8 @@ render = "hero"
 table_view = "card_view_bg_heroes"
 table_config = "bg_heroes"
 order_by = [
-    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
-    { field = { source = "composite", label = "酒馆·禁用种族" }, desc = false },
+    { field = { source = "special", key = "bacon_race_pool" }, desc = false },
+    { field = { source = "special", key = "banned_bacon_race_pool" }, desc = false },
 ]
 
 [[categories.views.groups]]
@@ -122,7 +122,7 @@ table_view = "card_view_bg_trinkets"
 table_config = "bg_trinkets"
 order_by = [
     { field = { source = "tag", id = 1635 }, desc = false },
-    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "special", key = "bacon_race_pool" }, desc = false },
 ]
 
 [[categories.views.groups]]
@@ -137,7 +137,7 @@ table_view = "card_view_bg_timewarp"
 table_config = "bg_timewarped"
 order_by = [
     { field = { source = "composite", label = "酒馆·时空扭曲·类型" }, desc = false },
-    { field = { source = "composite", label = "酒馆·种族绑定" }, desc = false },
+    { field = { source = "special", key = "bacon_race_pool" }, desc = false },
     { field = { source = "tag", id = 48 }, desc = false },
 ]
 

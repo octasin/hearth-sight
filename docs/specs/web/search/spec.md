@@ -36,7 +36,7 @@ search/
 server/infra/       # 左值字段注册表（TomlStore 单例，Live 查询，无快照）
 ├── tag_registry.py           # tag 字段（费用、tag199、…）
 ├── card_asset_registry.py    # card_asset_data 列（名称、dbf_id、…）
-├── composite_registry.py     # 合成字段（职业、种族、酒馆·种族绑定、…）
+├── composite_registry.py     # 合成字段（酒馆·时空扭曲·类型）
 └── special_field_registry.py # set 字段 + card_text 字段（系列、描述、…）
 ```
 
@@ -226,24 +226,17 @@ text_unit   = value
 
 ```toml
 [[fields]]
-label = "酒馆·种族绑定"
+label = "酒馆·时空扭曲·类型"
 type = "label_set"
 sources = [
-    { source = "tag", id = 1591, name = "野兽" },
-    { source = "tag", id = 1592, name = "鱼人" },
-    ...
-]
-
-[[fields]]
-label = "酒馆·禁用种族"
-type = "enum_set"
-enum_ref = "s_raceNames"
-sources = [
-    { source = "tag", id = 2703 },
-    { source = "tag", id = 3131 },
-    ...
+    { source = "tag", id = 4466, name = "小型" },
+    { source = "tag", id = 4467, name = "大型" },
 ]
 ```
+
+（`酒馆·种族绑定` / `酒馆·禁用种族` 原为 composite，2026-08-25 迁 special——
+种族池语义（race_id 归一 + card_race.sort_order 游戏序）超出 composite sources
+描述能力，见 specials.md bacon_race_pool / banned_bacon_race_pool 节。）
 
 | composite type | 搜索 type | RHS 解析 |
 |---------------|----------|---------|
@@ -266,6 +259,8 @@ sources = [
 | `standard` | `boolean` | set_id IN standard_set_ids |
 | `wild` | `boolean` | set_id IN wild_set_ids |
 | `plain_text` | `locale_string` | 渲染后描述文本（`card_text.plain_text`），别名 `描述`、`text` |
+| `bacon_race_pool` | `enum_set` | BACON_SUBSET_* tag 经 bacon_subset_race 表归一为 race_id；`中立`=无绑定 tag |
+| `banned_bacon_race_pool` | `enum_set` | 4 个槽位 tag（2703/3131-3133）值即 race_id |
 
 ### locale 下标
 
@@ -386,6 +381,9 @@ locale 代码大小写不敏感，但必须匹配 PG `locale_text` 复合类型�
 | `special.plain_text` | LEFT JOIN card_text，zhCN 字典序 | `(ct.plain_text ->> 'zhCN')` |
 | `special.set` | LEFT JOIN card_set + set_registry | `release_order, set_id` |
 | `special.race` | LEFT JOIN card_tag(tag 200) + card_race | `sort_order, race_id` |
+| `composite.label` | LEFT JOIN sources 各 tag | CONCAT_WS 文本字典序（聚类用） |
+| `special.bacon_race_pool` | LATERAL card_tag×bacon_subset_race×card_race | sort_order 数组（游戏序），中立=空数组最前 |
+| `special.banned_bacon_race_pool` | LATERAL card_tag×card_race | sort_order 数组（游戏序），无禁用=空数组最前 |
 
 复合排序：`special.set` 在内部分两层——`release_order` 主排 + `set_id` 分簇，确保同系列卡牌不会穿插散开。`special.race` 同理 `sort_order` + `race_id`。
 
@@ -396,7 +394,6 @@ locale 代码大小写不敏感，但必须匹配 PG `locale_text` 复合类型�
 | 类型 | 拒绝原因 |
 |------|---------|
 | `tag.bitfield` | 位掩码值无排序意义 |
-| `composite.label` | 多值字段 |
 | `special.classes` | 多值字段 |
 | `special.keywords` / `special.ref_keywords` | 多值字段 |
 | `special.standard` / `special.wild` | 布尔字段，排序无意义 |

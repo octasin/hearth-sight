@@ -26,6 +26,39 @@
 - **翻译**：`SELECT value, (label)."<locale>" FROM tag_enum WHERE enum_class='TAG_RACE' AND variant='s_raceNames' AND value = ANY($1) ORDER BY (SELECT sort_order FROM card_race WHERE race_id=value), value`——`sort_order = -1`（不在硬编码数组）非唯一，须二级键保证确定性（2026-07-14 判例）
 - **enum_ref**：无（翻译路径引擎硬编码）
 
+## bacon_race_pool — 酒馆·种族绑定
+
+- **special 值**：`bacon_race_pool`
+- **type**：`enum_set`
+- **语义**：卡牌属于哪些酒馆种族池（每局 = 常驻 + 5 个种族池；绑定池在局才出现该卡）。
+  无绑定 = 中立（常驻池）
+- **计算规则**：BACON_SUBSET_* boolean tag（value > 0）经 `bacon_subset_race` 表归一为
+  race_id，按 `card_race.sort_order` 游戏序排（融合怪 26 无 card_race 行 → 999 殿后）。
+  subset tag 集合表驱动（`WHERE tag_id IN (SELECT subset_tag_id FROM bacon_subset_race)`），
+  不硬编码——德莱尼式新种族上线自动生效
+- **语义依据**：客户端 `GetRacesForTrinket()`（EntityBase.cs）即此路径——饰品种族
+  从 subset tag 映射后按 SortRaceList 游戏序渲染
+- **数据依赖**：`card_tag` 表 BACON_SUBSET_* / PG `bacon_subset_race` 表 /
+  PG `card_race` 表 sort_order / PG `tag_enum` `TAG_RACE` `s_raceNamesBattlegrounds`
+- **翻译**：`s_raceNamesBattlegrounds` variant（26=融合怪；`s_raceNames` 26=全部，
+  酒馆语境不适用）
+- **enum_ref**：无（表驱动，值域 = bacon_subset_race.race_id）
+
+## banned_bacon_race_pool — 酒馆·禁用种族
+
+- **special 值**：`banned_bacon_race_pool`
+- **type**：`enum_set`
+- **语义**：池子在局则该卡被禁用（与绑定为对偶关系：绑定=在局才出现，
+  禁用=在局则不可用）。载体：英雄 / 畸变 / 奖励（v322 实测 ≈29 卡）
+- **计算规则**：4 个槽位 tag（2703 / 3131 / 3132 / 3133，"禁用种族1-4"）的值
+  即 TAG_RACE race_id，按 card_race.sort_order 游戏序排。槽位 tag id 进代码
+  （无机械源，special 先例：race 硬编码 tag 200）——**游戏新增禁用种族5 槽位
+  需扩 `_BANNED_RACE_TAG_IDS` 与排序分支的 IN 清单**
+- **数据依赖**：`card_tag` 表 4 槽位 tag / PG `card_race` 表 / `tag_enum`
+  `TAG_RACE` `s_raceNamesBattlegrounds`
+- **翻译**：同上
+- **enum_ref**：无
+
 ## keywords — 关键字
 
 - **special 值**：`keyword`

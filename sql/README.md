@@ -44,10 +44,12 @@ fatal（缺表豁免兼容 bootstrap）；DDL 后自动 `--sync`，镜像 diff �
 
 ## functions/ — 部署源（幂等可执行）
 
-`CREATE OR REPLACE FUNCTION card_view_*.sql` 等：运行形态活在 PG 里，这里是维护源。
+（card_view_* 表格函数已删——2026-08-25 死代码清理，Python table_views 全覆盖；
+现存：card_class / card_race_names / card_stats / locale_get。）
 修改后通过 apply 脚本显式部署（先 dry-run diff 后 apply），**不被管线运行时隐式触发**。
 
-（历史：config/pg_views/ 18 个 SQL 于 P2 迁入此处；表 DDL 镜像 W3 ⑨ 已落 2026-08-20。）
+（历史：config/pg_views/ 18 个 SQL 于 P2 迁入此处；card_view_* 14 函数 2026-08-25 删除——
+Python 迁移后成死代码，漂移风险由种族池改造实证；表 DDL 镜像 W3 ⑨ 已落 2026-08-20。）
 
 用法：
 

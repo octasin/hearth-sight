@@ -431,6 +431,23 @@ GBK（`雄` → `d0 db`）；与 `LANG=C.UTF-8`、控制台 `chcp 65001` 均无�
 假设 CASCADE 会清掉子表之前，先查 `pg_constraint` 实际 FK；当年 spec 有 FK、
 实库无，CASCADE 后子表残留需手动 DROP。
 
+### 手动 DDL 用 `-U postgres` → 属主错位 → information_schema 盲区（2026-08-25 判例）
+
+**场景**：按 sql/README 手动 DDL 规矩用 psql 建表，习惯性 `-U postgres`——表属主成
+postgres，而应用连接（`config/pg_config.toml`）是 hearthstone 用户。
+
+**现象**：`scripts/verify_schema.py --sync` 生成的镜像**缺 PRIMARY KEY 行**（列正常）。
+`fetch_constraints` 走 information_schema（table_constraints / key_column_usage），
+这些视图按属主/权限过滤——postgres 属主的表对 hearthstone 连接不可见；而
+`fetch_tables` 走 pg_class 不受影响。`pg_constraint` 直查约束完好，极易误判为
+catalog 损坏。
+
+**修复**：`ALTER TABLE <t> OWNER TO hearthstone;`（必须 postgres 超级用户执行——
+hearthstone 对他人属主表无权 ALTER），再 `--sync`。
+
+**规则**：手动 DDL 一律以 hearthstone 身份执行（`psql -U hearthstone`，本地 trust
+免密），勿用 postgres。镜像生成后核对约束行在场。
+
 ### information_schema 查询必须带 table_schema 限定
 
 `WHERE table_name='xxx'` 不带 schema 过滤时，**不同 schema 的同名表会一起返回**，

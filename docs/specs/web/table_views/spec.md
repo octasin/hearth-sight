@@ -1,9 +1,8 @@
 # table_views — 表格视图全链路
 
 `card_views.toml` 的 view 带 `table_view` 字段 → 前端出现卡图/表格切换；
-表格数据由 **Python batch（优先）** / PG function（fallback）生成，列配置在
-`config/table_views/<name>.toml`。搜索仍走纯 EXISTS——表格层只负责
-"给定 dbf_id 列表 → 返回展示数据"。
+表格数据由 **Python batch** 生成，列配置在 `config/table_views/<name>.toml`。
+搜索仍走纯 EXISTS——表格层只负责"给定 dbf_id 列表 → 返回展示数据"。
 
 ## 架构原则（2026-08-01/02 定案）
 
@@ -18,7 +17,7 @@
 - **字段驱动前端分支**：view 有 `table_view` → 表格渲染可用；无 →
   CardGrid 瀑布流
 
-## 数据生成：Python batch 优先，PG function fallback
+## 数据生成：Python batch（PG function 已删）
 
 性能三部曲（全链路实测）：
 
@@ -29,7 +28,11 @@
    `WHERE dbf_id = ANY AND tag_id = ANY` 批量拉值 + tag_enum/card_race
    内存缓存 + Python 拼装——0.7-4.5ms（6-80×）。`src/server/table_views/`
    包（每视图一模块 + common），startup `load_caches()` 初始化；
-   PG function 保留为 fallback（`sql/functions/` 下 card_view_ 系列）。
+   ~~PG function 保留为 fallback~~ **2026-08-25 删除**（用户裁决）：15/15
+   视图 Python 覆盖后 fallback 永不触发，属死代码；"Python 坏了还有 SQL
+   兜底"是假韧性——漂移的兜底比没有兜底更危险（种族池改造时 SQL 侧字段
+   漂移即实证）。库内 14 函数已 DROP、`sql/functions/` 文件已删，git 考古
+   可复原；未实现视图现在 table_search 显式报错而非静默降级。
 
 根因：即使内联，15+ 次 `LEFT JOIN card_tag` 在 320 分区表上每行产生
 15 次 PK lookup × 分区路由（600+ 次/页）——分区路由固有开销。
@@ -55,11 +58,12 @@
 - **dbf_id 兜底不变式**：排序键非唯一 → 跨页 LIMIT/OFFSET 漏卡/重卡
   （判例：61910 被加载两次）。**TOML 显式加** `{ text = "dbf_id" }`
   兜底而非后端隐式补（用户原话"order_by 里面就要加"）
-- `composite.label` 排序（`酒馆·种族绑定` 聚类）：从 composites.toml
-  sources 动态生成 CONCAT_WS 排序键（否决硬编码 CASE——"不要写死，
-  用你解析出来的字段"）。**现状 quirk**：块间顺序是种族名文本字典序
-  非游戏 sort_order——设计重审已立
-  todo/2026-08-22-race-pool-fields-redesign.md
+- 种族池排序（`酒馆·种族绑定` / `酒馆·禁用种族` 聚类）：2026-08-25 special 化
+  （`bacon_race_pool` / `banned_bacon_race_pool`）——排序键为 LATERAL 聚合的
+  sort_order 数组（游戏序），绑定 tag→race_id 归一走 `bacon_subset_race` 表
+  （管线抽取自 EntityBase.cs，新种族自动跟进）。**否决硬编码 CASE——"不要写死，
+  用你解析出来的字段"**；替换掉的旧 quirk（composite.label 文本字典序块间序）
+  随字段迁移消亡，裁决见 decision 2026-08-25-bacon-race-pool-special
 - 排序唯一性与两步查询保序见 web/search/spec.md「排序唯一性与分页保序」
 
 ## 前端行为

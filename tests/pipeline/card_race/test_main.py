@@ -297,8 +297,8 @@ def test_write_rolls_back_and_reraises_on_db_error(tracker):
 def test_write_meta_upserts_pipeline_meta(tracker):
     conn = _conn()
     step_write_meta(conn, "v1", "abc", tracker)
-    sql, params = _cursor(conn).execute.call_args[0]
-    assert "INSERT INTO pipeline_meta" in sql
-    assert "ON CONFLICT (table_name) DO UPDATE" in sql
-    assert params[:3] == ("card_race", "v1", "abc")
-    conn.commit.assert_called_once()
+    upserted = [c[0][1][:3] for c in _cursor(conn).execute.call_args_list]
+    assert ("card_race", "v1", "abc") in upserted
+    assert ("bacon_subset_race", "v1", "abc") in upserted
+    assert all("INSERT INTO pipeline_meta" in c[0][0] for c in _cursor(conn).execute.call_args_list)
+    conn.commit.assert_called()

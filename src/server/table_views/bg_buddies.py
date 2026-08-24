@@ -8,7 +8,6 @@ HERO_TAG_IDS = [
     GameTag.BG_DUOS_EXCLUSIVE, GameTag.BG_DUOS_DISABLED,                # duos_exclusive, duos_disabled
     1591, 1592, 1593, 1594, 1595, 1596,   # 种族池 boolean (12)
     1688, 1845, 2272, 2347, 2630, 3436,
-    GameTag.BG_BANNED_RACE_1, GameTag.BG_BANNED_RACE_2, GameTag.BG_BANNED_RACE_3, GameTag.BG_BANNED_RACE_4,    # 禁用种族 enum_set
 ]
 
 
@@ -82,16 +81,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
         # 种族池 (来自英雄，用 common 固定顺序)
         race_pool = common.build_race_pool(ht)
 
-        # 禁用种族 (来自英雄)
-        banned: list[tuple[str, int, int]] = []
-        for tid in common.BANNED_TAG_IDS:
-            bv = ht.get(tid, 0) or 0
-            if bv > 0:
-                bl = common.enum_label("s_raceNames", bv)
-                if bl:
-                    banned.append((bl, common.race_sort_order(bv), bv))
-        banned.sort(key=lambda x: (x[1], x[2]))
-        banned_races = "".join(common.chip_race(lbl) for lbl, _, _ in banned)
 
         # 星级/攻击/生命 (来自伙伴)
         tech = bt.get(GameTag.TECH_LEVEL, 0) or 0
@@ -116,7 +105,6 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "分类": cat,
             "随从类型": minion_type,
             "种族池": race_pool,
-            "禁用种族": banned_races,
             "星级": tech,
             "攻击": atk,
             "生命": hp,

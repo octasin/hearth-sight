@@ -30,11 +30,6 @@ label = "种族池"
 width = "80px"
 html = true
 
-[columns."禁用种族"]
-label = "禁用种族"
-width = "90px"
-html = true
-
 [columns."酒馆份数"]
 label = "份数"
 width = "56px"

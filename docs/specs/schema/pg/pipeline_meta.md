@@ -29,6 +29,7 @@ CREATE TABLE pipeline_meta (
 | `table_name` | pipeline step |
 |---------------|---------------|
 | `card_race` | `pipeline/card_race/` |
+| `bacon_subset_race` | `pipeline/card_race/`（同 step 双表写入，spec 见 bacon_subset_race.md） |
 | `keyword_text` | `pipeline/keyword_text/` |
 | `card_counterpart` | `pipeline/card_counterpart/` |
 | `card_related` | `pipeline/card_related/` |
