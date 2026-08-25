@@ -143,6 +143,7 @@ enum = "POWERED_UP"
 [builders.28]
 status = "ported"
 enum = "MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS"
+fidelity = "ported: 955 选段与 C# EntityDef 重载同构（先读静态 955，为 0 才落 GameState 路→0），静态 955 全历史无非零行、三方一致（Python=oracle=客户端静态路径）；越界夹最近段已对齐 Mathf.Clamp（2026-08-25 修复）。唯一不模拟分支：对局中 BACON_ALT_TAVERN_SYSTEM_ACTIVE 下取 tag 4579（当前仅 60216/117410 带段 1 时空扭曲除外行），静态域不可达，运行时族同 type 24/32（2026-08-25 核对）"
 
 [builders.29]
 status = "ported"
@@ -166,6 +167,7 @@ enum = "BG_QUEST"
 [builders.33]
 status = "ported"
 enum = "MULTIPLE_ALT_TEXT_SCRIPT_DATA_NUMS_REF_SDN6_CARD_DBID"
+fidelity = "ported: 与 28 同族同构（静态 955→GameState 路→0），静态 955 恒 0 三方一致；越界夹最近段已对齐（2026-08-25 修复）；当前数据无 4579 挂卡（2026-08-25 核对）"
 
 [builders.34]
 status = "ported"

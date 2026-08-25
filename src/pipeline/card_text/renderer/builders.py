@@ -39,9 +39,22 @@ def _truncate_after_at(text: str) -> str:
 
 
 def _select_at_segment(text: str, index: int) -> str:
-    """按 @ 分割后取第 index 段。越界时返回全文。"""
+    """按 @ 分割后取第 index 段。越界时返回全文。
+
+    对齐 HiddenChoiceCardTextBuilder.GetCorrectSubstring 的越界族（type 16）；
+    MultiAltText 家族（28/33）越界是 Mathf.Clamp 夹到最近段，用
+    _select_at_segment_clamped——两族语义不同，勿合并。"""
     parts = text.split("@")
     return parts[index] if index < len(parts) else text
+
+
+def _select_at_segment_clamped(text: str, index: int) -> str:
+    """按 @ 分割后取第 index 段，越界夹到最近合法段。
+
+    对齐 MultiAltText 家族 GetAlternateTextSubstring 的 Mathf.Clamp(0, len-1)：
+    负索引夹回段 0，超上限夹到最后一段（C# 打 warning 后取最近段）。"""
+    parts = text.split("@")
+    return parts[max(0, min(index, len(parts) - 1))]
 
 
 def _skip_at_segments(text: str, count: int) -> str:
@@ -290,7 +303,7 @@ def build_multi_alt_text_script_data_nums(card_data: dict, locale: str = "zhCN")
         text = text.replace(f"{{{i}}}", str(_get_tag(tags, tag_id)))
 
     alt_idx = _get_tag(tags, 955)  # USE_ALTERNATE_CARD_TEXT
-    text = _select_at_segment(text, alt_idx)
+    text = _select_at_segment_clamped(text, alt_idx)
     return common_pipeline(text)
 
 
@@ -307,7 +320,7 @@ def build_multi_alt_text_sdn6_card_dbid(card_data: dict, locale: str = "zhCN") -
             text = text.replace(f"{{{i}}}", str(_get_tag(tags, tag_id)))
 
     alt_idx = _get_tag(tags, 955)  # USE_ALTERNATE_CARD_TEXT
-    text = _select_at_segment(text, alt_idx)
+    text = _select_at_segment_clamped(text, alt_idx)
     return common_pipeline(text)
 
 

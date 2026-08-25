@@ -127,6 +127,52 @@ class TestUnknownPlaceholderOneLayer:
         assert out == "「<b>別のカード</b>」を動かす。"
 
 
+class TestMultiAltSegmentClamp:
+    """type 28/33 @ 分段越界夹到最近段（C# Mathf.Clamp，2026-08-25 忠实度核对修复）。
+
+    越界域当前数据不触发（955 静态恒 0，全历史 card_tag 无非零行）——钉的是
+    未来数据带上越界索引时的行为形状。type 16 越界返全文是另一族 C# 语义
+    （HiddenChoiceCardTextBuilder），见同组回归钉。"""
+
+    def _card(self, builder_type, tag_955):
+        return {
+            "CARD": {
+                "m_cardTextBuilderType": builder_type, "m_ID": 1,
+                "m_textInHand": {"zhCN": "段零@段一@段二"},
+            },
+            "tags": {"955": tag_955},
+        }
+
+    @pytest.mark.parametrize("builder_type", [28, 33])
+    def test_in_range_selects_segment(self, builder_type):
+        assert build_text(self._card(builder_type, 2), "zhCN") == "段二"
+
+    @pytest.mark.parametrize("builder_type", [28, 33])
+    def test_overflow_clamps_to_last(self, builder_type):
+        assert build_text(self._card(builder_type, 5), "zhCN") == "段二"
+
+    @pytest.mark.parametrize("builder_type", [28, 33])
+    def test_negative_clamps_to_first(self, builder_type):
+        assert build_text(self._card(builder_type, -1), "zhCN") == "段零"
+
+    @pytest.mark.parametrize("builder_type", [28, 33])
+    def test_absent_tag_selects_first(self, builder_type):
+        card = self._card(builder_type, 0)
+        card["tags"] = {}
+        assert build_text(card, "zhCN") == "段零"
+
+    def test_hidden_choice_overflow_returns_full_text(self):
+        """type 16 越界族回归钉：返全文（非 clamp），防共享 helper 被误统一。"""
+        card = {
+            "CARD": {
+                "m_cardTextBuilderType": 16, "m_ID": 1,
+                "m_textInHand": {"zhCN": "甲@乙@丙"},
+            },
+            "tags": {"2946": 9},
+        }
+        assert build_text(card, "zhCN") == "甲@乙@丙"
+
+
 # ── card_columns_to_dict（列 → renderer dict 契约） ────────────────────────
 
 

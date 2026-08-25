@@ -104,7 +104,9 @@ for each (version_id, dbf_id) in card_asset_data WHERE version_id = latest:
             html_texts[loc] = raw_texts[loc]  # 降级：用原文
             log error
 
-    plain_texts = {loc: _normalize_newlines(strip_html_tags(html_texts[loc])) for loc in LOCALES}
+    html_cols = {loc: _normalize_newlines(strip_layout_markers(html_texts[loc])) for loc in LOCALES}
+    plain_texts = {loc: _normalize_newlines(
+        strip_html_tags(strip_layout_markers(html_texts[loc])), replacement="") for loc in LOCALES}
     export_texts = {loc: brace_escape(html_texts[loc]) for loc in LOCALES}
 
     # 构建 4 个 locale_text 复合值，INSERT 一行
@@ -124,9 +126,9 @@ COMMIT;
 | 列 | 处理 |
 |----|------|
 | `raw_text` | 原始 `m_textInHand`，不做任何处理 |
-| `html_text` | `build_text()` 产物，换行归一化为空格（`\n` → ` `） |
-| `plain_text` | `html_text` 去 HTML 标签，换行归一化 |
-| `export_text` | `html_text` 做 brace escape（`{NAME}` → `{{NAME}}`），**保留**换行（供 AlphaTool 使用） |
+| `html_text` | `build_text()` 产物，剥排版标记（`[x][b][d]`/`_`），换行归一化为空格（`\n` → ` `） |
+| `plain_text` | `build_text()` 产物剥排版标记 + 去 HTML 标签，换行直接删除（`replacement=""`） |
+| `export_text` | `build_text()` 产物做 brace escape（`{NAME}` → `{{NAME}}`），**保留**换行与排版标记（注入引擎后正常消费） |
 
 > `_normalize_newlines` 只应用于 `html_text` 和 `plain_text`（展示/搜索用途）。`export_text` 保留原始换行——AlphaTool 需要 `\n` 来正确处理卡牌描述的换行。
 
