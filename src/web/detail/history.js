@@ -138,4 +138,7 @@
   }
 
   CD._loadHistory = loadHistory;
+  // 供版本差异 tab 复用（类 history 表格渲染：扁平化行 + 值比较单元格）
+  CD._flattenHistoryEntry = flattenHistoryEntry;
+  CD._renderHistoryCompareCell = renderCompareCell;
 })();

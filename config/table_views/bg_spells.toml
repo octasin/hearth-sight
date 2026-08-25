@@ -15,31 +15,35 @@ width = "140px"
 
 [columns."分类"]
 label = "分类"
-width = "60px"
+width = "38px"
 align = "center"
 html = true
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38px"
+align = "center"
 html = true
 
 [columns."份数"]
 label = "份数"
-width = "48px"
+width = "38px"
 align = "center"
 html = true
+nowrap = true
 
 [columns."星级"]
 label = "星级"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."费用"]
 label = "费用"
 width = "48px"
 align = "center"
+nowrap = true
 
+# 描述无 width：auto 列吸收 width:100% 表格的盈余空间（bg_minions 同款 2026-08-25）
 [columns."描述"]
 label = "描述"
-width = "300px"

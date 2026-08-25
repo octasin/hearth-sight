@@ -77,9 +77,44 @@
 }
 
 /* ── bucket 分组换行 ── */
+/* ── 桶分隔横幅：徽章 + 标题 + 计数（酒馆等级徽章风，2026-08-26）── */
 .bucket-sep {
   grid-column: 1 / -1;
-  height: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 10px;
+}
+.bucket-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border-subtle);
+}
+.bucket-sep-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: oklch(1 0 0);
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 1px 4px oklch(0.25 0.03 47 / 0.35);
+}
+.bucket-sep-badge.added { background: oklch(0.55 0.15 150); }
+.bucket-sep-badge.removed { background: oklch(0.55 0.16 25); }
+.bucket-sep-badge.modified { background: oklch(0.60 0.16 60); }
+.bucket-sep-badge.unchanged { background: oklch(0.55 0.02 260); }
+.bucket-sep-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+.bucket-sep-count {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 
 /* ── 分桶徽章 ── */
@@ -111,3 +146,52 @@
 .stat-diff-new {
   color: var(--color-text);
 }
+
+/* ── transform=text_diff 列（描述）：条件金卡块 ──
+   金卡段仅有版本故事时由后端输出（diff_transform_cell），块内是金卡描述的版本 diff chip。 */
+.desc-golden {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed oklch(0.8 0.1 88);
+  color: oklch(0.5 0.08 88);
+}
+.desc-golden-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid oklch(0.8 0.1 88);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 6px;
+  color: oklch(0.5 0.08 88);
+}
+
+/* ── dark_gift 回合列三态（compare 专用；cards 页 turn-dot 不变）──
+   灰 = 退出圈（变短）、黄 = 保持、绿 = 新入圈（变长）；off = 两版都不在圈。
+   绿沿用 cards 页 turn-dot.on 的绿（oklch 0.62 0.18 145）——"新入圈=绿"与"在圈=绿"同族。 */
+.turn-dot-c {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: oklch(0.35 0.01 270 / 0.12);
+  vertical-align: middle;
+}
+.turn-dot-c.lost {
+  background: oklch(0.55 0.02 260);
+}
+.turn-dot-c.keep {
+  background: oklch(0.75 0.12 90);
+}
+.turn-dot-c.gain {
+  background: oklch(0.62 0.18 145);
+  box-shadow: 0 0 4px oklch(0.62 0.18 145 / 0.35);
+}
+.turn-inf-c {
+  font-size: 14px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.turn-inf-c.lost { color: oklch(0.55 0.02 260); }
+.turn-inf-c.keep { color: oklch(0.75 0.12 90); }
+.turn-inf-c.gain { color: oklch(0.62 0.18 145); }

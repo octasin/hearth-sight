@@ -215,6 +215,11 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 
 `has_changes` 为四者 `changed` 的 OR。未变化的条目仍返回但标记 `changed: false`。
 
+**diff_html 富化（2026-08-25 起）**：响应组装时对 `text` / `asset` 条目跑
+`_enrich_text_diffs` / `_enrich_asset_diffs`（与 history 端点、compare 表格同源），
+变化条目附字符级 `diff_html`，前端直接 `innerHTML`。CardDiff 的 sections 是
+property（每次访问重算），handler 捕获一次再 enrich/返回。
+
 ### GET /api/cards/{dbf_id}/versions
 
 列出该卡存在的所有版本（`card_asset_data JOIN version`），按 `version.id DESC`。
@@ -270,6 +275,11 @@ WHERE ca.m_id = %s ORDER BY ca.version_id ASC LIMIT 1
 - 变更条目分两类：**Base**（Card Asset: `m_noteminiguid` / `m_name`；Set: `set id`；Card Text: `m_cardtextbuildertype` / `raw_text` / `html_text`）和 **Tag**（所有 tag 变更）
 - 切换到「版本差异」或「版本历史」tab 时左侧卡图面板自动隐藏，表格撑满全宽
 - 无折叠交互，所有变更直接可见
+- **「版本差异」tab 同款表格**（2026-08-25 用户裁决"diff = 任意版本对的 history 格式"）：
+  列 `来源 | 字段 | 值比较`（版本对在表格上方头部条显示，来自选择器）；只渲染
+  changed 行（扁平化复用 `_flattenHistoryEntry`），未变化条目收进可展开折叠条；
+  text/asset 变化行内联 `diff_html`。旧四手风琴（Tags/Asset/Text/Set）与
+  `diff-entry-*` / `diff-stats-*` 样式族已随之移除
 
 ### 纯函数 vs 集成测试
 

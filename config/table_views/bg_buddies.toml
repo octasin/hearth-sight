@@ -15,43 +15,49 @@ width = "140px"
 
 [columns."分类"]
 label = "分类"
-width = "60px"
+width = "38"
 align = "center"
 html = true
 
 [columns."随从类型"]
 label = "随从类型"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."星级"]
 label = "星级"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."攻击"]
 label = "攻击"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."生命"]
 label = "生命"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."金卡检查"]
 label = "金卡检查"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."描述"]
 label = "描述"
-width = "400px"
 transform = "text_diff"
 diff_sources = ["卡牌描述", "金卡描述"]
 html = true
+

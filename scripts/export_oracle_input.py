@@ -16,10 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # 仓库根，导入 src.infra
 
-OUT_DIR = ROOT / "artifacts" / "card_text_oracle"
-
 from src.infra.pg import get_pg_connection_with_retry, register_types  # noqa: E402
 from src.infra.paths import paths  # noqa: E402
+
+OUT_DIR = paths.root() / "artifacts" / "card_text_oracle"
 
 # 与 C# stub 的 Locale 枚举序一致（enUS=0 ... thTH=13）
 LOCALES = ["enUS", "zhCN", "zhTW", "koKR", "jaJP", "frFR", "deDE", "ruRU",

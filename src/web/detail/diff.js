@@ -1,4 +1,5 @@
-/* diff.js — 版本对比 tab 逻辑 */
+/* diff.js — 版本对比 tab 逻辑（2026-08-25 起类 history 表格渲染：
+   只显变化行 + 未变化折叠条，text/asset 带字符级 diff_html，与版本历史/compare 同源） */
 (function() {
   'use strict';
   var CD = window.CardDetail = window.CardDetail || {};
@@ -80,85 +81,64 @@
     var results = container.querySelector('#diff-results');
     if (!results) return;
 
-    function fmtValue(d) {
-      var v = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '\u2014');
-      return esc(v);
-    }
+    // 类 history 紧凑表格（2026-08-25 用户裁决：diff = 任意版本对的 history 格式）：
+    // 只显变化行；未变化收进折叠条；diff_html 与 history/compare 同源
+    var rows = (CD._flattenHistoryEntry(data) || []);
+    var changed = rows.filter(function (r) { return r.data && r.data.changed; });
+    var same = rows.filter(function (r) { return r.data && !r.data.changed; });
 
-    function renderEntry(d, extraCols) {
-      extraCols = extraCols || '';
-      if (d.changed) {
-        var oldStr = (d.old_label != null) ? d.old_label : (d.old_value != null ? String(d.old_value) : '\u2014');
-        var newStr = (d.new_label != null) ? d.new_label : (d.new_value != null ? String(d.new_value) : '\u2014');
-        return '<div class="diff-entry">' + extraCols +
-          '<span class="diff-entry-old">' + esc(oldStr) + '</span>' +
-          '<span class="diff-entry-arrow">\u2192</span>' +
-          '<span class="diff-entry-new">' + esc(newStr) + '</span>' +
-          '</div>';
-      }
-      return '<div class="diff-entry diff-entry-same">' + extraCols +
-        '<span class="diff-entry-val">' + esc(String(d.new_value ?? d.old_value ?? '\u2014')) + '</span>' +
-        '</div>';
-    }
+    var fromName = (data.from && data.from.version_name) || '?';
+    var toName = (data.to && data.to.version_name) || '?';
 
-    function countChanged(list) {
-      return list.filter(function (d) { return d.changed; }).length;
-    }
-
-    var sections = [];
-
-    var tagChanged = countChanged(data.tags);
-    var tagRows = data.tags.map(function (d) {
-      var labelHtml = d.display_name ? '<span class="diff-entry-label">' + esc(d.display_name) + '</span>' : '';
-      var extra = '<span class="diff-entry-id">' + esc(d.tag_id) + '</span>' +
-        '<span class="diff-entry-name">' + esc(d.name) + '</span>' + labelHtml;
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Tags', '(' + tagChanged + '/' + data.tags.length + ')', tagRows, tagChanged > 0));
-
-    var assetChanged = countChanged(data.asset);
-    var assetRows = data.asset.map(function (d) {
-      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>';
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Asset', '(' + assetChanged + '/' + data.asset.length + ')', assetRows, false));
-
-    var textChanged = countChanged(data.text);
-    var textRows = data.text.map(function (d) {
-      var extra = '<span class="diff-entry-field">' + esc(d.field) + '</span>' +
-        (d.locale ? '<span class="diff-entry-locale">' + esc(d.locale) + '</span>' : '');
-      return renderEntry(d, extra);
-    }).join('');
-    sections.push(makeAccordionSection('Text', '(' + textChanged + '/' + data.text.length + ')', textRows, false));
-
-    var setChanged = data.set.changed;
-    var setHtml = '<div class="diff-entry' + (setChanged ? '' : ' diff-entry-same') + '">' +
-      '<span class="diff-entry-field">set_id</span>';
-    if (setChanged) {
-      setHtml += '<span class="diff-entry-old">' + esc(String(data.set.old_set_id ?? '\u2014') + (data.set.old_name ? ' (' + data.set.old_name + ')' : '')) + '</span>' +
-        '<span class="diff-entry-arrow">\u2192</span>' +
-        '<span class="diff-entry-new">' + esc(String(data.set.new_set_id ?? '\u2014') + (data.set.new_name ? ' (' + data.set.new_name + ')' : '')) + '</span>';
-    } else {
-      var setVal = data.set.new_set_id != null ? data.set.new_set_id : data.set.old_set_id;
-      var setName = data.set.new_name || data.set.old_name;
-      setHtml += '<span class="diff-entry-val">' + esc(String(setVal ?? '\u2014') + (setName ? ' (' + setName + ')' : '')) + '</span>';
-    }
-    setHtml += '</div>';
-    sections.push(makeAccordionSection('Set', setChanged ? '(1/1)' : '(0/1)', setHtml, setChanged));
-
-    results.innerHTML = '<div class="accordion-sections">' + sections.join('') + '</div>';
-    CD._setupAccordion(results);
-  }
-
-  function makeAccordionSection(title, count, bodyHtml, open) {
-    return '<div class="accordion-section' + (open ? ' open' : '') + '">' +
-      '<div class="accordion-header">' + esc(title) + ' <span class="accordion-count">' + esc(count) + '</span></div>' +
-      '<div class="accordion-body"><div class="accordion-body-inner">' + bodyHtml + '</div></div>' +
+    var h = '<div class="diff-pair-header">' +
+      esc(fromName) + ' <span class="ht-arr">\u2192</span> ' + esc(toName) +
+      '<span class="diff-pair-count">变化 ' + changed.length + ' 项 · 未变化 ' + same.length + ' 项</span>' +
       '</div>';
+
+    h += '<div class="history-compact-table-wrap"><table class="history-compact-table">' +
+      '<thead><tr><th class="ht-th-src">来源</th><th class="ht-th-field">字段</th><th class="ht-th-compare">值比较</th></tr></thead><tbody>';
+
+    changed.forEach(function (r) {
+      h += '<tr>' +
+        '<td class="ht-src">' + esc(r.source) + '</td>' +
+        '<td class="ht-field">' + esc(r.field) + '</td>' +
+        '<td class="ht-compare">' + CD._renderHistoryCompareCell(r) + '</td>' +
+        '</tr>';
+    });
+    if (!changed.length) {
+      h += '<tr><td colspan="3" class="ht-empty">该版本对无变化条目</td></tr>';
+    }
+    h += '</tbody></table></div>';
+
+    if (same.length) {
+      h += '<div class="diff-same-toggle" id="diff-same-toggle">\u25b8 另有 ' + same.length + ' 项未变化（展开查看）</div>' +
+        '<div class="history-compact-table-wrap diff-same-wrap" style="display:none">' +
+        '<table class="history-compact-table"><tbody>';
+      same.forEach(function (r) {
+        var v = r.data.new_label != null ? r.data.new_label : (r.data.new_value != null ? r.data.new_value : '\u2014');
+        h += '<tr class="ht-same-row">' +
+          '<td class="ht-src">' + esc(r.source) + '</td>' +
+          '<td class="ht-field">' + esc(r.field) + '</td>' +
+          '<td class="ht-compare">' + esc(String(v)) + '</td>' +
+          '</tr>';
+      });
+      h += '</tbody></table></div>';
+    }
+
+    results.innerHTML = h;
+
+    var toggle = results.querySelector('#diff-same-toggle');
+    var wrap = results.querySelector('.diff-same-wrap');
+    if (toggle && wrap) {
+      toggle.addEventListener('click', function () {
+        var open = wrap.style.display !== 'none';
+        wrap.style.display = open ? 'none' : '';
+        toggle.textContent = (open ? '\u25b8' : '\u25be') + ' 另有 ' + same.length + ' 项未变化（' + (open ? '展开查看' : '收起') + '）';
+      });
+    }
   }
 
   CD._loadDiffVersions = loadDiffVersions;
   CD._fetchDiff = fetchDiff;
   CD._renderDiffResults = renderDiffResults;
-  CD._makeAccordionSection = makeAccordionSection;
 })();

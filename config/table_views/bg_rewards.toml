@@ -15,74 +15,88 @@ width = "140px"
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."禁用种族"]
 label = "禁用种族"
-width = "90px"
+width = "38"
 html = true
+align = "center"
 
 [columns."刷出权重"]
 label = "刷出权重"
 width = "64px"
 align = "center"
+nowrap = true
 
 [columns."基础系数"]
 label = "基础系数"
 width = "64px"
 align = "center"
+nowrap = true
 
 [columns."ban亡灵"]
 label = "ban亡灵"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban元素"]
 label = "ban元素"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban机械"]
 label = "ban机械"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban恶魔"]
 label = "ban恶魔"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban鱼人"]
 label = "ban鱼人"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban野猪人"]
 label = "ban野猪人"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban纳迦"]
 label = "ban纳迦"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban野兽"]
 label = "ban野兽"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban龙"]
 label = "ban龙"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."ban海盗"]
 label = "ban海盗"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."描述"]
 label = "描述"
-width = "360px"
+

@@ -68,9 +68,15 @@ def build(cur, dbf_ids: list[int], vid: int) -> tuple[list[dict], list[dict]]:
             else:
                 row_data[f"turn_{turn}"] = '<span class="turn-dot"></span>'
 
-        # ∞ 列 — 无上限的卡标记无穷符号
-        has_inf = max_turn is None and min_turn is not None
+        # ∞ 列 — 无上限（4854 缺失）即点亮。不要求 4853 在场：
+        # #132279 鹰身人之爪 4853/4854 双缺 = 无任何回合限制，同样无限
+        # （2026-08-25 修复：旧条件 `and min_turn is not None` 把它挡在 ∞ 外）
+        has_inf = max_turn is None
         row_data["inf"] = '<span class="turn-inf">∞</span>' if has_inf else ""
+
+        # compare 三态渲染用的机器可读范围（min/max None = 无下/上限；
+        # search 路径不消费此键——列配置未声明即不显示）
+        row_data["turn_range"] = {"min": min_turn, "max": max_turn}
 
         rows.append(row_data)
 

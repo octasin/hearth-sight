@@ -10,8 +10,15 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/web/shared/tokens.css">
 <link rel="stylesheet" href="/web/shared/layout.css">
+<link rel="stylesheet" href="/web/shared/tabs.css">
 <link rel="stylesheet" href="/web/shared/card_grid.css">
 <link rel="stylesheet" href="/web/shared/diff_chip.css">
+<link rel="stylesheet" href="/web/shared/card_drawer.css">
+<link rel="stylesheet" href="/web/shared/race_colors.css">
+<link rel="stylesheet" href="/web/shared/identity_chips.css">
+<link rel="stylesheet" href="/web/detail/accordion.css">
+<link rel="stylesheet" href="/web/detail/diff.css">
+<link rel="stylesheet" href="/web/detail/style.css">
 <link rel="stylesheet" href="/web/cards/chips.css">
 <link rel="stylesheet" href="/web/cards/style.css">
 <link rel="stylesheet" href="/web/cards/sidebar.css">
@@ -87,8 +94,22 @@
   <div id="card-grid" class="card-grid"></div>
 </main>
 
+<!-- 卡牌详情抽屉（左键快览，与 cards 页同构） -->
+<div class="drawer-overlay" id="drawer-overlay"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-header">
+    <span class="drawer-title" id="drawer-title">卡牌详情</span>
+    <button class="drawer-close" id="drawer-close-btn">&times;</button>
+  </div>
+  <div id="drawer-content" style="flex:1;min-height:0;overflow:hidden;"></div>
+</div>
+
 <script src="/web/shared/escape.js"></script>
+<script src="/web/shared/card_drawer.js"></script>
 <script src="/web/shared/card_grid.js"></script>
+<script src="/web/detail/diff.js"></script>
+<script src="/web/detail/history.js"></script>
+<script src="/web/detail/component.js"></script>
 <script src="/web/cards/chips.js"></script>
 <script src="/web/compare/app.js"></script>
 </body>

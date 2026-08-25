@@ -22,7 +22,9 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
-- 与 cards 页同构：topbar、搜索栏、chip 面板、排序面板、侧栏视图抽屉全部保留。
+- 与 cards 页同构：topbar、搜索栏、chip 面板、排序面板、侧栏视图抽屉全部保留。topbar 视图标题带一级分类（`版本对比 / 酒馆战棋 / 时空扭曲`）。
+- **URL `?view=` 恢复**（同 cards 页）：加载时读取 `?view=` 选中对应视图，未知 id
+  兜底回"所有卡牌"；用户切换视图时 pushState 更新 URL（既有行为）。
 - 多一行 **version-row**：`from` / `to` 两个版本选择器 + 模式切换按钮。
 - 无侧栏视图时，`view` 为空（"所有卡牌"），增删退化为纯物理增删。
 
@@ -53,6 +55,7 @@
 - `total` 由三桶变更数（通常数百）变为四桶总数（全库量级，v321→v322 无视图实测 35,713），状态行文案为「N 张卡牌 · 增 X · 删 Y · 改 Z · 不变 W」。
 - **瀑布流**：默认桶序下 `unchanged` 排最后，无限滚动需翻过数百张变更卡才到达（每页 50，v321→v322 需 ~7 页）；翻页仍按 50/页增量加载，无一次性渲染压力。
 - **表格**：前端表格固定只取前 200 行（既有行为），默认桶序下 `unchanged` 在第 200 行之外不可见；指定 `order_by` 后四桶混排可见。要完整浏览 `unchanged` 需走瀑布流或带排序的表格。
+- **sticky 表头**（同 cards 机制）：thead 恒 sticky，JS 动态设 `top = 40 + search-header 高度` 避开吸顶头部（渲染后 + resize 各设一次）。
 - **排序**：`order_by` 作用于四桶合并集，`unchanged` 卡用 `to` 版本值参与排序（恒在 `p_to`，无回退分支）。
 
 ### diff 门槛：按物理存在统一
@@ -151,7 +154,7 @@
 ```
 
 - `columns` 沿用现有 `config/table_views/<table_config>.toml` 的列（列标题不变）；chip 列拆成 from/to 两个物理列，共享一个标题（`colspan=2`）。
-- `rows` 每行是对应卡的 `to` 版本值；变化字段的单元格值替换为 diff 标记（见"列表模式 diff 呈现"）。
+- `rows` 每行是对应卡的 `to` 版本值；变化字段的单元格值替换为 diff 标记（见"列表模式 diff 呈现"）。行附 `dbf_id` 与 `bucket` 元字段（前端行点击用；列渲染由 `columns` 驱动，不消费它们）。
 
 ## 数据方案：枚举层 + 精算层
 
@@ -256,7 +259,11 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 | 复合列（`stats`） | 旧 stats 文本 + 新 stats 文本并排 |
 | chip 列（`card_type` / `rarity` / `class` / `race` / `spell_school`） | **拆 from/to 两列**（见下） |
 
-**chip 列拆两列**：chip 排版一个 chip 一行，单格内并排新旧会混在一起，故 chip 列在数据行拆成左右两个物理列——左列 from 值（chip 变灰）、右列 to 值（chip 正常），表头字段名 `colspan=2` 共享一个标题。其余列不拆，保持单列。
+**chip 列**：表头 `colspan=2` 共享标题；数据行三形态——**变化**拆左右两物理列（左 from 灰、右 to 正常），变化判定**先于套壳**：比 chip 前的原始值（`K_raw` 约定，见 table_views spec），不落在展示 HTML 上；**未变化/新增**合并单格（`colspan=2`）显 to chip；**移除/属性消失**合并单格显灰 from chip。chip 列的**纯值**变化（值非 HTML，如酒馆份数数字）由服务端包红/绿 diff chip 对、合并单格显示。未接线 `K_raw` 的视图回退 HTML 等值（builder 确定输出）。
+
+**transform 列（`text_diff`，单列不拆）**：两源列（bg_minions / bg_buddies 的「描述」，源「卡牌描述」「金卡描述」）逐对做版本 diff 后分段拼：普卡段恒显示；「金卡」块仅当金卡描述**有版本故事**时另起（金卡描述版本间变化，或物理增删单侧按可见侧 cards 页折叠约定——可见侧金卡非空且 ≠ 该侧普卡）。金卡≠普卡但两边没变 → 折叠（金普静态差异是当前态信息非版本故事；v1 两侧并集方案实测 92-95% 行恒显金卡块，噪音被数据否决，lab 2026-08-25-compare-transform-desc）。
+
+**动态回合列（bg_dark_gift，三态）**：build 返回 `(rows, extra_columns)`，compare 与 table_search 同款拆包，回合列取两侧 extras **并集**（turn_N 数字序、∞ 殿后）。每回合格 = 该回合"在圈"与否的版本 diff：**灰 = 退出圈（变短）、黄 = 保持、绿 = 新入圈（变长）**，两版都不在圈为暗点；∞ 列同规则。物理单侧零特例（from-only 整圈灰、to-only 整圈绿）。判定载体是 build 行附的 `turn_range` 元数据（min/max，None = 无限），不解析 HTML。刷出权重（4856）为独立数值列，走 stats 语义。
 
 - 未变化的单元格显示 `to` 版本值，无 diff 标记。
 - 前端渲染 `diff_html` 时不经过 `esc()`，直接 `innerHTML`（与单卡历史一致；`diff_version_text` 内部已对文本段 `_esc` 转义）。
@@ -264,13 +271,21 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 
 ## 瀑布流呈现
 
-复用 `CardGrid`，每格加 bucket 徽章；两边都物理存在的变更卡并排新旧图。
+复用 `CardGrid`，每格加 bucket 徽章；**展示形态是桶的纯函数**（2026-08-25 用户裁决，规则增删不再并排——并排语义回归"两边都可见且有变化"）：
 
-- **徽章**：`added`（绿）/ `removed`（红或灰，颜色沿用单卡 `.card-status` 体系）/ `modified`（橙）/ `unchanged`（蓝灰）。
-- **removed 卡图全灰**：`removed` 桶的卡图整体灰度（`filter: grayscale(1)`），表示该卡已从视图移除。
-- **unchanged 单侧图**：`unchanged` 桶渲染 `current/{dbf_id}.webp` 单图（两边数据一致，无并排必要，`diff` 为 `null`）。
-- **并排显示**：`modified` 及规则增删（两边物理存在）的卡，在最新两版对比下并排渲染 `previous/{dbf_id}.webp`（旧）+ `current/{dbf_id}.webp`（新）。物理增删只显示单侧图（`current` 或 `previous`）。
-- **变体**：并排时按变体文件名找图（`{dbf_id}.webp` / `{dbf_id}_hero.webp` / `{dbf_id}_bgs.webp`），规则翻转可能伴随变体变化（如酒馆随从 → 普通随从，`_bgs` 消失）。
+| 桶 | 展示 |
+|----|------|
+| `added` | 单 `current` 图（物理/规则新增统一） |
+| `removed` | 单 `previous` 图全灰（物理/规则移除统一） |
+| `modified` | 并排 `previous/{dbf_id}.webp`（"旧"角标）+ `current/{dbf_id}.webp`，cell 级「新」徽章标新侧 |
+| `unchanged` | 单 `current` 图（两边数据一致，`diff` 为 `null`） |
+
+- **徽章**：`added`（绿）/ `removed`（红或灰，颜色沿用单卡 `.card-status` 体系）/ `modified`（橙）/ `unchanged`（蓝灰）；cell 级「新」徽章仅 `modified` 并排对有。
+- **桶分隔横幅**（酒馆等级徽章风，2026-08-26）：每桶首卡渲染 `bucket-sep` ——圆形桶色徽章（桶名首字）+ 桶名 + `× 总数`（计数来自枚举层 `buckets`）+ 延伸细线；**本页首张也渲染**（首桶 prev 为 null，此前默认桶序下 `removed` 打头永无标题——bug 修复）。
+- **removed 无旧图回退**：`previous/` 落图口径是管线侧数据变化判定（`detect_changes` + 物理删除，视图是 config 层概念管线不可见）——视图定义变化导致的规则移除卡无旧图。此时若精算 diff 四段全空（数据零变化 ⇒ 两图必然同渲染），回退 `current` 图灰度；diff 非空且无旧图（枚举与管线口径错位：set 变化 / builder type 变化 / `export_text` 未变的 text 变化）落文字占位。
+- **规则增删的改面信息**：规则增删可与数据变化共存（bucket 由可见性定，不由变/不变定），此类卡的改面不在瀑布流展示，由表格模式 `diff_html` 与单卡详情承载。
+- **变体**：恒请求无后缀主图 `{dbf_id}.webp`（cards 页的 `_hero`/`_bgs` 变体找图未在 compare 实现；modified 并排遇变体翻转时旧侧仍是主图，已知缺口）。
+- **点击交互（与 cards 页同构）**：左键 = 页内 `CardDrawer` 抽屉快览——`removed` 桶传 `from` 版本（物理移除卡在 `to` 版本无数据，抽屉会空），其余桶传 `to` 版本；右键 = 新标签页开 `/web/detail/index.html?dbf={dbf_id}` 完整详情（不带版本）。表格行同构（行点击按行附 `bucket` 元字段决定抽屉版本）。
 - 更早历史对比无旧图，瀑布流已禁用（见"模式规则"）。
 
 ## 文件清单

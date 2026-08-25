@@ -26,6 +26,7 @@
       var views = cat.views || [];
       for (var vi = 0; vi < views.length; vi++) {
         var v = views[vi];
+        v._cat = cat.label;  // 标题带一级分类（卡牌浏览器 / 酒馆 / 时空扭曲）
         viewMap[v.id] = v;
         html += '<a class="view-sidebar-item" data-view-id="' + esc(v.id)
           + '" title="' + esc(v.description || v.label) + '">'
@@ -77,7 +78,8 @@
     if (HS.renderOrderChips) HS.renderOrderChips();
 
     HS.viewLabel = label;
-    HS.el.titleEl.textContent = '卡牌浏览器 / ' + label;
+    var cat = vcfg && vcfg._cat;
+    HS.el.titleEl.textContent = '卡牌浏览器 / ' + (cat ? cat + ' / ' : '') + label;
 
     closeSidebar();
 

@@ -17,7 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # 仓库根
 
-OUT_DIR = ROOT / "artifacts" / "card_text_oracle"
+from src.infra.paths import paths  # noqa: E402
+
+OUT_DIR = paths.root() / "artifacts" / "card_text_oracle"
 
 from src.pipeline.card_text.renderer import build_text  # noqa: E402
 from src.infra.locale_text import LOCALES  # noqa: E402
@@ -42,7 +44,7 @@ def check_source_sync(root: Path | None = None) -> list[str]:
     = 假安心，main() 据此拒出报告。"""
     import hashlib
 
-    root = root or ROOT
+    root = root or paths.root()
     def sha(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -238,7 +240,7 @@ def main():
         raise SystemExit("oracle 源同步门禁未过——报告作废先同步（见上）")
     inp = json.loads((OUT_DIR / "oracle_input.json").read_text(encoding="utf-8"))
     # 基线版本与导出数据版本对账（card_text_cs/version 是 freshness 基线锚）
-    ver_file = ROOT / "artifacts/card_text_cs/version"
+    ver_file = paths.root() / "artifacts/card_text_cs/version"
     if ver_file.exists():
         for line in ver_file.read_text(encoding="utf-8").splitlines():
             if line.startswith("version_name:"):

@@ -95,10 +95,12 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
 
         # ── race chips ──
         race_chips: list[tuple[str, int, int, int]] = []
+        race_ids: list[int] = []  # 原始种族 id 集（compare chip 判据用，先于套壳）
         rl2 = common.enum_label("s_raceNames", race_v)
         if rl2 and race_v and race_v > 0:
             so = common.race_sort_order(race_v)
             race_chips.append((rl2, 0, so, race_v))
+            race_ids.append(race_v)
         for srid in common.secondary_race_tag_ids():
             sv = t.get(srid, 0) or 0
             if sv > 0:
@@ -106,6 +108,7 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
                 if sl:
                     so2 = common.race_sort_order(sv)
                     race_chips.append((sl, 0, so2, sv))
+                    race_ids.append(sv)  # 与展示对齐：无 label 不产 chip 也不进 raw
         race_chips.sort(key=lambda x: (x[1], x[2], x[3]))
         race_html = " ".join(common.chip_race(lbl) for lbl, _, _, _ in race_chips)
 
@@ -127,6 +130,14 @@ def build(cur, dbf_ids: list[int], vid: int) -> list[dict]:
             "spell_school": common.chip_spell_school(ss_label),
             "card_set": set_label,
             "card_text": texts.get(dbf) or "",
+            # chip 列原始值（K_raw 约定）：compare 先比 raw 定 changed 再套壳；
+            # search 路径不消费（列配置未声明即不显示）。class 用 (域, 值) 元组
+            # 区分 multi-class 位掩码与单职业值（两域数值可撞）
+            "card_type_raw": ct,
+            "rarity_raw": rv,
+            "class_raw": (1, mc) if mc > 0 else (0, cv),
+            "race_raw": sorted(race_ids),
+            "spell_school_raw": ss,
         })
 
     return rows

@@ -12,53 +12,61 @@ width = "120px"
 
 [columns."名字"]
 label = "名字"
-width = "140px"
+width = "124px"
 
 [columns."分类"]
 label = "分类"
-width = "60px"
+width = "38px"
 align = "center"
 html = true
 
 [columns."随从类型"]
-label = "随从类型"
-width = "80px"
+label = "类型"
+width = "38px"
+align = "center"
 html = true
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38px"
+align = "center"
 html = true
 
 [columns."酒馆份数"]
 label = "份数"
-width = "56px"
+width = "38px"
+nowrap = true
 align = "center"
 html = true
 
 [columns."星级"]
 label = "星级"
-width = "48px"
+width = "56px"
 align = "center"
+nowrap = true
 
 [columns."攻击"]
 label = "攻击"
-width = "48px"
+width = "56px"
 align = "center"
+nowrap = true
 
 [columns."生命"]
 label = "生命"
-width = "48px"
+width = "56px"
 align = "center"
+nowrap = true
 
 [columns."金卡检查"]
 label = "金卡检查"
 width = "56px"
+nowrap = true
 align = "center"
 
 [columns."描述"]
 label = "描述"
-width = "400px"
+# 无 width：auto 列吸收 width:100% 表格的盈余空间（2026-08-25——指定宽度下
+# 盈余被摊派到所有列，chip 列虚胖；auto 列独占盈余）
 transform = "text_diff"
 diff_sources = ["卡牌描述", "金卡描述"]
 html = true

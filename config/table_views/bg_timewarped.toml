@@ -15,44 +15,52 @@ width = "160px"
 
 [columns."类型"]
 label = "类型"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."转型"]
 label = "转型"
-width = "56px"
+width = "38"
 html = true
+align = "center"
 
 [columns."属性值"]
 label = "属性值"
 width = "100px"
 align = "center"
+nowrap = true
 
 [columns."费用"]
 label = "费用"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."卡牌类型"]
 label = "卡牌类型"
-width = "72px"
+width = "38"
 html = true
+align = "center"
 
 [columns."随从类型"]
 label = "随从类型"
-width = "72px"
+width = "38"
 html = true
+align = "center"
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."刷出权重"]
 label = "刷出权重"
 width = "64px"
 align = "center"
+nowrap = true
 
 [columns."描述"]
 label = "描述"
-width = "360px"
+

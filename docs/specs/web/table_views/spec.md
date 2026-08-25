@@ -46,8 +46,30 @@
   前端只渲染；列配置自文档；无 transform 列零开销透传；PG 不承担展示
 - **`html = true`**：前端跳过 `esc()` 直接用原始 HTML（chips/带标签
   值）；无此标记一律转义
+- **`nowrap = true`**：数字/短值列防拆断——表格总宽超出容器时 auto
+  布局按 min-content 挤压各列，长文本列的 `break-word` 让数字列
+  min-content 塌到 1 字符被优先压扁（"12" 拆两行）；nowrap 列
+  前端加 `td-nowrap` 类保底。判例：bg_minions 星级/攻击/生命/份数/金卡检查
+  （2026-08-25 用户报排版缺陷）
+- **`K_raw` 元数据约定**：chip 列可随行附 `<key>_raw` 原始值——compare
+  在套壳前比 raw 判变化（`changed`），不落在展示 HTML 上；search 不
+  消费（随行透传）。已接线：all_cards 五 chip 列（card_type/rarity/
+  spell_school 为单 tag 值，class 为 `(域, 值)` 元组防 multi-class
+  位掩码与单职业值撞域，race 为排序 id 列表且与展示对齐——无 label
+  不产 chip 不进 raw）。未接线视图 compare 回退 HTML 等值。
 - 长文本靠换行不靠加宽：`td` 去 nowrap、`pre-line` 保留 `\n`（多值列
   每值一行）、`break-word`
+
+## 动态列（bg_dark_gift 协议）
+
+`build` 可返回 `(rows, extra_columns)` 二元组（其余视图返回 list）：
+`extra_columns` 为按版本数据计算的动态列定义，table_search 拼接到静态列后，
+compare 取两侧并集再拼。dark_gift 的回合列 turn_N/∞ 即此——回合轴 = 池内
+4853/4854 的 MIN/GREATEST。行附 `turn_range` 元数据（`{"min", "max"}`，
+None = 无下/上限，机器可读），compare 据此做三态渲染，不解析 dot HTML。
+∞ 列规则：**4854 缺失即点亮**（不要求 4853 在场——4853/4854 双缺 =
+无任何回合限制，判例 #132279 鹰身人之爪，bug-fix
+2026-08-25-dark-gift-inf-double-missing-tags）。
 
 ## 排序
 
@@ -77,3 +99,11 @@
   新标签开独立详情页
 - stats 列无分隔符拼接（`♦️🔵4费4攻3血`）——用户拒绝 `" · "` 分隔符；
   顺序：符文 → 星级 → 费用 → 攻击 → 生命 → 护甲变体
+- **chip 列压缩**（2026-08-25 用户裁决：一行恰容最宽 chip、换行可接受）：
+  `html = true` 列前端挂 `td-chip` 类（td/th 同款窄内边距 5px，th 另降一档字号——
+  表头 `nowrap` 下表头文字本是列宽地板，比 chip 还宽），表格内 `.rc` / `.cat-chip`
+  缩小一档。**列宽指定值非终值**：表格 `width:100%` 下指定宽度是分配下限，容器
+  盈余被 auto 布局摊派回各列（chip 列虚胖的真根因，用户截图识破）——**长文本列
+  不指定 width（auto 列独占盈余）**。**全配置批量套用**（15/15）：chip 列 38px、
+  数字列 `nowrap`、描述撤宽 auto。例外：bg_quests / bg_rewards 的 10 个 ban 列
+  保留 56px 仅加 nowrap——表头是语义标签（ban野猪人），再收需斜表头类结构改动。

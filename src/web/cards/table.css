@@ -79,3 +79,25 @@
   background: var(--color-surface-hover);
   color: var(--color-text);
 }
+
+/* nowrap 列（config nowrap = true）：数字/短值列防 auto 布局挤压下 break-word 拆断 */
+.card-table td.td-nowrap {
+  white-space: nowrap;
+}
+
+/* chip 列（config html = true）：一行恰容最宽 chip，多 chip 换行堆叠（2026-08-25
+   用户裁决——chip 换行可接受，压缩列宽）；表格内 chip 同步缩小一档 */
+.card-table td.td-chip {
+  padding-left: 5px;
+  padding-right: 5px;
+}
+.card-table th.td-chip {
+  padding-left: 5px;
+  padding-right: 5px;
+  font-size: var(--text-sm);
+}
+.card-table .rc,
+.card-table .cat-chip {
+  font-size: 0.78em;
+  padding: 1px 5px;
+}

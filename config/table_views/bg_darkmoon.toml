@@ -17,22 +17,26 @@ width = "140px"
 label = "宝藏等级"
 width = "64px"
 align = "center"
+nowrap = true
 
 [columns."星级"]
 label = "星级"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."攻击"]
 label = "攻击"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."生命"]
 label = "生命"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."卡牌描述"]
 label = "卡牌描述"
-width = "400px"
+

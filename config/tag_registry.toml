@@ -12249,6 +12249,8 @@ type = "unknown"
 status = "pending"
 first_seen_version = "32.2.2.226642"
 card_count = 9
+aliases = []
+description = "多次释放只能生效一次"
 
 [tags.4352]
 type = "unknown"

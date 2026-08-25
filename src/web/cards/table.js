@@ -66,7 +66,8 @@
       var style = '';
       if (col.width) style += 'width:' + col.width + ';';
       if (col.align) style += 'text-align:' + col.align + ';';
-      h += '<th style="' + style + '">' + esc(col.label || col.key) + '</th>';
+      var thCls = col.html ? ' class="td-chip"' : '';
+      h += '<th' + thCls + ' style="' + style + '">' + esc(col.label || col.key) + '</th>';
     }
     h += '</tr></thead><tbody>';
     for (var j = 0; j < rows.length; j++) {
@@ -149,10 +150,14 @@
     } else {
       for (var i = 0; i < cols.length; i++) {
         var val = row[cols[i].key];
+        var cls = '';
+        if (cols[i].nowrap) cls += ' td-nowrap';
+        if (cols[i].html) cls += ' td-chip';
+        if (cls) cls = ' class="' + cls.trim() + '"';
         if (cols[i].html) {
-          h += '<td>' + (val != null ? String(val) : '') + '</td>';
+          h += '<td' + cls + '>' + (val != null ? String(val) : '') + '</td>';
         } else {
-          h += '<td>' + esc(val != null ? String(val) : '') + '</td>';
+          h += '<td' + cls + '>' + esc(val != null ? String(val) : '') + '</td>';
         }
       }
     }

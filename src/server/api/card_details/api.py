@@ -19,7 +19,7 @@ from src.server.infra.tag_registry import tag_registry as _tag_registry
 from .record import CardRecord
 from .cache import latest_cache
 from .diff import CardDiff
-from .history import build_history
+from .history import _enrich_asset_diffs, _enrich_text_diffs, build_history
 from .display.stats import build_stats
 from .display.identity import build_identity
 from .display.card_info import build_card_info
@@ -341,14 +341,23 @@ def get_card_diff(
 
     diff = CardDiff(left, right)
 
+    # CardDiff 的 sections 是 property（每次访问重算）——捕获一次再 enrich/返回；
+    # _enrich_* 与 history/compare 同源，text/asset 条目附字符级 diff_html
+    tags = diff.tags
+    asset = diff.asset
+    text = diff.text
+    set_info = diff.set
+    _enrich_text_diffs(text)
+    _enrich_asset_diffs(asset)
+
     return {
         "dbf_id": dbf_id,
         "from": {"version_id": from_, "version_name": right.version_name},
         "to": {"version_id": to, "version_name": left.version_name},
-        "tags": diff.tags,
-        "asset": diff.asset,
-        "text": diff.text,
-        "set": diff.set,
+        "tags": tags,
+        "asset": asset,
+        "text": text,
+        "set": set_info,
         "has_changes": diff.has_changes,
     }
 

@@ -15,29 +15,33 @@ width = "140px"
 
 [columns."分类"]
 label = "分类"
-width = "60px"
+width = "38"
 align = "center"
 html = true
 
 [columns."种族池"]
 label = "种族池"
-width = "80px"
+width = "38"
 html = true
+align = "center"
 
 [columns."护甲[>6k]"]
 label = "护甲[>6k]"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."护甲[<6k]"]
 label = "护甲[<6k]"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."护甲[duos]"]
 label = "护甲[duos]"
 width = "56px"
 align = "center"
+nowrap = true
 
 [columns."技能"]
 label = "技能"
@@ -47,7 +51,8 @@ width = "120px"
 label = "费用"
 width = "48px"
 align = "center"
+nowrap = true
 
 [columns."描述"]
 label = "描述"
-width = "280px"
+

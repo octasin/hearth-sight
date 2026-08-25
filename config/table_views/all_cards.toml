@@ -20,28 +20,33 @@ width = "160px"
 
 [columns.card_type]
 label = "类型"
-width = "64px"
+width = "38"
 html = true
+align = "center"
 
 [columns.rarity]
 label = "稀有度"
-width = "64px"
+width = "38"
 html = true
+align = "center"
 
 [columns.class]
 label = "职业"
-width = "64px"
+width = "38"
 html = true
+align = "center"
 
 [columns.race]
 label = "种族"
-width = "72px"
+width = "38"
 html = true
+align = "center"
 
 [columns.spell_school]
 label = "法术派系"
-width = "72px"
+width = "38"
 html = true
+align = "center"
 
 [columns.card_set]
 label = "扩展包"
@@ -49,4 +54,4 @@ width = "140px"
 
 [columns.card_text]
 label = "描述"
-width = "300px"
+
