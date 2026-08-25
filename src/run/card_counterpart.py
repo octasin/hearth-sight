@@ -1,3 +1,3 @@
-from src.pipeline.card_counterpart import main
+from src.pipeline.card_counterpart import run
 
-main()
+run()

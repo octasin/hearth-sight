@@ -1,3 +1,3 @@
-from src.pipeline.version import main
+from src.pipeline.version import run
 
-main()
+run()

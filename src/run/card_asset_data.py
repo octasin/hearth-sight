@@ -1,3 +1,3 @@
-from src.pipeline.card_asset_data.main import run
+from src.pipeline.card_asset_data import run
 
 run()

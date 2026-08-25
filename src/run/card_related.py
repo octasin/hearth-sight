@@ -1,3 +1,3 @@
-from src.pipeline.card_related import main
+from src.pipeline.card_related import run
 
-main()
+run()

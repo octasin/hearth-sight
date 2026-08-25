@@ -508,6 +508,24 @@ block 读取通过"直接矛盾（坏块不会自己好），损坏页未落盘�
 invalid page 仅 2026-07-25 两起）——08-21 四起同样不在，stderr 路由/轮转未查，
 不挂案。
 
+**第 6 起战例（2026-08-25，已定论）**：card_tag_v322 block 561（堆页——错误 filenode
+即堆文件本身，重启前 COUNT 顺序扫同错复现；搜索 API 的 hop 链查询踩中）。重启后即愈：
+COUNT 258,020 行通过（邻居 v321 258,036 量级吻合），磁盘文件 mtime 仍为 08-19 未动——
+按判别试验落**内存态**。本起把复验升级到**值级**：DETACH 旧分区改名留档（不直接 DROP，
+保对账证据）→ 单步重跑 card_tag 管线（`step_check_complete` 见行即跳过，必须先清掉旧
+分区才会真正重写；新分区 4 个索引由父表 ON ONLY 索引自动继承，含 dbf_id_idx）→ 双向
+EXCEPT ALL 对账 **0/0**——旧落盘值与源文件重算完全一致，读路径缓冲损坏未污染磁盘值
+（对照 08-21 第 4 起写路径污染形态）。对账一致后 DROP 留档表。附带发现：①错误同样未进
+PG 服务器日志（连续第 2 起，遗留小注升级）；②单步启动器 `src/run/{card_tag,card_text,
+version,card_counterpart,card_related,full_cs}.py` 6 个全是 `from src.pipeline.X import
+main` 绑到**同名子模块**，`main()` 必炸 TypeError（card_asset_data.py 深路径写法独好，
+无人单步跑过故未暴露）——当日已修：7 个统一包级 `from src.pipeline.X import run`，
+`python -m src.run.card_tag` 无害空跑实证（Already complete 路径，exit 0）；
+③card_snapshot_v322 属主为 postgres（08-21 手工补分区遗留），snapshot 对账路径被挡——
+本起 DETACH 留档路径绕开；当日已修（postgres 执行 ALTER TABLE ... OWNER TO hearthstone，
+全库属主审计恰此表 + 其 PK 索引两件，修后 0 异属主、hearthstone 可读 35713 行、
+verify_schema 0 违规）。
+
 **方法论**（本次四起事件的取证工具箱）：
 
 - 定位关系：`pg_class` 按 oid 查（错误信息给 `base/16385/<oid>`）
