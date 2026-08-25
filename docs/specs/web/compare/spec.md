@@ -1,6 +1,6 @@
 # compare — 版本对比页
 
-`/web/compare/index.html` — 两个版本间的卡牌变更对比。给定 `from`（旧）和 `to`（新）两个版本，列出两者之间新增 / 移除 / 修改的卡牌，支持瀑布流与表格双模式。
+`/web/compare/index.html` — 两个版本间的卡牌变更对比。给定 `from`（旧）和 `to`（新）两个版本，列出两者之间新增 / 移除 / 修改 / 不变的卡牌，支持瀑布流与表格双模式。
 
 复用 cards 页的瀑布流组件、表格模式、搜索语法与列标题，差异只在"变更"这一个维度。
 
@@ -35,21 +35,31 @@
 
 ## 变更分桶
 
-每张卡在 `from` / `to` 两个版本下各有一个**视图可见性**布尔值，据此分三桶：
+每张卡在 `from` / `to` 两个版本下各有一个**视图可见性**布尔值，据此分四桶（2026-08-22 用户裁决「不变」应该显示，四桶构成 `s_from ∪ s_to` 的完全划分）：
 
 | 桶 | 定义 | 说明 |
 |----|------|------|
 | `added`（新增） | `to` 可见、`from` 不可见 | 物理新增（`card_asset_data` 在 `to` 才有）+ 规则新增（两边都在但仅 `to` 满足视图） |
 | `removed`（移除） | `from` 可见、`to` 不可见 | 物理移除（`to` 无数据）+ 规则移除（两边都在但仅 `from` 满足视图） |
 | `modified`（修改） | 两边都可见，且四表任一变化 | tag / asset / text / set 任一维度有差异 |
+| `unchanged`（不变） | 两边都可见，且四表均无变化 | `both \ modified`；多数桶（全库 35,000+ 张卡的绝大多数落此桶，v321→v322 无视图实测 35,411/35,713） |
 
 - **可见性** = 卡在该版本 `card_asset_data` 中存在 **且** 满足视图 `groups/conditions`（若 `view` 为空，则可见性 = 物理存在）。
 - **物理增删是规则增删的特例**：卡在一侧无数据时，该侧可见性恒为 false。故 `view` 为空时 `added/removed` 自动退化为纯物理增删。
+- **`unchanged` 的判定口径是枚举层粗筛**（与 `modified` 同一口径）：粗筛无变化 ⇒ 精算层必无变化（asset 粗筛比全 14 locale ⊇ 精算的 zhCN，text/tag/set 两层语义一致）；反之仅非 zhCN locale 变化的卡被粗筛计入 `modified`（精算 diff 为空），不落 `unchanged`——沿用「粗筛宽松、精算精确」的既有差异（见数据方案节）。
+
+### 「不变」是多数桶：分页与排序影响
+
+- `total` 由三桶变更数（通常数百）变为四桶总数（全库量级，v321→v322 无视图实测 35,713），状态行文案为「N 张卡牌 · 增 X · 删 Y · 改 Z · 不变 W」。
+- **瀑布流**：默认桶序下 `unchanged` 排最后，无限滚动需翻过数百张变更卡才到达（每页 50，v321→v322 需 ~7 页）；翻页仍按 50/页增量加载，无一次性渲染压力。
+- **表格**：前端表格固定只取前 200 行（既有行为），默认桶序下 `unchanged` 在第 200 行之外不可见；指定 `order_by` 后四桶混排可见。要完整浏览 `unchanged` 需走瀑布流或带排序的表格。
+- **排序**：`order_by` 作用于四桶合并集，`unchanged` 卡用 `to` 版本值参与排序（恒在 `p_to`，无回退分支）。
 
 ### diff 门槛：按物理存在统一
 
 - **卡在 from/to 两边都物理存在** → 套精算层 diff（`modified` 全部、`added`/`removed` 中的规则增删）。
 - **只有一侧物理存在** → 不 diff，只标 bucket（物理增删）。
+- **`unchanged`** → 不 diff（枚举层粗筛已判四表无变化，粗筛无变化 ⇒ 精算无变化），`diff` 为 `null`。
 
 ## 模式规则
 
@@ -65,8 +75,8 @@
 ## 排序
 
 - 排序值来源：优先 `to` 版本值；`to` 无值（物理移除）回退 `from` 版本值。
-- 默认排序（无 `order_by`）：bucket 顺序 `removed → added → modified`，组内 `dbf_id` 升序。
-- 指定 `order_by`：按指定字段排序；新增 / 修改 / 规则移除用 `to` 值，物理移除回退 `from` 值。
+- 默认排序（无 `order_by`）：bucket 顺序 `removed → added → modified → unchanged`，组内 `dbf_id` 升序。
+- 指定 `order_by`：按指定字段排序；新增 / 修改 / 不变 / 规则移除用 `to` 值，物理移除回退 `from` 值。
 
 ## API
 
@@ -107,8 +117,8 @@
 
 ```json
 {
-  "total": 123,
-  "buckets": {"added": 10, "removed": 5, "modified": 108},
+  "total": 35713,
+  "buckets": {"added": 0, "removed": 0, "modified": 302, "unchanged": 35411},
   "cards": [
     {
       "dbf_id": 123,
@@ -126,9 +136,9 @@
 }
 ```
 
-- `cards` 是 `added / removed / modified` 三集合合并后的分页结果，每张卡带 `bucket` 标记。
-- 物理增删的卡 `diff` 为 `null`（无两版本可比）。
-- `buckets` 给出三桶各自总数（未过滤前的完整变更集统计）。
+- `cards` 是 `added / removed / modified / unchanged` 四集合合并后的分页结果，每张卡带 `bucket` 标记。
+- 物理增删的卡 `diff` 为 `null`（无两版本可比）；`unchanged` 的卡 `diff` 为 `null`（枚举层已判无变化，跳过精算）。
+- `buckets` 给出四桶各自总数（未过滤前的完整集统计）。
 
 响应（`format="table"`）：
 
@@ -155,7 +165,7 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 
 ### 枚举层（SQL 直查 + 进程内缓存）
 
-一次算出三个 dbf_id 集合。同一 `(from, to, view)` 对只算一次，缓存结果集；翻页/切瀑布流表格都复用缓存。
+一次算出四个 dbf_id 集合。同一 `(from, to, view)` 对只算一次，缓存结果集；翻页/切瀑布流表格都复用缓存。
 
 ```
 输入: from_id, to_id, view_conditions（可为空）
@@ -170,9 +180,11 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
    S_to   = 同上（:to）
 
 3. 分桶
-   added   = S_to \ S_from
-   removed = S_from \ S_to
-   both    = S_from ∩ S_to          # 修改候选
+   added     = S_to \ S_from
+   removed   = S_from \ S_to
+   both      = S_from ∩ S_to          # 修改候选
+   modified  = 步骤 4 的变化并集
+   unchanged = both \ modified
 
 4. 修改判定（对 both，四表任一变化）
    tag 变化（比 origin_value，不算 is_power_keyword / is_reference）：
@@ -208,7 +220,7 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 
    modified = tag变化 ∪ set变化 ∪ text变化 ∪ asset变化
 
-5. 结果 = 三个有序 dbf_id 集合
+5. 结果 = 四个有序 dbf_id 集合（unchanged = both \ modified，零额外查询）
 ```
 
 **要点与边界**：
@@ -217,7 +229,7 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 - `tag` 的 `COUNT(*) = 1` 因已限定 `JOIN both`，只表示"该 tag 在一侧缺失"，不会与卡增删混淆。
 - 所有值比较用 `IS DISTINCT FROM`，覆盖 NULL → 值 / 值 → NULL。
 - `asset` 整行比较的 `to_jsonb` 对 `locale_text` 复合列的序列化需**实测验证**；它比全 14 locale，而精算层比 zhCN——粗筛宽松（宁可多报）、精算精确，差异可接受，在 spec 中明确此口径。
-- 缓存 key = `(from_id, to_id, view_id)`，值 = 三集合 + 各桶总数。进程内缓存，无显式失效（版本数据追加不改旧分区，同一 key 结果稳定）。
+- 缓存 key = `(from_id, to_id, view_id)`，值 = 四集合 + 物理存在集合。进程内缓存，无显式失效（版本数据追加不改旧分区，同一 key 结果稳定）。
 
 ### 精算层（复用单卡历史 diff）
 
@@ -254,8 +266,9 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 
 复用 `CardGrid`，每格加 bucket 徽章；两边都物理存在的变更卡并排新旧图。
 
-- **徽章**：`added`（绿）/ `removed`（红或灰，颜色沿用单卡 `.card-status` 体系）/ `modified`（橙）。
+- **徽章**：`added`（绿）/ `removed`（红或灰，颜色沿用单卡 `.card-status` 体系）/ `modified`（橙）/ `unchanged`（蓝灰）。
 - **removed 卡图全灰**：`removed` 桶的卡图整体灰度（`filter: grayscale(1)`），表示该卡已从视图移除。
+- **unchanged 单侧图**：`unchanged` 桶渲染 `current/{dbf_id}.webp` 单图（两边数据一致，无并排必要，`diff` 为 `null`）。
 - **并排显示**：`modified` 及规则增删（两边物理存在）的卡，在最新两版对比下并排渲染 `previous/{dbf_id}.webp`（旧）+ `current/{dbf_id}.webp`（新）。物理增删只显示单侧图（`current` 或 `previous`）。
 - **变体**：并排时按变体文件名找图（`{dbf_id}.webp` / `{dbf_id}_hero.webp` / `{dbf_id}_bgs.webp`），规则翻转可能伴随变体变化（如酒馆随从 → 普通随从，`_bgs` 消失）。
 - 更早历史对比无旧图，瀑布流已禁用（见"模式规则"）。
@@ -268,7 +281,7 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 | `src/web/compare/app.js` | from/to 选择 + 分桶 + 模式切换 + 瀑布流并排 + 表格 diff |
 | `src/web/compare/style.css` | 对比页专属样式（version-row、并排格、徽章） |
 | `src/server/api/compare/api.py` | `POST /api/cards/compare` 端点（枚举 + 缓存 + 分页） |
-| `src/server/api/compare/enumerate.py` | 枚举层：三集合 SQL + 缓存 |
+| `src/server/api/compare/enumerate.py` | 枚举层：四集合 SQL + 缓存 |
 | `src/server/api/compare/diff_page.py` | 精算层：当前页复用 history diff 纯函数 |
 | 复用 | `card_grid.js` / `table.js` / `diff_chip.css` / `escape.js` / `card_drawer.js` |
 
@@ -279,6 +292,6 @@ schema/pg/card_snapshot.md）。**A：直查两分区 + 进程内结果集缓存
 3. `view` 为空时，`added/removed` 只含物理增删；选 `bg_minions` 等视图时，规则增删（tag 翻转进出视图）也计入对应桶。
 4. `from > to` 的非法输入被拒绝（422）。
 5. 搜索语法（`费用:>5` 等）只作用在 `to` 版本；物理移除的卡（`to` 无数据）在有搜索条件时被过滤。
-6. 物理增删的卡 `diff = null`，不套精算；规则增删与修改的卡有完整四维度 diff。
+6. 物理增删的卡 `diff = null`，不套精算；规则增删与修改的卡有完整四维度 diff；`unchanged` 的卡 `diff = null` 且默认排序下排最后（第四桶分隔条「不变」）。
 7. 枚举结果按 `(from, to, view)` 缓存：同参数翻页不重复执行全量 SQL。
 8. 库中少于 2 个版本时显示"暂无上一版本可对比"。

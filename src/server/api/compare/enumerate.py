@@ -1,8 +1,8 @@
-"""compare 枚举层 — 两个版本间变更卡的三桶枚举 + 进程内缓存。
+"""compare 枚举层 — 两个版本间卡牌的四桶枚举 + 进程内缓存。
 
-一次算出 added / removed / modified 三个 dbf_id 集合，外加物理存在集合
-P_from / P_to。同一 (from, to, view) 对只算一次，缓存结果集；翻页与
-切换瀑布流/表格都复用缓存。
+一次算出 added / removed / modified / unchanged 四个 dbf_id 集合（四桶
+划分 s_from ∪ s_to 的完全划分），外加物理存在集合 P_from / P_to。同一
+(from, to, view) 对只算一次，缓存结果集；翻页与切换瀑布流/表格都复用缓存。
 """
 
 from __future__ import annotations
@@ -101,7 +101,10 @@ def _modified_ids(cur, both_ids: set[int], from_id: int, to_id: int) -> set[int]
 
 
 def enumerate_changes(cur, from_id: int, to_id: int, view_conditions) -> dict[str, Any]:
-    """枚举变更卡，返回 added / removed / modified / p_from / p_to。"""
+    """枚举卡牌四桶，返回 added / removed / modified / unchanged / p_from / p_to。
+
+    unchanged = 两边都可见 ∧ 枚举层四表均无变化（both \\ modified）。
+    """
     p_from = _physical_ids(cur, from_id)
     p_to = _physical_ids(cur, to_id)
 
@@ -117,11 +120,13 @@ def enumerate_changes(cur, from_id: int, to_id: int, view_conditions) -> dict[st
     both = s_from & s_to
 
     modified = _modified_ids(cur, both, from_id, to_id)
+    unchanged = both - modified
 
     return {
         "added": sorted(added),
         "removed": sorted(removed),
         "modified": sorted(modified),
+        "unchanged": sorted(unchanged),
         "p_from": p_from,
         "p_to": p_to,
     }

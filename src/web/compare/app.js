@@ -37,8 +37,8 @@
   HS.activeView = null;
   HS.viewLabel = null;
 
-  var BUCKET_LABEL = { added: '新增', removed: '移除', modified: '修改' };
-  var BUCKET_CLS   = { added: 'added', removed: 'removed', modified: 'modified' };
+  var BUCKET_LABEL = { added: '新增', removed: '移除', modified: '修改', unchanged: '不变' };
+  var BUCKET_CLS   = { added: 'added', removed: 'removed', modified: 'modified', unchanged: 'unchanged' };
 
   function imgUrl(dir, dbf, suffix) {
     var v = HS.imageVersion ? '?v=' + HS.imageVersion : '';
@@ -277,9 +277,10 @@
       pageSize: 50,
       fetch: function(offset, pageSize) {
         return fetchCompare(offset, pageSize, 'grid').then(function(data) {
-          var parts = [(data.total || 0) + ' 张卡牌变更'];
+          var parts = [(data.total || 0) + ' 张卡牌'];
           if (data.buckets) {
-            parts.push('增 ' + data.buckets.added + ' · 删 ' + data.buckets.removed + ' · 改 ' + data.buckets.modified);
+            parts.push('增 ' + data.buckets.added + ' · 删 ' + data.buckets.removed
+              + ' · 改 ' + data.buckets.modified + ' · 不变 ' + data.buckets.unchanged);
           }
           HS.el.status.textContent = parts.join(' · ');
           HS.el.status.className = 'nav-status';
@@ -317,11 +318,14 @@
         if (card.bucket === 'added') {
           return cardImg('current', dbf, name);
         }
+        if (card.bucket === 'unchanged') {
+          return cardImg('current', dbf, name);
+        }
         return '<div class="grayscale">' + cardImg('previous', dbf, name) + '</div>';
       },
       onFirstLoad: function(data) {
         if (data.total === 0) {
-          HS.el.cardGrid.innerHTML = '<div style="text-align:center;color:var(--color-text-muted);padding:40px">两个版本间没有变更</div>';
+          HS.el.cardGrid.innerHTML = '<div style="text-align:center;color:var(--color-text-muted);padding:40px">两个版本间没有卡牌</div>';
         }
       },
       markerDone: '— 已加载全部 —',
@@ -345,7 +349,7 @@
         HS.el.status.className = 'nav-status error';
         return;
       }
-      HS.el.status.textContent = (data.total || 0) + ' 张卡牌变更';
+      HS.el.status.textContent = (data.total || 0) + ' 张卡牌';
       HS.el.status.className = 'nav-status';
 
       var h = '<table class="card-table"><thead><tr>';

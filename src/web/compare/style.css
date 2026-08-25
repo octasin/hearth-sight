@@ -92,6 +92,9 @@
 .card-cell-badge.bucket-modified {
   background: oklch(0.60 0.16 60 / 0.85);
 }
+.card-cell-badge.bucket-unchanged {
+  background: oklch(0.55 0.02 260 / 0.85);
+}
 
 /* ── 表格 chip 列拆 from/to：from 变灰 ── */
 .chip-cell.chip-from {

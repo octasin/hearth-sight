@@ -27,7 +27,7 @@ _MAX_LIMIT = 200
 _MAX_OFFSET = 10_000
 _SEARCH_TIMEOUT_MS = 5_000
 
-_BUCKET_ORDER = ("removed", "added", "modified")
+_BUCKET_ORDER = ("removed", "added", "modified", "unchanged")
 
 
 def _set_statement_timeout(conn):
@@ -194,7 +194,7 @@ async def cards_compare(request: Request):
         if view is None:
             return {
                 "total": 0,
-                "buckets": {"added": 0, "removed": 0, "modified": 0},
+                "buckets": {"added": 0, "removed": 0, "modified": 0, "unchanged": 0},
                 "cards": [],
                 "diagnostics": {"rejected": 1, "warnings": [{"reason": f"未知视图: {view_id}"}]},
             }
@@ -207,6 +207,7 @@ async def cards_compare(request: Request):
     added: list[int] = changes["added"]
     removed: list[int] = changes["removed"]
     modified: list[int] = changes["modified"]
+    unchanged: list[int] = changes["unchanged"]
     p_from: set[int] = changes["p_from"]
     p_to: set[int] = changes["p_to"]
 
@@ -217,6 +218,8 @@ async def cards_compare(request: Request):
         bucket_map[d] = "removed"
     for d in modified:
         bucket_map[d] = "modified"
+    for d in unchanged:
+        bucket_map[d] = "unchanged"
 
     conn = connect()
     try:
@@ -229,6 +232,7 @@ async def cards_compare(request: Request):
             added = [d for d in added if d in filtered]
             removed = [d for d in removed if d in filtered]
             modified = [d for d in modified if d in filtered]
+            unchanged = [d for d in unchanged if d in filtered]
 
         # ── 排序 ──
         order_raw = body.get("order_by", [])
@@ -241,7 +245,7 @@ async def cards_compare(request: Request):
         if order_fields:
             order_clause, order_joins = build_order_by(order_fields, to_id, Params())
             join_sql = "\n".join(order_joins)
-            to_side = [d for d in added + modified + removed if d in p_to]
+            to_side = [d for d in added + modified + removed + unchanged if d in p_to]
             phys_removed = [d for d in removed if d not in p_to]
             ordered: list[int] = []
             if to_side:
@@ -261,7 +265,14 @@ async def cards_compare(request: Request):
                 )
                 ordered += [r[0] for r in cur.fetchall()]
         else:
-            ordered = removed + added + modified
+            # 默认桶序 _BUCKET_ORDER，组内 dbf_id 升序
+            bucket_lists = {
+                "removed": removed,
+                "added": added,
+                "modified": modified,
+                "unchanged": unchanged,
+            }
+            ordered = [d for b in _BUCKET_ORDER for d in bucket_lists[b]]
 
         total = len(ordered)
 
@@ -270,7 +281,10 @@ async def cards_compare(request: Request):
         page_ids = ordered[offset : offset + limit]
 
         # ── 精算层 ──
-        diff_map = diff_page_cards(cur, page_ids, from_id, to_id)
+        # unchanged 枚举层已判四表无变化（粗筛无变化 ⇒ 精算无变化），跳过精算，
+        # diff = null；前端据此渲染单侧图不并排。
+        diffable = [d for d in page_ids if bucket_map.get(d) != "unchanged"]
+        diff_map = diff_page_cards(cur, diffable, from_id, to_id)
 
         # ── name ──
         to_side_names = [d for d in page_ids if d in p_to]
@@ -314,7 +328,12 @@ async def cards_compare(request: Request):
 
         return {
             "total": total,
-            "buckets": {"added": len(added), "removed": len(removed), "modified": len(modified)},
+            "buckets": {
+                "added": len(added),
+                "removed": len(removed),
+                "modified": len(modified),
+                "unchanged": len(unchanged),
+            },
             "cards": cards,
             "diagnostics": diagnostics,
         }
